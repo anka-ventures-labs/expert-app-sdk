@@ -1,0 +1,17 @@
+{
+  "name": "@anka-ventures/expert-starter-example",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run test",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@anka-ventures/expert-atum": "^0.1.0",
+    "@anka-ventures/expert-runtime": "^0.1.0"
+  }
+}

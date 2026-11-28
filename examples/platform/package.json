@@ -1,0 +1,14 @@
+{
+  "name": "@anka-ventures/expert-platform-example",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run test",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@anka-ventures/expert-commerce": "^0.1.0",
+    "@anka-ventures/expert-workflows": "^0.1.0"
+  }
+}

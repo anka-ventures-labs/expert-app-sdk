@@ -1,0 +1,13 @@
+# Changelog
+
+## 0.1.0
+
+- Introduce a standalone text runtime with skills, streaming progress,
+  verification, bounded repair and awaited usage handling.
+- Add an Atum adapter for ordinary-private text turns, SSE and saved-reply replay.
+- Add commerce and durable workflow packages for host-owned entitlement
+  accounting, checkpointed execution and reconciliation.
+- Add Telegram and Zalo reply planning, receipt classification and delivery
+  resume, plus a React chat controller and accessible components.
+- Include a web and Atum starter and a commerce/workflow composition example.
+- Release all seven packages under Apache-2.0.

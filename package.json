@@ -1,0 +1,52 @@
+{
+  "name": "expert-app-sdk",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "examples/*"
+  ],
+  "scripts": {
+    "build": "npm run build:runtime && npm run build:atum && npm run build:commerce && npm run build:workflows && npm run build:telegram && npm run build:zalo && npm run build:react",
+    "build:atum": "tsc -p packages/atum/tsconfig.build.json",
+    "build:commerce": "tsc -p packages/commerce/tsconfig.build.json",
+    "build:react": "tsc -p packages/react/tsconfig.build.json",
+    "build:runtime": "tsc -p packages/runtime/tsconfig.build.json",
+    "build:telegram": "tsc -p packages/telegram/tsconfig.build.json",
+    "build:workflows": "tsc -p packages/workflows/tsconfig.build.json",
+    "build:zalo": "tsc -p packages/zalo/tsconfig.build.json",
+    "test:atum": "vitest run packages/atum/test",
+    "test:commerce": "vitest run packages/commerce/test",
+    "test:platform": "vitest run examples/platform/test",
+    "test:react": "vitest run packages/react/test",
+    "test:runtime": "vitest run packages/runtime/test",
+    "test:starter": "vitest run examples/starter/test",
+    "test:telegram": "vitest run packages/telegram/test",
+    "test:workflows": "vitest run packages/workflows/test",
+    "test:zalo": "vitest run packages/zalo/test",
+    "test": "npm run test:runtime && npm run test:atum && npm run test:commerce && npm run test:workflows && npm run test:telegram && npm run test:zalo && npm run test:react && npm run test:starter && npm run test:platform",
+    "typecheck:atum": "tsc -p packages/atum/tsconfig.json --noEmit",
+    "typecheck:commerce": "tsc -p packages/commerce/tsconfig.json --noEmit",
+    "typecheck:platform": "tsc -p examples/platform/tsconfig.json --noEmit",
+    "typecheck:react": "tsc -p packages/react/tsconfig.json --noEmit",
+    "typecheck:runtime": "tsc -p packages/runtime/tsconfig.json --noEmit",
+    "typecheck:starter": "tsc -p examples/starter/tsconfig.json --noEmit",
+    "typecheck:telegram": "tsc -p packages/telegram/tsconfig.json --noEmit",
+    "typecheck:workflows": "tsc -p packages/workflows/tsconfig.json --noEmit",
+    "typecheck:zalo": "tsc -p packages/zalo/tsconfig.json --noEmit",
+    "typecheck": "npm run typecheck:runtime && npm run typecheck:atum && npm run typecheck:commerce && npm run typecheck:workflows && npm run typecheck:telegram && npm run typecheck:zalo && npm run typecheck:react && npm run typecheck:starter && npm run typecheck:platform",
+    "verify:release": "node scripts/verify-release-artifacts.mjs",
+    "verify": "npm run build && npm run typecheck && npm test && npm run verify:release"
+  },
+  "devDependencies": {
+    "@atum-platform/specialist-protocol": "0.1.0",
+    "@types/node": "22.20.5",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "5.9.3",
+    "vitest": "5.0.5"
+  }
+}

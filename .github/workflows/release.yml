@@ -1,0 +1,92 @@
+name: Release to npm
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Node.js and npm
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24.21.0
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Check release inputs
+        env:
+          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          test "$REPOSITORY_PRIVATE" = false
+          if [ -n "$(git ls-files -- vendor/)" ]; then
+            echo "Remove private build inputs before releasing."
+            exit 1
+          fi
+          node scripts/check-release-tag.mjs "$GITHUB_REF_NAME"
+
+      - name: Install exact dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Build, typecheck, test and verify packed release artifacts
+        env:
+          EXPERT_SDK_RELEASE_DIR: ${{ runner.temp }}/expert-sdk-release
+        run: npm run verify
+
+      - name: Upload verified tarballs
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: expert-sdk-release
+          path: ${{ runner.temp }}/expert-sdk-release/
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm-release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Node.js and npm
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # Bundles npm 11.19.0. Trusted publishing requires npm 11.5.1 or later.
+          node-version: 24.21.0
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Download verified tarballs
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: expert-sdk-release
+          path: ${{ runner.temp }}/expert-sdk-release
+
+      - name: Publish public packages with provenance
+        env:
+          EXPERT_SDK_RELEASE_DIR: ${{ runner.temp }}/expert-sdk-release
+        run: |
+          node scripts/check-release-tag.mjs "$GITHUB_REF_NAME"
+          node scripts/publish-tarballs.mjs "$EXPERT_SDK_RELEASE_DIR" --provenance
