@@ -73,6 +73,9 @@ The [starter example](examples/starter/README.md) shows a web handler and an
 Atum handler that share one runtime. It includes a local test harness with a
 synthetic model stream.
 
+[Building a Moon-type app](docs/building-a-moon-type-app.md) walks through a
+Vietnamese expert chat app with web, Telegram, Zalo, paid reports, and consent.
+
 ## Packages
 
 | Package | Use it for |
