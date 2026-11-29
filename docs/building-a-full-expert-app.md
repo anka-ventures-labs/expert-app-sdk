@@ -1,27 +1,38 @@
 # Building a full expert app
 
-This guide describes a reference expert app: an AI specialist that users ask
-questions on the web, Telegram, or Zalo. Users can opt into memory across
-conversations and can buy reports that finish in the background. It shows how
-a production app of this shape is put together with the Expert App SDK, and
-the package examples show how to build the equivalent seams in your app.
+Build an Atum specialist that answers questions, remembers preferences with
+consent and can run durable reports. A companion web app can reuse the same
+authorized turn lifecycle.
 
 ## System map
 
 ```text
-Web chat ─────────────┐
-Telegram → inbox ─────┤
-Zalo ↔ bridge → inbox ┼→ Identity and consent → Shared turn executor
-Atum (optional) ──────┘                            ├→ Skills → tools and model calls
-                                                   ├↔ Consent-scoped memory
-                                                   └→ Saved reply → web or channel delivery
+Authenticated Atum Turn ─┐
+Companion web chat ──────┴→ Identity and consent → Shared turn executor
+                                                   ├→ Skills, tools and model calls
+                                                   ├↔ Consent-scoped local memory
+                                                   └→ Saved reply → Atum SSE or web stream
 
-Payment webhook → Settlement and entitlements → Report admission
-Explicit order ────────────────────────────────────────┘
-Report admission → Durable report worker → Saved report → Delivery
-
-Admin console ← Scoped views of receipts, jobs, delivery, and privacy requests
+Atum grants → Attributed shared memory in the authenticated Turn
+Explicit order → Settlement and entitlements → Durable report worker → Saved report
+Admin console ← Scoped views of receipts, jobs and privacy requests
 ```
+
+## Atum specialist
+
+Users can call the specialist from Atum. The app authenticates the transport,
+resolves an installation-scoped subject to a linked account, and uses the same
+turn executor for an authorized private turn. Context shared for that turn
+stays scoped to that request. A shared-room or advisory surface cannot inherit
+private account access just because it uses the same executor.
+
+Use `createAtumPrivateTurnRoute({ isEnabled, authenticate, open, retain })`
+from [expert-atum](../packages/atum/README.md). It handles ordinary-private text
+and SSE in the current SDK. Implement transport authentication, subject
+mapping, [required consent](#app-purpose-consent), and an atomic `open` that returns ready, replay, or a refusal
+or error. Retain settlement beyond the response lifetime. If the answer was
+saved and completion acknowledgement failed, replay the saved answer and
+reconcile the receipt. Do not regenerate or compensate on that evidence alone.
 
 ## Web chat and account identity
 
@@ -90,24 +101,40 @@ inputs in code and pass typed fields to effect handlers. Log bounded error
 codes, trace IDs, stage names, and usage totals. Keep prompts, message text,
 raw payloads, full customer identifiers, and credentials out of logs.
 
+## App-purpose consent
+
+Use [expert-consent](../packages/consent/README.md) to define the purposes
+required for a turn and optional purposes such as local memory. Hash and
+retain the exact notices. Bind each affirmative action to an authenticated
+app account, notice version and digest, surface and evidence reference.
+The host writes append-only receipts and withdrawal effects atomically.
+Build a user-facing notice and controls to inspect or withdraw choices.
+
+Call `requireConsent` inside host admission before `runtime.run`. For
+delayed effects, capture the relevant receipt IDs at admission and recheck
+inside the effect transaction. An optional grant pauses when required consent
+falls out of date. Atum owns cross-app grants and introductions. Treat an
+installation as app-purpose consent only when your notice explicitly
+describes that choice and you can verify the action against the notice.
+
+Build authenticated access, export, correction and erasure as your app
+requires. Keep the case history for these requests separate from receipts.
+
 ## Consent-scoped memory
 
-Users can opt into continuity across conversations and correct remembered
-facts. The app separates account facts and domain records from extracted notes.
-Extraction uses eligible committed exchanges and takes facts from genuine user
-messages. The app batches extraction, backs off failures, and keeps provenance
-for corrections. Retrieval and writes both depend on current memory consent.
+Use [expert-memory](../packages/memory/README.md) to load eligible committed
+user messages for extraction, fence writes and reads with current consent,
+and apply bounded retrieval. Use a host-owned slot for each single-valued
+fact and validate that a proposal follows from its supporting quote.
+Contradictions invalidate earlier notes with provenance. A user correction
+takes precedence over extraction. Put the consent check and memory write in
+the same transaction so a withdrawal and a delayed write serialize.
 
-The [runtime](../packages/runtime/README.md) accepts a `writer` callback, where
-you can add the minimal authorized memory context. Build extraction,
-deduplication, ranking, deletion, and account-scoped storage separately. A
-completed model call grants no authority to store a note.
-
-A plausible assistant statement can become a false memory if it enters the
-extraction input as evidence. Keep provenance and give user corrections
-precedence. A background extractor can also race a withdrawal. Check consent
-when it starts and fence the write in the same transaction as the consent
-check. Stop retrieval and pending writes when the relevant permission ends.
+Pull shared entries from the already-parsed Atum Turn in `open` and pass
+attributed context to the writer. Keep shared entries request-scoped.
+Use the promotion client only for deliberately shared facts about a subject
+Atum has bound to your app. The [consent and memory example](../examples/atum-memory/README.md)
+shows the composed lifecycle with synthetic ports.
 
 ## Paid reports and durable workflows
 
@@ -156,98 +183,12 @@ debit, grant, or refund. Reconcile against the authoritative ledger or provider
 receipt before attempting the effect again. A series of independent table
 writes cannot provide the same guarantee as an atomic financial command.
 
-## Telegram and Zalo
+## Additional messaging surfaces
 
-Users chat in their messaging app and can receive a link to a finished report.
-The app authenticates incoming events, resolves the verified account binding,
-screens for consent, and queues eligible chat events. Acknowledge ordinary
-chat ingress after durable deduplication and enqueueing, then run the model in
-a worker. Consent or policy events can be handled at ingress. Give intentional
-drops and transient admission failures separate outcomes. A generic success
-can otherwise hide a missing queue item and stop upstream retries.
-
-| Channel | SDK entry point | Application wiring |
-| --- | --- | --- |
-| Telegram | `planTelegramDelivery` or `deliverTelegramReply({ reply, recipient, reference, transport })` from [expert-telegram](../packages/telegram/README.md). | Verify webhook credentials, bind the sender, and inject a Bot API transport. Keep provider IDs lossless and preserve reply and topic references. The SDK formats text, HTTPS photos, and HTTPS URL buttons. |
-| Zalo | `planZaloDelivery` or `deliverZaloReply({ reply, threadId, reference, transport })` from [expert-zalo](../packages/zalo/README.md). | Own the inbound webhook, verified binding, and transport to Zalo. The SDK formats text, HTTPS images, and plain HTTPS links with the supplied thread and reply reference. |
-
-Give either adapter parts from a saved reply. Persist delivery and part IDs
-with accepted receipts. Resume with `acceptedPrefix` only when the durable
-receipts match the plan's exact `deliveryId` and ordered part IDs. Both adapters
-stop at the first non-acceptance. Reconcile an `unknown` send before another
-attempt. A provider acceptance records transport success. Human receipt
-requires separate evidence.
-
-### Zalo bridge and replay fence
-
-The app runs a separate bridge that owns the Zalo connection, receives live and
-catch-up events, and sends replies. It forwards a versioned envelope with the
-stable provider event identity, original provider time, original message type,
-and whether the provider supplied a raw user-authored string. It signs the
-raw body and a transport timestamp with HMAC. The webhook verifies the
-signature and freshness before trusting the envelope. The transport timestamp
-protects the request window. The original provider time orders user events
-against notice and consent receipts. Advance the catch-up cursor only on an
-acknowledgement that the supported envelope was handled.
-
-The reference app hit a silent drop when a tight consent matcher rejected a reply and the
-same cooldown blocked the repeat notice. The webhook acknowledged it without
-a chat job. The fix uses an independent, bounded clarification budget and a
-short resend instruction. A definite pacing deferral can get one bounded
-retry after rechecking the offer and consent. An ambiguous send keeps its
-reservation for reconciliation. Record throttled and suppressed outcomes with
-content-free counters so these drops are visible.
-
-The app records a content-free event fingerprint before prompting or granting
-consent. The event screen and consent changes share an account lock. Fence
-replays across both channel and web grants, and compare original provider time
-with the effective grant so a previously unseen catch-up event sent before
-consent cannot enter chat. Size fence retention for the catch-up window and
-reject events outside the allowed age even after fingerprints expire. Ask the
-user to resend their question after consent. Old bridge envelopes without
-authored-text provenance can direct users to web consent.
-
-## Consent and privacy in Vietnam
-
-Users see what is processed and choose the purposes they agree to. Article 9
-of Vietnam's Personal Data Protection Law requires voluntary, informed, clear
-and verifiable consent for each purpose when consent is the basis for
-processing. Disclose the data types, purpose, controller, and data-subject
-rights and obligations. Keep unrelated purposes optional and never infer
-consent from silence. [Law 91/2025/QH15, Article 9](https://vanban.chinhphu.vn/?docid=214590&pageid=27160&typegroupid=3).
-
-Article 6 of the implementing decree requires a method that can establish who
-consented, when, and to what. Controllers must keep evidence and be able to
-prove consent in a dispute. Electronic methods can be used if verifiable.
-Avoid default acceptance or ambiguous controls. Identify sensitive data as
-such when requesting consent to process it. [Decree 356/2025/NĐ-CP, Article 6](https://vanban.chinhphu.vn/?classid=1&docid=216387&orggroupid=2&pageid=27160).
-
-The app records core AI processing, optional memory, and optional promotions
-separately from its terms acceptance and adult acknowledgement. It binds
-affirmative actions to versioned notices and keeps append-only receipts.
-Telegram uses an explicit consent button bound to the verified account and
-current receipt state. For text-based channel consent, as on Zalo, require a
-verified sender, an outstanding notice accepted by the transport, and an
-unambiguous whole reply authored as plain text after that notice. Media,
-captions, sticker labels, extracted text, and questions cannot grant consent.
-Consume the offer and write the receipt atomically. Ambiguous replies get
-clarification within the channel's send budget or a way to finish on the web.
-
-Implement the notice UI and a service-only consent ledger. Keep the purpose,
-notice version and digest, decision time, surface, and evidence linking the
-decision to the authenticated account. Retain the exact notice so the digest
-is verifiable. Reject stale notice submissions. Apply withdrawal to current
-authorization, queued work, memory, and promotional eligibility. Provide
-authenticated paths for access or export, correction, restriction, and
-erasure as applicable. The app tracks verified export and erasure cases separately
-from consent withdrawal and checks completion against the actual affected
-stores. Scope exports to the requesting account and account for backups,
-processors, and required retention when handling erasure.
-
-The SDK has no consent ledger or rights-request workflow. Run these checks in
-your server before invoking the [runtime](../packages/runtime/README.md), and
-again before a delayed effect where the relevant permission may have changed.
-This is engineering guidance. It is not legal advice.
+The [Telegram](../packages/telegram/README.md) and
+[Zalo](../packages/zalo/README.md) packages format and deliver saved replies.
+Each app verifies inbound identity, owns durable admission and reconciles
+uncertain delivery receipts with its provider.
 
 ## Admin console and recovery
 
@@ -266,39 +207,18 @@ was accepted for delivery. Reconcile before exposing any action that could
 repeat an effect. Keep customer content out of operational logs and minimize
 the data shown in staff lists.
 
-## Optional Atum specialist
-
-Users can call the specialist from Atum. The app authenticates the transport,
-resolves an installation-scoped subject to a linked account, and uses the same
-turn executor for an authorized private turn. Context shared for that turn
-stays scoped to that request. A shared-room or advisory surface cannot inherit
-private account access just because it uses the same executor.
-
-Use `createAtumPrivateTurnRoute({ isEnabled, authenticate, open, retain })`
-from [expert-atum](../packages/atum/README.md). It handles ordinary-private text
-and SSE in the current SDK. Implement transport authentication, subject
-mapping, consent, and an atomic `open` that returns ready, replay, or a refusal
-or error. Retain settlement beyond the response lifetime. If the answer was
-saved and completion acknowledgement failed, replay the saved answer and
-reconcile the receipt. Do not regenerate or compensate on that evidence alone.
-
 ## Build order
 
-1. Run `npm run build` and `npm run test:starter` from the SDK checkout with
-   dependencies installed. Trace one synthetic web turn and its saved replay
-   in the [starter](../examples/starter/README.md).
-2. Wire sign-in, durable turn claims, and required consent into your web
-   endpoint. Add the React client and one skill. Prove concurrent replay,
+1. Run `npm run build` and `npm run test:atum-memory` and trace a synthetic
+   Atum Turn through required consent, generation and saved-reply replay.
+2. Wire production transport authentication, account mapping and durable
+   claims. Add a companion web client if needed. Test concurrent replay,
    disconnect and recovery before using real accounts or model data.
 3. Add domain tools and optional memory. Test subject disambiguation, tool
-   authorization, withdrawal during extraction, and account-scoped export.
-4. Run `npm run test:platform` and follow the [composition test](../examples/platform/test/composition.test.ts).
-   Start with a synthetic entitlement and one report. Exercise worker restart,
-   lost settlement and publication acknowledgements, and saved-result replay.
-   Then add a payment provider and the corresponding admin views.
-5. Add Telegram, then Zalo. Test duplicate webhooks, consent races, stale
-   catch-up events, cooldowns, and ambiguous sends. Add Atum if users need that
-   entry point and reuse the existing private-turn lifecycle.
+   authorization, withdrawal during extraction and account-scoped export.
+4. Follow the [workflow composition](../examples/platform/README.md) for a
+   synthetic entitlement and one report. Exercise worker restart, lost
+   settlement and publication acknowledgements, and saved-result replay.
 
 ## What the SDK leaves to your app
 

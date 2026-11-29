@@ -1,0 +1,51 @@
+{
+  "name": "@anka-ventures/expert-memory",
+  "version": "0.1.0",
+  "description": "Consent-fenced local memory and attributed Atum shared memory",
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "homepage": "https://github.com/anka-ventures-labs/expert-app-sdk/tree/main/packages/memory#readme",
+  "bugs": {
+    "url": "https://github.com/anka-ventures-labs/expert-app-sdk/issues"
+  },
+  "keywords": [
+    "expert-app",
+    "typescript",
+    "atum",
+    "memory"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anka-ventures-labs/expert-app-sdk.git",
+    "directory": "packages/memory"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run test",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "peerDependencies": {
+    "@anka-ventures/expert-consent": "^0.1.0",
+    "@atum-platform/specialist-protocol": "^0.1.0"
+  }
+}

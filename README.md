@@ -1,8 +1,9 @@
 # Expert App SDK
 
-Build a TypeScript application that streams answers from your chosen AI model
-and can serve as a specialist in Atum. Use the text runtime on its own or add
-packages for chat UI, channels, durable workflows and commerce.
+Build a TypeScript specialist for the Atum ecosystem. Stream answers from
+your chosen model, enforce app consent, and use grant-scoped shared memory.
+Use the text runtime on its own or add packages for chat UI, durable workflows
+and commerce.
 
 **0.1 is an early release. APIs may change in breaking ways.**
 
@@ -67,14 +68,20 @@ with your Atum installation. Provide callbacks that authenticate the Atum
 transport, map its subject to an authorized application account, claim or
 replay the turn, and retain settlement after the response disconnects. The
 adapter parses ordinary-private text turns and streams Atum events over SSE.
-Your application owns consent, storage, model calls, and retry decisions.
+Compose the app-purpose guard from [expert-consent](packages/consent/README.md)
+at admission. Use [expert-memory](packages/memory/README.md) for consent-fenced
+local notes and attributed, turn-scoped shared memory. Atum owns cross-app
+grants and introductions. Your application owns the notice, storage, model
+calls and retry decisions.
 
 The [starter example](examples/starter/README.md) shows a web handler and an
 Atum handler that share one runtime. It includes a local test harness with a
 synthetic model stream.
 
-[Building a full expert app](docs/building-a-full-expert-app.md) walks through a
-Vietnamese expert chat app with web, Telegram, Zalo, paid reports, and consent.
+The [consent and memory example](examples/atum-memory/README.md) combines
+runtime, Atum, consent and memory using synthetic ports.
+[Building a full expert app](docs/building-a-full-expert-app.md) walks through
+the specialist, companion web chat and durable reports.
 
 ## Packages
 
@@ -82,6 +89,8 @@ Vietnamese expert chat app with web, Telegram, Zalo, paid reports, and consent.
 | --- | --- |
 | [`@anka-ventures/expert-runtime`](packages/runtime/README.md) | Static skills, streaming text, optional verification and one repair, and awaited usage handling |
 | [`@anka-ventures/expert-atum`](packages/atum/README.md) | Atum private text turns, SSE, and saved-reply replay |
+| [`@anka-ventures/expert-consent`](packages/consent/README.md) | Versioned app notices, atomic consent receipts, and turn and delayed-effect guards |
+| [`@anka-ventures/expert-memory`](packages/memory/README.md) | Consent-fenced local notes, attributed Atum memory and deliberate promotion |
 | [`@anka-ventures/expert-react`](packages/react/README.md) | Headless chat state and themeable components for React 18 and 19 |
 | [`@anka-ventures/expert-workflows`](packages/workflows/README.md) | Finite artifact stages, durable checkpoints, and replay |
 | [`@anka-ventures/expert-commerce`](packages/commerce/README.md) | Host-owned entitlement, settlement, compensation, and reconciliation |

@@ -1,13 +1,13 @@
 # Releasing the Expert App SDK
 
-The seven npm packages share a version. The repository root and the two
+The nine npm packages share a version. The repository root and the three
 examples are private workspaces.
 
 ## Verify the release
 
 Use the workflow's Node.js 24.21.0, which bundles npm 11.19.0. Trusted
-publishing requires npm 11.5.1 or newer. Update the seven package versions, SDK
-dependency ranges, lockfile and changelog together. The Atum adapter's
+publishing requires npm 11.5.1 or newer. Update the nine package versions, SDK
+dependency ranges, lockfile and changelog together. The Atum adapter and memory package's
 protocol peer must resolve from the public npm registry. The release workflow
 requires a public repository and an empty tracked `vendor/` tree.
 
@@ -31,7 +31,7 @@ the SDK lockfile against the public registry. Check that GitHub CI passed for
 the release commit.
 
 Run these commands from the release checkout in an interactive terminal. The
-verifier exports the same seven tarballs it checked and their `SHA256SUMS` file.
+verifier exports the same nine tarballs it checked and their `SHA256SUMS` file.
 Keep that directory for the entire release, including any retry.
 
 ```sh
@@ -50,7 +50,7 @@ command, and run `unset npm_otp` afterward. If interrupted, rerun the publisher
 against the retained directory. It checks the registry and resumes with the
 missing packages, starting with `runtime` if needed.
 
-Configure trusted publishing for all seven packages after bootstrapping. If
+Configure trusted publishing for all nine packages after bootstrapping. If
 recording a tag for the manually published version, disable the release workflow
 before pushing that tag and re-enable it afterward. Use the next version for
 the first OIDC release.
@@ -81,7 +81,7 @@ reporting for the public repository.
 Push a `vMAJOR.MINOR.PATCH` tag pointing to the verified release commit. The
 `Release to npm` workflow validates the tag against all package versions. The
 `verify` job runs the release checks and uploads the verified tarballs and
-`SHA256SUMS` for seven days. The `publish` job downloads that artifact from
+`SHA256SUMS` for nine days. The `publish` job downloads that artifact from
 the same run, validates every checksum, and publishes in dependency order with
 GitHub OIDC and provenance. Only `publish` receives OIDC permission.
 
@@ -99,7 +99,7 @@ See [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) and
 
 ## Atum specialist protocol dependency
 
-`@anka-ventures/expert-atum` peers on the public `@atum-platform/specialist-protocol`
+`@anka-ventures/expert-atum` and `@anka-ventures/expert-memory` peer on the public `@atum-platform/specialist-protocol`
 (Apache-2.0, published from the Atum platform repository). Publish that package
 first. To verify releases against an unpublished build, run
 `EXPERT_SDK_PROTOCOL_SPEC=file:/path/to/atum-specialist-protocol-x.y.z.tgz npm run verify:release`.

@@ -89,6 +89,8 @@ try {
 
   const runtime = pack("packages/runtime");
   const adapter = pack("packages/atum");
+  const consent = pack("packages/consent");
+  const memory = pack("packages/memory");
   const commerce = pack("packages/commerce");
   const workflows = pack("packages/workflows");
   const telegram = pack("packages/telegram");
@@ -103,7 +105,7 @@ try {
       "@anka-ventures/expert-runtime": `file:${runtime.path}`,
     },
   });
-  if (existsSync(join(core, "node_modules", "@atum"))) {
+  if (existsSync(join(core, "node_modules", "@atum-platform"))) {
     throw new Error("Core-only installation unexpectedly contains Atum");
   }
   run("node", [
@@ -111,6 +113,26 @@ try {
     "-e",
     "const m=await import('@anka-ventures/expert-runtime');if(typeof m.createExpertRuntime!=='function'||typeof m.defineSkill!=='function')process.exit(1)",
   ], core);
+
+  const appConsent = installConsumer("consent", {
+    name: "expert-consent-release-check",
+    private: true,
+    type: "module",
+    dependencies: {
+      "@anka-ventures/expert-runtime": `file:${runtime.path}`,
+      "@anka-ventures/expert-consent": `file:${consent.path}`,
+    },
+  });
+  if (existsSync(join(appConsent, "node_modules", "@atum-platform"))) {
+    throw new Error("Consent installation unexpectedly contains Atum");
+  }
+  run("node", [
+    "--input-type=module",
+    "-e",
+    `const { requireConsent, digestNotice } = await import("@anka-ventures/expert-consent");
+    if (typeof requireConsent !== "function" ||
+      !/^[0-9a-f]{64}$/.test(await digestNotice("notice"))) process.exit(1);`,
+  ], appConsent);
 
   const reactOnly = installConsumer("react-only", {
     name: "expert-react-release-check",
@@ -137,6 +159,8 @@ try {
     dependencies: {
       "@anka-ventures/expert-runtime": `file:${runtime.path}`,
       "@anka-ventures/expert-atum": `file:${adapter.path}`,
+      "@anka-ventures/expert-consent": `file:${consent.path}`,
+      "@anka-ventures/expert-memory": `file:${memory.path}`,
       "@anka-ventures/expert-commerce": `file:${commerce.path}`,
       "@anka-ventures/expert-workflows": `file:${workflows.path}`,
       "@anka-ventures/expert-telegram": `file:${telegram.path}`,
@@ -154,6 +178,14 @@ try {
     "-e",
     "const [a,r,c,w,t,z,u,p]=await Promise.all([import('@anka-ventures/expert-atum'),import('@anka-ventures/expert-runtime'),import('@anka-ventures/expert-commerce'),import('@anka-ventures/expert-workflows'),import('@anka-ventures/expert-telegram'),import('@anka-ventures/expert-zalo'),import('@anka-ventures/expert-react'),import('@atum-platform/specialist-protocol')]);if(typeof a.createAtumPrivateTurnRoute!=='function'||typeof r.createExpertRuntime!=='function'||typeof c.runCommerceOperation!=='function'||typeof w.runDurableArtifactWorkflow!=='function'||typeof t.deliverTelegramReply!=='function'||typeof z.deliverZaloReply!=='function'||typeof u.createExpertChatController!=='function'||!p.TurnMemoryRequestSchema)process.exit(1)",
   ], full);
+  run("node", [
+    "--input-type=module",
+    "-e",
+    `const { createLocalMemory, createAtumMemoryClient, sharedMemoryForTurn } =
+      await import("@anka-ventures/expert-memory");
+    if ([createLocalMemory, createAtumMemoryClient, sharedMemoryForTurn]
+      .some((exported) => typeof exported !== "function")) process.exit(1);`,
+  ], full);
   const installedZod = JSON.parse(
     readFileSync(join(full, "node_modules", "zod", "package.json"), "utf8"),
   ).version;
@@ -166,7 +198,7 @@ try {
 
   if (releaseDirectory) {
     mkdirSync(releaseDirectory);
-    const checksums = [runtime, commerce, workflows, telegram, zalo, react, adapter]
+    const checksums = [runtime, commerce, workflows, telegram, zalo, react, consent, memory, adapter]
       .map(({ path, sha256 }) => {
         const filename = basename(path);
         copyFileSync(path, join(releaseDirectory, filename));
@@ -178,6 +210,8 @@ try {
   process.stdout.write(`${JSON.stringify({
     runtime: { sha256: runtime.sha256, files: runtime.files.length },
     adapter: { sha256: adapter.sha256, files: adapter.files.length },
+    consent: { sha256: consent.sha256, files: consent.files.length },
+    memory: { sha256: memory.sha256, files: memory.files.length },
     commerce: { sha256: commerce.sha256, files: commerce.files.length },
     workflows: { sha256: workflows.sha256, files: workflows.files.length },
     telegram: { sha256: telegram.sha256, files: telegram.files.length },
@@ -185,6 +219,7 @@ try {
     react: { sha256: react.sha256, files: react.files.length },
     protocol: { spec: protocolSpec, zod: installedZod },
     coreAtumFree: true,
+    consentAtumFree: true,
     react18RuntimeFree: true,
   }, null, 2)}\n`);
 } finally {
