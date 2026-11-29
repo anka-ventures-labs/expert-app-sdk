@@ -28,6 +28,7 @@ interface AccountState {
   receipts: ConsentReceipt<Purpose>[];
   outbox: { receiptId: string; effect: WithdrawalEffect }[];
   exchanges: Map<string, MemoryExchange>;
+  erasedThrough: number;
   notes: Map<string, LocalMemoryNote>;
   turns: Map<string, SavedReply | "busy">;
 }
@@ -49,6 +50,7 @@ export function createDemoHost() {
             receipts: [],
             outbox: [],
             exchanges: new Map(),
+            erasedThrough: 0,
             notes: new Map(),
             turns: new Map(),
           },
@@ -69,7 +71,12 @@ export function createDemoHost() {
             for (const effect of effects)
               state.outbox.push({ receiptId: receipt.id, effect });
           },
-          loadExchange: (id) => state.exchanges.get(id),
+          loadExchange: (id) => {
+            const exchange = state.exchanges.get(id);
+            return exchange && exchange.commitOrder > state.erasedThrough
+              ? exchange
+              : undefined;
+          },
           findNote: (id) => state.notes.get(id),
           listSlot: (slot) =>
             Array.from(state.notes.values()).filter(
@@ -89,6 +96,10 @@ export function createDemoHost() {
               });
             }
             state.notes.set(insert.id, insert);
+          },
+          eraseNotes: () => {
+            state.notes.clear();
+            state.erasedThrough = state.exchanges.size;
           },
           claim: (id) => {
             const existing = state.turns.get(id);

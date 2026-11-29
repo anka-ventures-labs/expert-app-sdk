@@ -70,6 +70,7 @@ type Awaitable<T> = T | PromiseLike<T>;
 export interface LocalMemoryTransaction<
   P extends string,
 > extends ConsentReader<P> {
+  /** Hide exchanges fenced off by erasure while retaining chat history as needed. */
   loadExchange(exchangeId: string): Awaitable<MemoryExchange | undefined>;
   /** Includes invalidated notes, so old jobs cannot revive superseded data. */
   listSlot(slot: string): Awaitable<readonly LocalMemoryNote[]>;
@@ -81,6 +82,8 @@ export interface LocalMemoryTransaction<
   apply(
     change: Readonly<{ insert: LocalMemoryNote; invalidateId?: string }>,
   ): Awaitable<void>;
+  /** Erase all scoped notes, including invalidated ones, and fence previously committed exchanges. */
+  eraseNotes(): Awaitable<void>;
 }
 
 export interface LocalMemoryStorage<P extends string> {
@@ -131,12 +134,13 @@ function normalize(text: string): string {
 
 function eligibleMessages(
   exchange: MemoryExchange | undefined,
+  effectiveAt: string,
 ): readonly UserMemoryMessage[] {
   if (
     exchange?.state !== "committed" ||
     !Number.isSafeInteger(exchange.commitOrder) ||
     exchange.commitOrder < 1 ||
-    !Number.isFinite(Date.parse(exchange.committedAt))
+    !(Date.parse(exchange.committedAt) >= Date.parse(effectiveAt))
   )
     return [];
   return exchange.messages.filter(
@@ -181,9 +185,25 @@ export function createLocalMemory<P extends string>(
     storage: LocalMemoryStorage<P>;
     registry: PurposeRegistry<NoInfer<P>>;
     purpose: NoInfer<P>;
+    /** Minimum Unicode letters and numbers in the normalized quote. Defaults to eight. */
+    minEvidenceQuoteLength?: number;
+    /** Bounded, synchronous check that normalized content follows from its quote. */
+    ground?: (content: string, quote: string) => boolean;
   }>,
 ) {
-  const { storage, registry, purpose } = options;
+  const {
+    storage,
+    registry,
+    purpose,
+    minEvidenceQuoteLength = 8,
+    ground,
+  } = options;
+  if (
+    !Number.isSafeInteger(minEvidenceQuoteLength) ||
+    minEvidenceQuoteLength < 1
+  ) {
+    throw new RangeError("Expected a positive integer evidence quote length.");
+  }
   return {
     admitExtraction(
       scope: ConsentScope,
@@ -192,7 +212,10 @@ export function createLocalMemory<P extends string>(
       return storage.transact(scope, async (tx) => {
         const checkpoint = await captureConsent(tx, registry, purpose);
         if (!checkpoint) return { kind: "denied" };
-        const messages = eligibleMessages(await tx.loadExchange(exchangeId));
+        const messages = eligibleMessages(
+          await tx.loadExchange(exchangeId),
+          checkpoint.effectiveAt,
+        );
         return messages.length
           ? {
               kind: "admitted",
@@ -224,19 +247,22 @@ export function createLocalMemory<P extends string>(
           return { kind: "denied" };
         }
         const exchange = await tx.loadExchange(exchangeId);
-        const message = eligibleMessages(exchange).find(
-          ({ id }) => id === proposal.messageId,
-        );
+        const message = eligibleMessages(
+          exchange,
+          checkpoint.consent.effectiveAt,
+        ).find(({ id }) => id === proposal.messageId);
         const quote = normalize(proposal.evidenceQuote);
         const content = normalize(proposal.content);
         if (
           !exchange ||
           !message ||
-          !quote ||
+          (quote.match(/[\p{L}\p{N}]/gu)?.length ?? 0) <
+            minEvidenceQuoteLength ||
           !content ||
           !proposal.id.trim() ||
           !proposal.slot.trim() ||
-          !normalize(message.text).includes(quote)
+          !normalize(message.text).includes(quote) ||
+          (ground !== undefined && ground(content, quote) !== true)
         ) {
           return { kind: "skipped", reason: "inadmissible" };
         }
@@ -297,6 +323,11 @@ export function createLocalMemory<P extends string>(
         );
         return { kind: "saved", note };
       });
+    },
+
+    /** Call from an authenticated, explicit user erasure flow. */
+    eraseMemory(scope: ConsentScope): Promise<void> {
+      return storage.transact(scope, (tx) => tx.eraseNotes());
     },
 
     read(

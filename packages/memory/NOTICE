@@ -1,2 +1,4 @@
 Expert App SDK
 Copyright 2026 Anka Ventures
+
+Exact deduplication and note invalidation adapt patterns from mem0 and Graphiti, respectively, both Apache-2.0 projects.

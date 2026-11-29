@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { createDemo, demoScope } from "../src/index.js";
 
@@ -66,7 +66,7 @@ describe("Atum specialist composition", () => {
     expect(await (await demo.post(turn(3, [sharedEntry]))).text()).toContain(
       "Here is your answer.",
     );
-    expect(JSON.parse(demo.contextSeen[0]!)).toEqual([
+    expect(JSON.parse(demo.contextSeen[0]!.split("\n")[2]!)).toEqual([
       {
         content: sharedEntry.content,
         category: "life_event",
@@ -131,8 +131,98 @@ describe("Atum specialist composition", () => {
     expect(await (await demo.post(turn(5))).text()).toContain(
       "Here is your answer.",
     );
-    expect(demo.contextSeen.every((context) => context === "[]")).toBe(true);
+    expect(
+      demo.contextSeen.every((context) => context.split("\n")[2] === "[]"),
+    ).toBe(true);
   });
+
+  it("keeps a turn committed during withdrawal out of extraction after a new grant", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
+      const demo = await createDemo();
+      await demo.record("core-grant", "answer", "grant");
+      await demo.record("memory-grant", "memory", "grant");
+      await demo.record("withdrawal", "memory", "withdraw");
+      expect(await (await demo.post(turn(3))).text()).toContain(
+        "Here is your answer.",
+      );
+      vi.setSystemTime(new Date("2026-01-01T00:00:01Z"));
+      await demo.record("new-grant", "memory", "grant");
+      expect(await demo.memory.admitExtraction(demoScope, uuid(3))).toEqual({
+        kind: "inadmissible",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("erases notes on request, preserves chat replay and fences old extraction", async () => {
+    const demo = await createDemo();
+    const budget = { maxNotes: 2, maxContentBytes: 100 };
+    const exchangeId = uuid(3);
+    const proposal = {
+      id: "note",
+      slot: "hobby",
+      content: "likes puzzles",
+      messageId: "user",
+      evidenceQuote: "I like puzzles",
+    };
+    await demo.record("core-grant", "answer", "grant");
+    await demo.record("memory-grant", "memory", "grant");
+    await (await demo.post(turn(3))).text();
+    const admitted = await demo.memory.admitExtraction(demoScope, exchangeId);
+    if (admitted.kind !== "admitted") throw new Error("Expected admission.");
+    expect(
+      await demo.memory.write(
+        demoScope,
+        exchangeId,
+        admitted.checkpoint,
+        proposal,
+      ),
+    ).toMatchObject({ kind: "saved" });
+
+    await demo.memory.eraseMemory(demoScope);
+    expect(
+      await demo.memory.write(
+        demoScope,
+        exchangeId,
+        admitted.checkpoint,
+        proposal,
+      ),
+    ).toEqual({ kind: "skipped", reason: "inadmissible" });
+    expect(await demo.memory.admitExtraction(demoScope, exchangeId)).toEqual({
+      kind: "inadmissible",
+    });
+    expect(await demo.memory.read(demoScope, budget)).toEqual({
+      kind: "selected",
+      notes: [],
+    });
+    expect(await (await demo.post(turn(3))).text()).toContain(
+      "Here is your answer.",
+    );
+
+    await (await demo.post(turn(4))).text();
+    const next = await demo.memory.admitExtraction(demoScope, uuid(4));
+    if (next.kind !== "admitted") throw new Error("Expected new admission.");
+    expect(
+      await demo.memory.write(demoScope, uuid(4), next.checkpoint, proposal),
+    ).toMatchObject({ kind: "saved" });
+    await demo.record("withdrawal", "memory", "withdraw");
+    await demo.record("new-grant", "memory", "grant");
+    expect(await demo.memory.read(demoScope, budget)).toMatchObject({
+      notes: [{ id: "note" }],
+    });
+    await demo.record("withdrawal-again", "memory", "withdraw");
+    await demo.memory.eraseMemory(demoScope);
+    await demo.memory.eraseMemory(demoScope);
+    await demo.record("final-grant", "memory", "grant");
+    expect(await demo.memory.read(demoScope, budget)).toEqual({
+      kind: "selected",
+      notes: [],
+    });
+  });
+
   it("serializes queued writes behind an overlapping withdrawal", async () => {
     const demo = await createDemo();
     await demo.record("core-grant", "answer", "grant");

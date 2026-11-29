@@ -68,6 +68,19 @@ function fixture() {
 }
 
 describe("consent", () => {
+  it("rejects invalid consent changes through the promise without opening a transaction", async () => {
+    const { storage } = fixture();
+    const transact = vi.spyOn(storage, "transact");
+    const result = recordConsent(
+      storage,
+      registry(),
+      scope,
+      change(" ", "core"),
+    );
+    await expect(result).rejects.toThrow(TypeError);
+    expect(transact).not.toHaveBeenCalled();
+  });
+
   it("hashes exact notice bytes and validates registry metadata", async () => {
     expect(await digestNotice("abc")).toBe(
       "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
@@ -216,4 +229,29 @@ describe("consent", () => {
       expect(await recheckConsent(reader, reg, checkpoint)).toBe(false);
     },
   );
+
+  it("uses the latest applicable grant time and revalidates it on recheck", async () => {
+    const { reader, storage } = fixture();
+    const reg = registry();
+    const date = (day: number) => () => new Date(Date.UTC(2026, 0, day));
+    await recordConsent(storage, reg, scope, change("1", "core"), date(1));
+    await recordConsent(storage, reg, scope, change("2", "memory"), date(2));
+    await recordConsent(
+      storage,
+      reg,
+      scope,
+      change("3", "core", "withdraw"),
+      date(3),
+    );
+    await recordConsent(storage, reg, scope, change("4", "core"), date(4));
+    const checkpoint = (await captureConsent(reader, reg, "memory"))!;
+    expect(checkpoint.effectiveAt).toBe("2026-01-04T00:00:00.000Z");
+    expect(await recheckConsent(reader, reg, checkpoint)).toBe(true);
+    expect(
+      await recheckConsent(reader, reg, {
+        ...checkpoint,
+        effectiveAt: "2026-01-02T00:00:00.000Z",
+      }),
+    ).toBe(false);
+  });
 });

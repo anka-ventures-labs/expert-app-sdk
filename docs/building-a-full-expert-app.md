@@ -120,18 +120,49 @@ describes that choice and you can verify the action against the notice.
 Build authenticated access, export, correction and erasure as your app
 requires. Keep the case history for these requests separate from receipts.
 
+## Consent and privacy in Vietnam
+
+When consent is the basis for processing, give users a voluntary, informed,
+clear and verifiable choice for each purpose. Disclose the types of data,
+the purpose, the controller, and the person's rights and obligations. Keep
+unrelated purposes optional and require an affirmative choice.
+[Law 91/2025/QH15, Article 9](https://vanban.chinhphu.vn/?docid=214590&pageid=27160&typegroupid=3)
+
+Use a consent method that can establish who agreed, when, and to what.
+Retain the evidence so the controller can prove consent in a dispute.
+Verifiable electronic methods are permitted. Use clear controls with no
+preselected acceptance and identify sensitive data when requesting consent
+to process it.
+[Decree 356/2025/NĐ-CP, Article 6](https://vanban.chinhphu.vn/?classid=1&docid=216387&orggroupid=2&pageid=27160)
+
+Use [expert-consent](../packages/consent/README.md) to record core processing,
+optional memory, and optional promotions under distinct purpose IDs. Keep
+terms acceptance and any age acknowledgement separate. Tie each authenticated
+action to the exact notice, a decision time, its surface, and verifiable
+evidence. Use a server-only ledger and retain the exact notices alongside their
+version and digest. Recheck authorization before a delayed effect and stop
+affected work upon withdrawal.
+
+Provide authenticated access, export, correction, restriction and erasure as
+applicable. Scope exports to the verified account. Track erasure separately
+from withdrawal and verify completion across the affected stores, processors
+and backups, subject to applicable retention requirements. An explicit
+local-note erasure flow can use `eraseMemory` from
+[expert-memory](../packages/memory/README.md#app-local-notes).
+
 ## Consent-scoped memory
 
 Use [expert-memory](../packages/memory/README.md) to load eligible committed
 user messages for extraction, fence writes and reads with current consent,
-and apply bounded retrieval. Use a host-owned slot for each single-valued
-fact and validate that a proposal follows from its supporting quote.
+and apply bounded retrieval. Extract only from exchanges committed under the
+current grant. Use a host-owned slot for each single-valued fact and validate
+that a proposal follows from its supporting quote.
 Contradictions invalidate earlier notes with provenance. A user correction
 takes precedence over extraction. Put the consent check and memory write in
 the same transaction so a withdrawal and a delayed write serialize.
 
-Pull shared entries from the already-parsed Atum Turn in `open` and pass
-attributed context to the writer. Keep shared entries request-scoped.
+Pull shared entries from the already-parsed Atum Turn in `open` and pass them
+to the writer as attributed, untrusted data. Keep shared entries request-scoped.
 Use the promotion client only for deliberately shared facts about a subject
 Atum has bound to your app. The [consent and memory example](../examples/atum-memory/README.md)
 shows the composed lifecycle with synthetic ports.

@@ -66,10 +66,27 @@ function pack(workspace) {
   if (manifest.license !== "Apache-2.0") {
     throw new Error(`${workspace} archive must declare Apache-2.0`);
   }
-  for (const name of ["LICENSE", "NOTICE"]) {
-    if (run("tar", ["-xOzf", path, `package/${name}`]) !== readFileSync(join(root, name), "utf8").trim()) {
-      throw new Error(`${workspace} archive ${name} differs from the repository copy`);
-    }
+  const license = readFileSync(join(root, "LICENSE"), "utf8").trim();
+  if (run("tar", ["-xOzf", path, "package/LICENSE"]) !== license) {
+    throw new Error(
+      `${workspace} archive LICENSE differs from the repository copy`,
+    );
+  }
+  const baseNotice = readFileSync(join(root, "NOTICE"), "utf8").trim();
+  const packageNotice = readFileSync(
+    join(root, workspace, "NOTICE"),
+    "utf8",
+  ).trim();
+  if (
+    packageNotice !== baseNotice &&
+    !packageNotice.startsWith(`${baseNotice}\n\n`)
+  ) {
+    throw new Error(`${workspace} NOTICE must retain the repository notice`);
+  }
+  if (run("tar", ["-xOzf", path, "package/NOTICE"]) !== packageNotice) {
+    throw new Error(
+      `${workspace} archive NOTICE differs from the workspace copy`,
+    );
   }
   return { path, sha256: digest(path), files };
 }

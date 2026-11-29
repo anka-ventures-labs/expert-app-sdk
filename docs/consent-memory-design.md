@@ -42,8 +42,36 @@ edited release scripts. Prettier passed on the new TypeScript, along with
 grep. The example tests include a queued write that loses to withdrawal
 through the shared synthetic transaction.
 
+### Review fixes
+
+Extraction checks the server-assigned exchange commit time against the latest
+applicable consent receipt at admission and again at write. A renewed required
+grant also advances the cutoff for optional memory. A normalized evidence quote
+needs eight Unicode letters or numbers by default. Hosts can set the minimum
+and supply a synchronous grounding check.
+
+Withdrawal stops memory use and queued work through the configured effects.
+Explicit, authenticated erasure calls `eraseMemory`. The storage transaction
+erases live and invalidated notes and fences previously committed exchanges
+from extraction. The synthetic adapter preserves chat replay and uses the
+last committed exchange order for that fence.
+
+The shared-memory renderer emits labeled, delimited JSON for the writer's data
+context. Promotion applies the platform sensitivity floor client-side and
+holds lower-sensitivity replays for reconciliation. The release verifier
+checks the memory package's supplemental Apache-2.0 attribution against its
+checked-in notice while preserving the repository notice in the archive.
+
+Node.js 24.21.0 passed `npm run verify` with 250 tests and nine verified
+archives. Regression tests cover asynchronous validation, the effective grant
+cutoff, withdrawal and re-grant around a committed turn, quote grounding,
+erasure, sensitivity and shared-memory rendering. These use synthetic host
+ports. Production hosts supply their own transactional erasure fence and a
+shared server clock for grant and commit times.
+
 ### Decisions for owner follow-up
 
+- Defer a local-only memory subpath export to a later release.
 - Should a later release provide a persistent host adapter or an
   interoperable consent receipt export?
 - Should the host offer a first-class, authenticated UUID resolution

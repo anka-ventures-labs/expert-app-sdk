@@ -39,12 +39,20 @@ const proposal = (id: string, content: string, contradicts?: string) => ({
   ...(contradicts === undefined ? {} : { contradicts }),
 });
 
-function fixture() {
+function fixture(
+  options: Pick<
+    Parameters<typeof createLocalMemory>[0],
+    "minEvidenceQuoteLength" | "ground"
+  > = {
+    minEvidenceQuoteLength: 3,
+  },
+) {
   const receipts = new Map<Purpose, ConsentReceipt<Purpose>>();
   const setConsent = (
     purpose: Purpose,
     id: string,
     action: "grant" | "withdraw" = "grant",
+    recordedAt = "1970-01-01T00:00:00.000Z",
   ) => {
     receipts.set(purpose, {
       id,
@@ -52,7 +60,7 @@ function fixture() {
       action,
       notice,
       scope,
-      recordedAt: "2026-01-01",
+      recordedAt,
       surface: "test",
       evidence: { kind: "explicit_action", reference: id },
     });
@@ -92,8 +100,14 @@ function fixture() {
         });
       notes.set(insert.id, insert);
     }),
+    eraseNotes: () => {
+      assertTransaction();
+      notes.clear();
+      exchanges.clear();
+    },
   };
   const memory = createLocalMemory({
+    ...options,
     registry,
     purpose: "memory",
     storage: {
@@ -128,6 +142,86 @@ function fixture() {
 }
 
 describe("local memory", () => {
+  it("excludes exchanges committed while memory was withdrawn and rechecks persisted commit time on write", async () => {
+    const { admit, memory, setConsent, tx } = fixture();
+    const item = exchange(1, "I prefer tea.");
+    setConsent("memory", "stop", "withdraw");
+    expect(await admit(item)).toEqual({ kind: "denied" });
+    setConsent("memory", "new-grant", "grant", exchange(2, "").committedAt);
+    expect(await memory.admitExtraction(scope, item.id)).toEqual({
+      kind: "inadmissible",
+    });
+
+    const admitted = await admit({
+      ...item,
+      committedAt: exchange(3, "").committedAt,
+    });
+    if (admitted.kind !== "admitted") throw new Error("Expected admission.");
+    await admit(item);
+    expect(
+      await memory.write(
+        scope,
+        item.id,
+        admitted.checkpoint,
+        proposal("old", "I prefer tea"),
+      ),
+    ).toEqual({
+      kind: "skipped",
+      reason: "inadmissible",
+    });
+    expect(tx.apply).not.toHaveBeenCalled();
+  });
+
+  it("checks evidence length and rejects whitespace and punctuation even at a lower configured minimum", async () => {
+    const item = exchange(1, "I prefer tea. !!!!!!!!");
+    const { write } = fixture({});
+    for (const evidenceQuote of ["a", "prefer", "   ", "!!!!!!!!"]) {
+      expect(
+        await write(item, { ...proposal("note", "tea"), evidenceQuote }),
+      ).toEqual({
+        kind: "skipped",
+        reason: "inadmissible",
+      });
+    }
+    const short = fixture({ minEvidenceQuoteLength: 1 });
+    expect(
+      await short.write(item, {
+        ...proposal("note", "tea"),
+        evidenceQuote: "!",
+      }),
+    ).toEqual({
+      kind: "skipped",
+      reason: "inadmissible",
+    });
+    expect(await short.write(item, proposal("note", "tea"))).toMatchObject({
+      kind: "saved",
+    });
+    expect(() => fixture({ minEvidenceQuoteLength: 0 })).toThrow(RangeError);
+  });
+
+  it("requires the host grounding check to pass on normalized inputs", async () => {
+    const ground = vi.fn((content, quote) => quote.includes(content));
+    const { write } = fixture({ ground });
+    const item = exchange(1, "I prefer  café.");
+    const evidenceQuote = "  I prefer cafe\u0301 ";
+    expect(
+      await write(item, { ...proposal("note", "coffee"), evidenceQuote }),
+    ).toEqual({
+      kind: "skipped",
+      reason: "inadmissible",
+    });
+    expect(
+      await write(item, { ...proposal("note", " cafe\u0301 "), evidenceQuote }),
+    ).toMatchObject({
+      kind: "saved",
+      note: { content: "café" },
+    });
+    expect(ground.mock.calls).toEqual([
+      ["coffee", "I prefer café"],
+      ["café", "I prefer café"],
+    ]);
+  });
+
   it.each(["assistant", "tool", "forwarded", "derived"] as const)(
     "never admits %s evidence",
     async (origin) => {
@@ -231,6 +325,19 @@ describe("local memory", () => {
         proposal("corrected", "coffee", "confirmed"),
       ),
     ).toMatchObject({ kind: "saved", note: { content: "coffee" } });
+  });
+
+  it("erases active and invalidated notes in the scoped transaction", async () => {
+    const { memory, notes, write } = fixture();
+    await write(exchange(1, "tea"), proposal("original", "tea"));
+    await write(
+      exchange(2, "coffee"),
+      proposal("updated", "coffee", "original"),
+    );
+    expect(notes.get("original")?.invalidation).toBeDefined();
+    expect(notes.has("updated")).toBe(true);
+    await memory.eraseMemory(scope);
+    expect(notes.size).toBe(0);
   });
 
   it("checks consent before host reads and rejects an admitted write after withdrawal or re-grant", async () => {

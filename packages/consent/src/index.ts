@@ -13,6 +13,7 @@ export interface NoticeVersion {
   readonly digest: string;
 }
 
+/** Intents to stop future use or work. Erasure is a separate host action. */
 export type WithdrawalEffect = "stop_memory" | "cancel_queued_work";
 
 export interface ConsentPurpose {
@@ -184,7 +185,7 @@ export type ConsentChangeResult<P extends string> =
         "idempotency_conflict" | "notice_changed" | "required_consent";
     };
 
-export function recordConsent<P extends string>(
+export async function recordConsent<P extends string>(
   storage: ConsentStorage<P>,
   registry: PurposeRegistry<NoInfer<P>>,
   scope: ConsentScope,
@@ -254,6 +255,8 @@ export function recordConsent<P extends string>(
 export type ConsentCheckpoint<P extends string> = Readonly<{
   purpose: P;
   receiptId: string;
+  /** Latest recorded grant time across this purpose and its required purposes. */
+  effectiveAt: string;
   required: readonly Readonly<{ purpose: P; receiptId: string }>[];
 }>;
 
@@ -287,9 +290,16 @@ export async function captureConsent<P extends string>(
   const latest = await reader.latest([purpose, ...dependencies]);
   const decision = decideConsent(registry, purpose, latest);
   if (decision.state !== "current") return undefined;
+  const effectiveAt = Math.max(
+    ...[purpose, ...dependencies].map((id) =>
+      Date.parse(latest.get(id)!.recordedAt),
+    ),
+  );
+  if (!Number.isFinite(effectiveAt)) return undefined;
   return {
     purpose,
     receiptId: decision.receiptId,
+    effectiveAt: new Date(effectiveAt).toISOString(),
     required: dependencies.map((required) => ({
       purpose: required,
       receiptId: latest.get(required)!.id,
@@ -307,6 +317,7 @@ export async function recheckConsent<P extends string>(
   if (
     !current ||
     current.receiptId !== checkpoint.receiptId ||
+    current.effectiveAt !== checkpoint.effectiveAt ||
     current.required.length !== checkpoint.required.length
   )
     return false;

@@ -18,8 +18,8 @@ npm run verify
 
 `verify` builds, typechecks, tests and verifies the packed artifacts. The
 artifact check enforces the file allowlist and license metadata, verifies the
-license and notice copies, and installs the archives in fresh consumer
-projects. Check that the GitHub CI run passed for the release commit.
+repository license and package notice copies, and installs the archives in
+fresh consumer projects. Check that the GitHub CI run passed for the release commit.
 
 ## First publish
 
@@ -81,7 +81,7 @@ reporting for the public repository.
 Push a `vMAJOR.MINOR.PATCH` tag pointing to the verified release commit. The
 `Release to npm` workflow validates the tag against all package versions. The
 `verify` job runs the release checks and uploads the verified tarballs and
-`SHA256SUMS` for nine days. The `publish` job downloads that artifact from
+`SHA256SUMS` for seven days. The `publish` job downloads that artifact from
 the same run, validates every checksum, and publishes in dependency order with
 GitHub OIDC and provenance. Only `publish` receives OIDC permission.
 
