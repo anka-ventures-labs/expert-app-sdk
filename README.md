@@ -73,6 +73,9 @@ The [starter example](examples/starter/README.md) shows a web handler and an
 Atum handler that share one runtime. It includes a local test harness with a
 synthetic model stream.
 
+[Building a full expert app](docs/building-a-full-expert-app.md) walks through a
+Vietnamese expert chat app with web, Telegram, Zalo, paid reports, and consent.
+
 ## Packages
 
 | Package | Use it for |
