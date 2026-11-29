@@ -10,4 +10,6 @@
 - Add Telegram and Zalo reply planning, receipt classification and delivery
   resume, plus a React chat controller and accessible components.
 - Include a web and Atum starter and a commerce/workflow composition example.
-- Release all seven packages under Apache-2.0.
+- Add app-purpose consent and consent-fenced local and Atum shared memory,
+  with a synthetic specialist composition.
+- License the nine public packages under Apache-2.0.

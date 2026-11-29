@@ -1,0 +1,16 @@
+{
+  "name": "@anka-ventures/expert-example-atum-memory",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "vitest run test",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@anka-ventures/expert-runtime": "0.1.0",
+    "@anka-ventures/expert-atum": "0.1.0",
+    "@anka-ventures/expert-consent": "0.1.0",
+    "@anka-ventures/expert-memory": "0.1.0"
+  }
+}
