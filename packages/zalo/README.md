@@ -1,5 +1,9 @@
 # `@anka-ventures/expert-zalo`
 
+> **Deprecated.** This package gets no further releases. The SDK is aimed at apps
+> built for the Atum ecosystem, which reach people through Atum rather than
+> Zalo. Version 0.1.0 stays installable as is.
+
 Plans and executes bounded Zalo delivery for an already-saved assistant reply.
 It contains no Zalo SDK, bridge client, credential, network call, recipient
 lookup, database, generation, retry, compensation or inbound authentication.

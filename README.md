@@ -94,8 +94,12 @@ the specialist, companion web chat and durable reports.
 | [`@anka-ventures/expert-react`](packages/react/README.md) | Headless chat state and themeable components for React 18 and 19 |
 | [`@anka-ventures/expert-workflows`](packages/workflows/README.md) | Finite artifact stages, durable checkpoints, and replay |
 | [`@anka-ventures/expert-commerce`](packages/commerce/README.md) | Host-owned entitlement, settlement, compensation, and reconciliation |
-| [`@anka-ventures/expert-telegram`](packages/telegram/README.md) | Telegram reply formatting, delivery plans, and receipt classification |
-| [`@anka-ventures/expert-zalo`](packages/zalo/README.md) | Zalo reply formatting, delivery plans, and receipt classification |
+| [`@anka-ventures/expert-telegram`](packages/telegram/README.md) | **Deprecated.** Telegram reply formatting, delivery plans, and receipt classification. No further releases |
+| [`@anka-ventures/expert-zalo`](packages/zalo/README.md) | **Deprecated.** Zalo reply formatting, delivery plans, and receipt classification. No further releases |
+
+The Telegram and Zalo packages are deprecated: the SDK is aimed at apps built for
+the Atum ecosystem, which reach people through Atum rather than a chat channel.
+Version 0.1.0 stays installable but gets no new releases.
 
 See the [architecture](docs/app-platform-architecture.md) for package and host
 responsibilities and [CONTRIBUTING.md](CONTRIBUTING.md) for source verification.

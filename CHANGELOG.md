@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Deprecate `@anka-ventures/expert-telegram` and `@anka-ventures/expert-zalo`.
+  The SDK is aimed at Atum ecosystem apps; 0.1.0 stays installable, with no
+  further releases. They are marked deprecated on npm.
+
 ## 0.1.0
 
 - Introduce a standalone text runtime with skills, streaming progress,
