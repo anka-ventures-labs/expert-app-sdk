@@ -1,6 +1,8 @@
 # Releasing the Expert App SDK
 
-The nine npm packages share a version. The repository root and the three
+The nine npm packages share a version. `expert-telegram` and `expert-zalo` are
+deprecated (marked on npm with `npm deprecate`); drop them from the release set
+before the next version. The repository root and the three
 examples are private workspaces.
 
 ## Verify the release

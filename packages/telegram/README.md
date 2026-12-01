@@ -1,5 +1,9 @@
 # `@anka-ventures/expert-telegram`
 
+> **Deprecated.** This package gets no further releases. The SDK is aimed at apps
+> built for the Atum ecosystem, which reach people through Atum rather than
+> Telegram. Version 0.1.0 stays installable as is.
+
 Plans and executes bounded Telegram delivery for an already-saved assistant
 reply. It contains no bot SDK, token, network client, recipient lookup,
 persistence, generation, retry, compensation or inbound webhook behavior.
