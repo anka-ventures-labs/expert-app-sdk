@@ -16,7 +16,7 @@ const replays = [];
 for (const vector of botApiVectorCases(document)) {
   replays.push(await vector.run({ createAtumBotClient, classifyBotApiRejection }));
 }
-const accepted = new Set(replays.filter(({ status }) => status === "accepted").map(({ method }) => method));
+const accepted = new Set(replays.filter(({ status, mode }) => status === "accepted" && mode === "exact").map(({ method }) => method));
 const methods = BotApiSupportedMethodSchema.options;
 const missing = methods.filter((method) => !accepted.has(method));
 if (methods.length !== 14 || missing.length > 0) {

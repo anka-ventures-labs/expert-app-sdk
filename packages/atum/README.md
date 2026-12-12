@@ -135,7 +135,13 @@ result types derive from the contract's schemas (`AtumBotRequest<M>` and
 | `getLinkAttempt`, `completeLink` | `bot.getLinkAttempt(userId)`, `bot.completeLink(completion)` |
 
 `bot.call(method, params, options)` reaches any method with the contract's
-types and returns the full result. Every path keeps the private-bot rules and
+types and returns the full result. The client validates the entire response
+against the method's wire schema before returning a typed success. It reports
+malformed successes and invalid error envelopes as `unknown`. The 0.1
+convenience methods for sends, capabilities and chips still return their
+compact results and check the fields they expose.
+
+Every path keeps the private-bot rules and
 throws before sending when one is broken: a numeric private chat ID, an
 idempotency key on every send and only on sends, and both chip revisions.
 

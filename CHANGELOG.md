@@ -16,6 +16,9 @@
   `timeout`, `unconfirmed_response` or `idempotency_conflict`. A refusal the
   table marks as not definite is now `unknown` rather than `rejected`; this
   applies to a repeated link completion. The client never retries.
+- Validate full Bot API replies against the public response schemas. Malformed
+  results and errors remain uncertain. The packed consumer verifies an exact
+  successful request for every method, including both chip revisions.
 - Replay the contract's behavioural vectors in the unit tests and the packed
   release check. `EXPERT_SDK_APP_PROTOCOL_SPEC` injects an app-protocol
   archive alongside `EXPERT_SDK_PROTOCOL_SPEC`. `npm run contracts:install`

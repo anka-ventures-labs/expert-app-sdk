@@ -1,11 +1,11 @@
 import {
-  AppLaunchV2WireSchema,
+  BotApiErrorSchema,
+  BotApiMethodResponseSchemas,
   BotApiIdempotencyKeySchema,
   classifyBotApiRejection,
 } from "@atum-platform/app-protocol";
 import type {
   BotApiMethodRequestSchemas,
-  BotApiMethodResponseSchemas,
   BotApiRejectionReason,
   BotApiSupportedMethod,
 } from "@atum-platform/app-protocol";
@@ -235,7 +235,7 @@ function failure(reply: HttpReply): AtumBotFailure {
     ...(retryAfterSeconds !== undefined && { retryAfterSeconds }),
   };
   if (http >= 400 && http < 500 && http !== 408 && http !== 425
-    && data.ok === false && errorCode === http && description !== undefined) {
+    && errorCode === http && description !== undefined && BotApiErrorSchema.safeParse(data).success) {
     const match = classifyBotApiRejection(http, description);
     if (match && !match.definite) {
       return { status: "unknown", reason: match.reason, ...raw,
@@ -256,10 +256,7 @@ function failure(reply: HttpReply): AtumBotFailure {
   return { status: "unknown", cause: "unconfirmed_response", ...raw };
 }
 
-// Each confirmation checks the fields that decide the outcome and returns the
-// result as received. A reply that fails its check is an unknown outcome.
-const isBoolean: Confirm<boolean> = result => typeof result === "boolean" ? result : undefined;
-
+// The compact send methods only expose the provider message ID.
 function receipt(result: unknown, body: Envelope) {
   const message = record(result);
   const chat = record(message.chat);
@@ -267,56 +264,28 @@ function receipt(result: unknown, body: Envelope) {
     && message.message_id > 0 && record(message.from).is_bot === true ? message : undefined;
 }
 
-const confirmations: { [M in AtumBotMethod]: Confirm<unknown> } = {
-  getMe: result => {
-    const user = record(result);
-    return user.is_bot === true && revision(user.id) && user.id > 0 && typeof user.first_name === "string"
-      ? user : undefined;
-  },
-  getCapabilities: result => {
-    const { spec_level, features } = record(result);
-    return typeof spec_level === "string" && spec_level.startsWith("atum.bot-api/")
-      && Array.isArray(features) && features.every(feature => typeof feature === "string") ? result : undefined;
-  },
-  setWebhook: isBoolean,
-  deleteWebhook: isBoolean,
-  getWebhookInfo: result => {
-    const info = record(result);
-    return typeof info.url === "string" && revision(info.pending_update_count)
-      && Array.isArray(info.allowed_updates) ? info : undefined;
-  },
-  sendMessage: receipt,
-  sendPhoto: receipt,
-  getFile: (result, body) => {
-    const file = record(result);
-    return file.file_id === body.file_id && typeof file.file_unique_id === "string"
-      && safeMediaPath(file.file_path) ? file : undefined;
-  },
-  sendChatAction: isBoolean,
-  setChatChips: result => {
-    const chips = record(result);
-    return revision(chips.revision) && typeof chips.unchanged === "boolean" ? chips : undefined;
-  },
-  redeemLaunch: result => {
-    const launch = record(result);
-    if (launch.outcome === "invalid") return launch;
-    return launch.outcome === "redeemed" && typeof launch.replay === "boolean"
-      && AppLaunchV2WireSchema.safeParse(launch.wire).success ? launch : undefined;
-  },
-  getLinkAttempt: (result, body) => {
-    if (result === null) return null;
-    const attempt = record(result);
-    return typeof attempt.attempt_id === "string" && typeof attempt.app_version_id === "string"
-      && attempt.user_id === body.user_id && revision(attempt.expected_revision) ? attempt : undefined;
-  },
-  completeLink: (result, body) => {
-    const link = record(result);
-    const echoed = ["profile", "attempt_id", "app_version_id", "user_id", "expected_revision", "state"]
-      .every(field => link[field] === body[field]);
-    return echoed && typeof link.bot_id === "string" && revision(link.binding_revision) ? link : undefined;
-  },
-  authorizeLaunch: isBoolean,
-};
+// Wire validation covers the response shape. These checks tie the result to
+// the specific request, which the response schema cannot see.
+function matchesRequest(method: AtumBotMethod, result: unknown, body: Envelope): boolean {
+  const value = record(result);
+  switch (method) {
+    case "getMe":
+      return value.is_bot === true;
+    case "sendMessage":
+      return receipt(result, body) !== undefined && typeof value.text === "string";
+    case "sendPhoto":
+      return receipt(result, body) !== undefined && Array.isArray(value.photo);
+    case "getFile":
+      return value.file_id === body.file_id && safeMediaPath(value.file_path);
+    case "getLinkAttempt":
+      return result === null || value.user_id === body.user_id;
+    case "completeLink":
+      return ["profile", "attempt_id", "app_version_id", "user_id", "expected_revision", "state"]
+        .every(field => value[field] === body[field]);
+    default:
+      return true;
+  }
+}
 
 type CallArgs<M extends AtumBotMethod> = M extends AtumBotSendMethod
   ? [options: AtumBotSendOptions] : [options?: AtumBotCallOptions];
@@ -386,20 +355,31 @@ export function createAtumBotClient(options: AtumBotClientOptions) {
   /** Any of the 14 methods, with the contract's request and result types. */
   async function call<M extends AtumBotMethod>(method: M, params: AtumBotRequest<M>, ...[callOptions]: CallArgs<M>):
     Promise<Result<AtumBotResult<M>>> {
-    const confirm = confirmations[method] as Confirm<AtumBotResult<M>> | undefined;
-    if (!confirm) throw new TypeError("Unsupported Bot API method");
+    if (!Object.hasOwn(BotApiMethodResponseSchemas, method)) throw new TypeError("Unsupported Bot API method");
     const body = record(params);
     if (CHAT_METHODS.has(method)) privateChat(body.chat_id);
     if (method === "setChatChips") chipSnapshot(body);
     const key = (callOptions as Partial<AtumBotSendOptions> | undefined)?.idempotencyKey;
     if (SEND_METHODS.has(method)) idempotency(key);
     else if (key !== undefined) throw new TypeError(`${method} does not take an idempotency key`);
-    return invoke(method, body, confirm, key, callOptions?.timeoutMs);
+    const reply = await post(method, body, key, callOptions?.timeoutMs);
+    if (reply.kind === "response" && reply.http === 200) {
+      const parsed = BotApiMethodResponseSchemas[method].safeParse(reply.data);
+      if (parsed.success && matchesRequest(method, parsed.data.result, body)) {
+        // TypeScript widens the indexed schema to the union of all method results.
+        return { status: "accepted", value: parsed.data.result as AtumBotResult<M> };
+      }
+    }
+    return failure(reply);
   }
 
   async function getCapabilities(callOptions?: AtumBotCallOptions): Promise<Result<readonly string[]>> {
-    const outcome = await call("getCapabilities", {}, callOptions);
-    return outcome.status === "accepted" ? { status: "accepted", value: outcome.value.features } : outcome;
+    // The 0.1 feature-list wrapper also accepts newer advertised spec levels.
+    return invoke("getCapabilities", {}, result => {
+      const { spec_level, features } = record(result);
+      return typeof spec_level === "string" && spec_level.startsWith("atum.bot-api/")
+        && Array.isArray(features) && features.every(feature => typeof feature === "string") ? features : undefined;
+    }, undefined, callOptions?.timeoutMs);
   }
 
   async function deliver(method: AtumBotSendMethod, chatId: number, payload: AtumBotMessage | AtumBotPhoto,
@@ -438,12 +418,13 @@ export function createAtumBotClient(options: AtumBotClientOptions) {
         ...(revision(params.current_binding_revision) && { currentBindingRevision: params.current_binding_revision }),
         ...(match && { reason: match.reason }) };
     }
-    const confirmed = reply.kind === "response" && reply.http === 200 && reply.data.ok === true
-      ? confirmations.setChatChips(reply.data.result, body) as { revision: number; unchanged: boolean } | undefined
-      : undefined;
-    return confirmed
-      ? { status: "accepted", value: { revision: confirmed.revision, unchanged: confirmed.unchanged } }
-      : failure(reply);
+    if (reply.kind === "response" && reply.http === 200 && reply.data.ok === true) {
+      const { revision: current, unchanged } = record(reply.data.result);
+      if (revision(current) && typeof unchanged === "boolean") {
+        return { status: "accepted", value: { revision: current, unchanged } };
+      }
+    }
+    return failure(reply);
   }
 
   /** Start after claiming the turn. Await stop before the final authorization check and send. */

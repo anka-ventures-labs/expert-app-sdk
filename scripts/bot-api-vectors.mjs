@@ -18,7 +18,10 @@ function expectedOutcome(vector, classify) {
   }
   const match = classify(status, body.description);
   equal(match?.reason, vector.expect_reason, `${vector.name}: contract table disagrees with vector`);
-  if (!match.definite) {
+  // Pin ambiguous outcomes independently of the classifier used by the client.
+  const ambiguous = vector.name === "completeLink.replay" || vector.name === "unknown.idempotency-conflict";
+  equal(match.definite, !ambiguous, `${vector.name}: unexpected rejection certainty`);
+  if (ambiguous) {
     return {
       status: "unknown", reason: match.reason, httpStatus: status,
       cause: match.reason === "idempotency_conflict" ? "idempotency_conflict" : "unconfirmed_response",
@@ -77,7 +80,21 @@ async function attempt(createAtumBotClient, token, vector, method, body, key) {
  */
 export function botApiVectorCases(document) {
   equal(document.version, VECTORS_VERSION, "unsupported vector file version");
-  return document.cases.map((vector, index) => ({
+  // The wire contract also accepts a snapshot without the binding revision.
+  // Exercise an exact SDK-valid publish in addition to that compatibility case.
+  const chipPublish = {
+    name: "sdk.chips-with-binding",
+    request: {
+      http_method: "POST",
+      method: "setChatChips",
+      body: {
+        chat_id: 101, expected_revision: 3, expected_binding_revision: 2,
+        chips: [{ id: "resume", text: "Continue", atum_reply: { text: "Continue" } }],
+      },
+    },
+    response: { status: 200, body: { ok: true, result: { revision: 4, unchanged: false } } },
+  };
+  return [...document.cases, chipPublish].map((vector, index) => ({
     name: vector.name,
     async run({ createAtumBotClient, classifyBotApiRejection }) {
       const expected = expectedOutcome(vector, classifyBotApiRejection);

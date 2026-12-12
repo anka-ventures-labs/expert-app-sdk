@@ -4,7 +4,7 @@ import { createAtumBotClient } from "../src/bot-api.js";
 
 type Fetch = typeof globalThis.fetch;
 const message = { message_id: 9, date: 1, chat: { id: 32, type: "private", first_name: "Sam" },
-  from: { id: 7, is_bot: true, first_name: "Bot" }, text: "Hi", extra_field: "kept" };
+  from: { id: 7, is_bot: true, first_name: "Bot" }, text: "Hi" };
 
 function setup(body: unknown, status = 200, options: { baseUrl?: string; timeoutMs?: number } = {}) {
   const fetch = vi.fn<Fetch>().mockImplementation(async () => Response.json(body, { status }));
@@ -145,20 +145,38 @@ describe("Bot API methods", () => {
     ]);
   });
 
-  it("passes every result field through unchanged", async () => {
-    const { bot } = setup({ ok: true, result: message });
-    expect(await bot.call("sendMessage", { chat_id: 32, text: "Hi" }, { idempotencyKey: "turn:1" }))
-      .toEqual({ status: "accepted", value: message });
+  it("preserves the compact 0.1 receipt while validating full typed replies", async () => {
+    const { bot } = setup({ ok: true, result: { ...message, extra_field: "kept" } });
     expect(await bot.sendMessage(32, { text: "Hi" }, "turn:1")).toEqual({ status: "accepted", value: { messageId: 9 } });
+    const { bot: typed } = setup({ ok: true, result: message });
+    expect(await typed.call("sendMessage", { chat_id: 32, text: "Hi" }, { idempotencyKey: "turn:1" }))
+      .toEqual({ status: "accepted", value: message });
   });
 
   it.each([
+    { ok: false, error_code: 400, description: "" },
+    { ok: false, error_code: 400, description: "Bad Request: BUTTON_URL_INVALID", parameters: { retry_after: -1 } },
+  ])("keeps malformed error envelopes unknown", async body => {
+    const { bot } = setup(body, 400);
+    expect(await bot.getMe()).toMatchObject({ status: "unknown", cause: "unconfirmed_response", httpStatus: 400 });
+  });
+
+  it.each([
+    ["getWebhookInfo with invalid updates", (bot: ReturnType<typeof createAtumBotClient>) => bot.getWebhookInfo(),
+      { url: "", has_custom_certificate: false, pending_update_count: 0, allowed_updates: [7] }],
+    ["getFile with invalid size", (bot: ReturnType<typeof createAtumBotClient>) => bot.getFile("file_0123456789abcdef"),
+      { file_id: "file_0123456789abcdef", file_unique_id: "fu_0123456789abcdef", file_size: "3", file_path: "media/a.jpg" }],
+    ["getLinkAttempt with invalid IDs", (bot: ReturnType<typeof createAtumBotClient>) => bot.getLinkAttempt(32),
+      { attempt_id: "a", app_version_id: "b", user_id: 32, expected_revision: 1 }],
+    ["sendPhoto with incomplete receipt", (bot: ReturnType<typeof createAtumBotClient>) =>
+      bot.call("sendPhoto", { chat_id: 32, photo: "https://app.example/photo.jpg" }, { idempotencyKey: "photo:1" }),
+      { message_id: 9, chat: { id: 32, type: "private" }, from: { is_bot: true } }],
     ["getFile", (bot: ReturnType<typeof createAtumBotClient>) => bot.getFile("file_0123456789abcdef"),
       { file_id: "file_0123456789abcdef", file_unique_id: "fu_0123456789abcdef", file_size: 3, file_path: "media/../secret" }],
     ["getFile for another file", (bot: ReturnType<typeof createAtumBotClient>) => bot.getFile("file_0123456789abcdef"),
       { file_id: "file_other0123456789", file_unique_id: "fu_0123456789abcdef", file_size: 3, file_path: "media/a.jpg" }],
     ["getLinkAttempt for another user", (bot: ReturnType<typeof createAtumBotClient>) => bot.getLinkAttempt(32),
-      { attempt_id: "a", app_version_id: "b", user_id: 33, expected_revision: 1 }],
+      { attempt_id: "88888888-8888-4888-8888-888888888888", app_version_id: "44444444-4444-4444-8444-444444444444", user_id: 33, expected_revision: 1 }],
     ["redeemLaunch with a malformed envelope", (bot: ReturnType<typeof createAtumBotClient>) => bot.redeemLaunch({
       profile: "atum.app-launch-redeem/2", code: "A".repeat(43), idempotency_key: "99999999-9999-4999-8999-999999999999",
       app_version_id: "44444444-4444-4444-8444-444444444444", audience: "https://app.example.test",

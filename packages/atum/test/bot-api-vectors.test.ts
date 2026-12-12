@@ -47,7 +47,7 @@ describe("Atum app-protocol behavioural vectors", () => {
 
   it("covers all 14 methods and sends only the expected vectors in a corrected form", async () => {
     const replays = await Promise.all(cases.map(vector => vector.run(dependencies)));
-    const methods = new Set(replays.filter(replay => replay.status === "accepted").map(replay => replay.method));
+    const methods = new Set(replays.filter(replay => replay.status === "accepted" && replay.mode === "exact").map(replay => replay.method));
     expect([...methods].sort()).toEqual([...BotApiSupportedMethodSchema.options].sort());
     expect(replays.filter(replay => replay.mode === "conformed").map(replay => replay.name).sort())
       .toEqual(locallyRefused);
