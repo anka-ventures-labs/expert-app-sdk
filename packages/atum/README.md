@@ -34,12 +34,22 @@ timeout cannot prove that a database write failed.
 Only `atum.turn-memory/1` text turns are accepted in 0.1. Attachments, advisory
 and room profiles fail closed. The package peer-depends on the canonical
 `@atum-platform/specialist-protocol` contract and does not recreate its schemas.
+The Bot API entry point peer-depends on `@atum-platform/app-protocol`, Atum's
+public Bot API wire contract, for its types, rejection table and vectors.
 
 ## Private Bot API conversations (unreleased)
 
 Import the Bot API client on the server. Supply the token for this bot and a
-numeric private chat ID resolved from the current account binding. The client
-uses the Atum Bot API HTTPS endpoint. An optional `fetch` supports testing.
+numeric private chat ID resolved from the current account binding. By default
+the client calls `https://api.atumplatform.com/bot<token>/<method>` with a
+5-second timeout. Optional settings:
+
+- `baseUrl`: another HTTPS origin, optionally with a path prefix. Plain HTTP is
+  accepted only for `localhost`, `127.0.0.1` and `[::1]`, for a local mock. The
+  token travels in the path, so credentials, a query or a fragment are refused.
+- `timeoutMs`: the default per-request timeout, from 1 to 120000 milliseconds.
+  Every method also accepts `{ timeoutMs }` as its last argument.
+- `fetch`: a transport for tests or instrumentation.
 
 ```ts
 import { createAtumBotClient } from "@anka-ventures/expert-atum/bot-api";
@@ -70,10 +80,67 @@ before using the extended HTML subset. Freeze the negotiated presentation,
 including a readable text body, with the host delivery record.
 
 Both send methods make one request. An `accepted` result carries the provider
-message ID. `rejected` carries the HTTP error code and any valid retry delay.
-A lost response, idempotency conflict, or unusable receipt returns `unknown`.
-Reconcile it against the frozen operation before considering another send.
-Use a distinct durable key for any deliberately changed payload.
+message ID. Use a distinct durable key for any deliberately changed payload.
+
+### Outcomes
+
+Every method makes at most one request and returns one of these outcomes. The
+client never retries, never falls back, and never infers more than the reply
+proves.
+
+| Outcome | When | Fields |
+| --- | --- | --- |
+| `accepted` | HTTP 200, `ok: true`, and the result matches the request (the private chat, the requested file, the echoed link attempt) | `value` |
+| `rejected` | A 4xx error envelope whose `error_code` equals the HTTP status and whose description Atum's rejection table marks as definite, or does not list | `code`, `reason`, `detail`, `httpStatus`, `errorCode`, `description`, `retryAfterSeconds`, `currentRevision`, `currentBindingRevision` |
+| `unknown` | No response, a timeout, a 408, 425 or 5xx, a malformed or mismatched reply, an unlisted 409, or a refusal the table marks as not definite | `cause`, and the raw fields that were present |
+
+`reason` comes from `classifyBotApiRejection` in `@atum-platform/app-protocol`:
+`parse_entities`, `button_route_invalid`, `button_url_invalid`,
+`unsupported_button_type`, `rate_limited`, `access_revoked` and the rest of the
+table, or `unspecified` for a description the table does not list. `detail`
+carries the parameter of a parameterised description, such as `atum_route`.
+The raw HTTP status, `error_code` and `description` are included so a host can
+apply its own rules.
+
+`cause` is `transport`, `timeout`, `unconfirmed_response` or
+`idempotency_conflict`. Two table entries are not definite: an idempotency key
+reused with a different body, and a repeated link completion that returns
+`invalid panel operation`. Either may follow an attempt that took effect, so
+both are `unknown`, with the table's `reason`.
+
+A rejection describes only the attempt that received it. When you resend after
+an unknown outcome, a later rejection does not resolve the earlier attempt: a
+rate limit, for example, can be applied before Atum looks up a saved receipt.
+Keep the operation unresolved, and after `retryAfterSeconds` resend the frozen
+payload with the original key. Atum retains send keys for 24 hours. After that,
+reconcile delivery before sending again. Reconcile a link completion against
+the current binding before attempting another change.
+
+### Methods
+
+The client covers the 14 methods of the `atum.bot-api/1.x` wire. Request and
+result types derive from the contract's schemas (`AtumBotRequest<M>` and
+`AtumBotResult<M>`). An accepted result is returned as received.
+
+| Method | Call |
+| --- | --- |
+| `getMe`, `getWebhookInfo` | `bot.getMe()`, `bot.getWebhookInfo()` |
+| `getCapabilities` | `bot.getCapabilities()` resolves to the feature list (0.1 shape) |
+| `setWebhook`, `deleteWebhook` | `bot.setWebhook({ url, secret_token, allowed_updates })`, `bot.deleteWebhook()` |
+| `sendMessage`, `sendPhoto` | `bot.sendMessage(chatId, message, key)`, `bot.sendPhoto(chatId, photo, key)` |
+| `sendChatAction` | `bot.sendChatAction(chatId)` once, or `bot.startTyping(chatId)` |
+| `getFile` | `bot.getFile(fileId)`; a `file_path` outside `media/` or with dot segments is `unknown` |
+| `setChatChips` | `bot.setChatChips(chatId, snapshot)` |
+| `redeemLaunch`, `authorizeLaunch` | `bot.redeemLaunch(request)`, `bot.authorizeLaunch(launchId)` |
+| `getLinkAttempt`, `completeLink` | `bot.getLinkAttempt(userId)`, `bot.completeLink(completion)` |
+
+`bot.call(method, params, options)` reaches any method with the contract's
+types and returns the full result. Every path keeps the private-bot rules and
+throws before sending when one is broken: a numeric private chat ID, an
+idempotency key on every send and only on sends, and both chip revisions.
+
+Webhook verification and update parsing are not part of this client yet; read
+a chip dismissal with `readAtumChipDismiss` after authenticating the webhook.
 
 ### Typing and composer chips
 

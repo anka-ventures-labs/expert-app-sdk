@@ -50,6 +50,7 @@
   },
   "peerDependencies": {
     "@anka-ventures/expert-runtime": "^0.1.0",
+    "@atum-platform/app-protocol": "^0.1.0",
     "@atum-platform/specialist-protocol": "^0.1.0"
   }
 }

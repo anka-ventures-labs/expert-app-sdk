@@ -44,15 +44,19 @@ describe("private Bot API", () => {
     [409, { ok: false, error_code: 409 }], [200, { ...receipt, result: { ...receipt.result, chat: { type: "private", id: 33 } } }],
   ])("keeps ambiguous sends unknown (%i)", async (status, body) => {
     const { bot, fetch } = setup(body, Number(status));
-    expect(await bot.sendMessage(32, { text: "Hello" }, "turn:1")).toEqual({ status: "unknown" });
+    expect(await bot.sendMessage(32, { text: "Hello" }, "turn:1"))
+      .toMatchObject({ status: "unknown", cause: "unconfirmed_response", httpStatus: status });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
   it("preserves a definite refusal and rate limit without automatic retry", async () => {
     const { bot, fetch } = setup({ ok: false, error_code: 429, description: "Rate limit", parameters: { retry_after: 4 } }, 429);
-    expect(await bot.sendMessage(32, { text: "Hello" }, "turn:1")).toEqual({ status: "rejected", code: 429, retryAfterSeconds: 4 });
+    expect(await bot.sendMessage(32, { text: "Hello" }, "turn:1")).toEqual({
+      status: "rejected", code: 429, retryAfterSeconds: 4, reason: "unspecified",
+      httpStatus: 429, errorCode: 429, description: "Rate limit",
+    });
     fetch.mockRejectedValueOnce(new Error("connection lost"));
-    expect(await bot.sendMessage(32, { text: "Hello" }, "turn:2")).toEqual({ status: "unknown" });
+    expect(await bot.sendMessage(32, { text: "Hello" }, "turn:2")).toEqual({ status: "unknown", cause: "transport" });
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 

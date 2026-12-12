@@ -16,13 +16,19 @@ their companion surfaces. Packages use host-owned authorization and storage.
 | Telegram and Zalo | Format and plan delivery, classify receipts, and resume delivery from a matching accepted prefix | Select recipients, own credentials, and supply transport calls |
 | React | Manage transcript, streaming and retry state and render accessible chat components | Own authentication, branding, persistence, and product-specific actions |
 
-The Atum adapter declares the runtime and the protocol as peers. Consent
+The Atum adapter declares the runtime and two Atum contracts as peers:
+`@atum-platform/specialist-protocol` for specialist turns and
+`@atum-platform/app-protocol` for the Bot API wire. The adapter derives its
+types from the contracts' schemas and classifies Bot API refusals with the
+contract's rejection table instead of keeping copies. Consent
 declares the runtime as a peer. Memory declares consent and the protocol as
 peers. React declares
 React as a peer. The runtime, commerce, workflows, Telegram and Zalo packages
 have no runtime dependencies. The release verifier installs packed packages in
 fresh consumer directories and checks runtime and consent without Atum,
-React without the core, and memory with its peers.
+React without the core, and memory with its peers. In the full consumer it
+replays the app-protocol's behavioural vectors through the packed Bot API
+client.
 
 ## Consent and memory ownership
 

@@ -45,9 +45,11 @@
     "typecheck:memory": "tsc -p packages/memory/tsconfig.json --noEmit",
     "test:memory": "vitest run packages/memory/test",
     "typecheck:atum-memory": "tsc -p examples/atum-memory/tsconfig.json --noEmit",
-    "test:atum-memory": "vitest run examples/atum-memory/test"
+    "test:atum-memory": "vitest run examples/atum-memory/test",
+    "contracts:install": "node scripts/install-contract-candidates.mjs"
   },
   "devDependencies": {
+    "@atum-platform/app-protocol": "0.1.0",
     "@atum-platform/specialist-protocol": "0.1.0",
     "@types/node": "22.20.5",
     "@types/react": "19.3.0",

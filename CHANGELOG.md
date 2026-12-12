@@ -4,7 +4,22 @@
 
 - Add the server-side `expert-atum/bot-api` entry point for rich private replies,
   photos, typing renewal, revisioned composer chips and navigation hints. The
-  specialist turn entry point and package peers are compatible with 0.1.
+  specialist turn entry point is compatible with 0.1.
+- Build the Bot API client on the public `@atum-platform/app-protocol`
+  contract, a new peer of `@anka-ventures/expert-atum`. The client covers all
+  14 Bot API methods with types derived from the contract's schemas. It also
+  adds `baseUrl` and per-call timeouts. The default endpoint, 5-second timeout,
+  request bytes and 0.1 call signatures are unchanged.
+- Outcomes now carry typed detail. `rejected` adds a reason from the
+  contract's rejection table (or `unspecified`), the raw status, `error_code`
+  and description, and any revisions. `unknown` adds a cause: `transport`,
+  `timeout`, `unconfirmed_response` or `idempotency_conflict`. A refusal the
+  table marks as not definite is now `unknown` rather than `rejected`; this
+  applies to a repeated link completion. The client never retries.
+- Replay the contract's behavioural vectors in the unit tests and the packed
+  release check. `EXPERT_SDK_APP_PROTOCOL_SPEC` injects an app-protocol
+  archive alongside `EXPERT_SDK_PROTOCOL_SPEC`. `npm run contracts:install`
+  installs both archives into the workspace and checks their hashes.
 
 - Deprecate `@anka-ventures/expert-telegram` and `@anka-ventures/expert-zalo`.
   The SDK is aimed at Atum ecosystem apps; 0.1.0 stays installable, with no

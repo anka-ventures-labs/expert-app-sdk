@@ -99,9 +99,44 @@ published bytes need a correction.
 See [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) and
 [npm provenance](https://docs.npmjs.com/generating-provenance-statements/).
 
-## Atum specialist protocol dependency
+## Atum contract dependencies
 
-`@anka-ventures/expert-atum` and `@anka-ventures/expert-memory` peer on the public `@atum-platform/specialist-protocol`
-(Apache-2.0, published from the Atum platform repository). Publish that package
-first. To verify releases against an unpublished build, run
-`EXPERT_SDK_PROTOCOL_SPEC=file:/path/to/atum-specialist-protocol-x.y.z.tgz npm run verify:release`.
+`@anka-ventures/expert-atum` and `@anka-ventures/expert-memory` peer on the
+public `@atum-platform/specialist-protocol`. `@anka-ventures/expert-atum` also
+peers on `@atum-platform/app-protocol`, the Bot API wire contract. Both are
+Apache-2.0 and published from the Atum platform repository. Publish them first.
+
+To build, typecheck and test the SDK against unpublished contract archives,
+install them into the workspace. This replaces the registry copies in
+`node_modules` only and checks that every installed file matches its archive.
+`npm ci` restores the registry copies.
+
+```sh
+export EXPERT_SDK_PROTOCOL_SPEC=file:/path/to/atum-platform-specialist-protocol-x.y.z.tgz
+export EXPERT_SDK_APP_PROTOCOL_SPEC=file:/path/to/atum-platform-app-protocol-x.y.z.tgz
+npm run contracts:install
+npm run build && npm run typecheck && npm test
+npm run verify:release
+```
+
+`verify:release` reads the same two variables and installs the archives in
+its packed consumer. It confirms the installed files match each archive, then
+replays the app-protocol vectors through the packed Bot API client. Without the
+variables, both contracts come from the registry.
+
+### Before the first release that includes app-protocol
+
+`package.json` lists `@atum-platform/app-protocol@0.1.0` as a development
+dependency. Until that version is on npm, the lockfile has no entry for it and
+`npm ci` fails with a registry 404. Use `npm run contracts:install` with the
+reviewed archives. Do not commit a lockfile entry written from a local archive.
+After the contract is published:
+
+1. Check that the registry tarball is the reviewed archive. `npm view
+   @atum-platform/app-protocol@0.1.0 dist.integrity` must equal the archive's
+   `sha512-` digest (`openssl dgst -sha512 -binary <archive> | base64`).
+2. Run `npm install --package-lock-only --ignore-scripts` at the repository
+   root. Confirm the lockfile changes only the root development dependencies,
+   the adapter's peer list and a new `node_modules/@atum-platform/app-protocol`
+   entry resolved from `registry.npmjs.org` with that integrity.
+3. Run `npm ci --ignore-scripts && npm run verify`, then commit the lockfile.

@@ -23,7 +23,7 @@ async function sourceIn(directory: string): Promise<string> {
 }
 
 describe("Atum adapter dependency boundary", () => {
-  it("has only the two supported peer contracts", async () => {
+  it("has only the supported runtime and Atum contract peers", async () => {
     const packageJson = JSON.parse(
       await readFile(new URL("../package.json", import.meta.url), "utf8"),
     ) as PackageMetadata;
@@ -32,11 +32,13 @@ describe("Atum adapter dependency boundary", () => {
       name: "@anka-ventures/expert-atum",
       peerDependencies: {
         "@anka-ventures/expert-runtime": "^0.1.0",
+        "@atum-platform/app-protocol": "^0.1.0",
         "@atum-platform/specialist-protocol": "^0.1.0",
       },
     });
     expect(Object.keys(packageJson.peerDependencies ?? {}).sort()).toEqual([
       "@anka-ventures/expert-runtime",
+      "@atum-platform/app-protocol",
       "@atum-platform/specialist-protocol",
     ]);
     expect(packageJson.dependencies).toBeUndefined();
@@ -53,6 +55,7 @@ describe("Atum adapter dependency boundary", () => {
 
     expect([...new Set(externalImports)]).toEqual([
       "@anka-ventures/expert-runtime",
+      "@atum-platform/app-protocol",
       "@atum-platform/specialist-protocol",
       "@atum-platform/specialist-protocol/adapter",
     ]);

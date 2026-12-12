@@ -16,6 +16,9 @@ npm run verify:release
 git diff --check
 ```
 
+To test against unpublished Atum contract archives, see
+[Atum contract dependencies](docs/releasing.md#atum-contract-dependencies).
+
 Use synthetic fixtures. Keep customer data, credentials, proprietary prompts,
 application assets and production logs out of issues and patches. Include
 changes to public behavior, verification results and any upgrade impact in the

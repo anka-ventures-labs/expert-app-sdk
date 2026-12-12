@@ -12,11 +12,28 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 
+import {
+  CONTRACT_PACKAGES,
+  candidateArchive,
+  contractSpec,
+  verifyInstalledArchive,
+} from "./contract-candidates.mjs";
+
 const root = resolve(import.meta.dirname, "..");
-// The public Atum specialist contract, from npm by default. Before it is
-// published, point this at a packed archive: EXPERT_SDK_PROTOCOL_SPEC=file:/path.tgz
-const protocolSpec =
-  process.env.EXPERT_SDK_PROTOCOL_SPEC ?? "@atum-platform/specialist-protocol@^0.1.0";
+// The public Atum contracts, from npm by default. Before one is published, or
+// to test an Atum candidate, point its variable at a packed archive:
+// EXPERT_SDK_PROTOCOL_SPEC=file:/path.tgz (specialist-protocol) and
+// EXPERT_SDK_APP_PROTOCOL_SPEC=file:/path.tgz (app-protocol).
+const contracts = CONTRACT_PACKAGES.map((contract) => {
+  const spec = contractSpec(contract);
+  const archive = candidateArchive(spec);
+  return {
+    ...contract,
+    spec,
+    archive,
+    dependency: archive ? `file:${archive}` : spec.slice(contract.name.length + 1),
+  };
+});
 const releaseDirectory = process.env.EXPERT_SDK_RELEASE_DIR;
 const minimumZod = [4, 6, 6];
 const temporary = mkdtempSync(join(tmpdir(), "expert-sdk-release-"));
@@ -183,9 +200,7 @@ try {
       "@anka-ventures/expert-telegram": `file:${telegram.path}`,
       "@anka-ventures/expert-zalo": `file:${zalo.path}`,
       "@anka-ventures/expert-react": `file:${react.path}`,
-      "@atum-platform/specialist-protocol": protocolSpec.startsWith("file:")
-        ? protocolSpec
-        : protocolSpec.replace(/^@atum-platform\/specialist-protocol@/, ""),
+      ...Object.fromEntries(contracts.map(({ name, dependency }) => [name, dependency])),
       "react": "19.3.1",
       "react-dom": "19.3.1",
     },
@@ -209,6 +224,14 @@ try {
     if (typeof createAtumBotClient !== "function" || readAtumStartParam("#atum_start_param=sample") !== "sample")
       process.exit(1);`,
   ], full);
+  // A candidate archive must be what the consumer actually installed.
+  const candidates = contracts.filter(({ archive }) => archive).map(({ name, archive }) =>
+    verifyInstalledArchive(archive, join(full, "node_modules", name), name));
+  // Replay the contract's behavioural vectors through the packed client.
+  for (const script of ["bot-api-vectors.mjs", "packed-bot-api-check.mjs"]) {
+    copyFileSync(join(root, "scripts", script), join(full, script));
+  }
+  const botApi = JSON.parse(run("node", ["packed-bot-api-check.mjs"], full));
   const installedZod = JSON.parse(
     readFileSync(join(full, "node_modules", "zod", "package.json"), "utf8"),
   ).version;
@@ -240,7 +263,12 @@ try {
     telegram: { sha256: telegram.sha256, files: telegram.files.length },
     zalo: { sha256: zalo.sha256, files: zalo.files.length },
     react: { sha256: react.sha256, files: react.files.length },
-    protocol: { spec: protocolSpec, zod: installedZod },
+    protocol: {
+      specs: Object.fromEntries(contracts.map(({ name, spec }) => [name, spec])),
+      candidates,
+      zod: installedZod,
+    },
+    botApi,
     coreAtumFree: true,
     consentAtumFree: true,
     react18RuntimeFree: true,
