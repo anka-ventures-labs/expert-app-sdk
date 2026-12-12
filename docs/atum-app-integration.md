@@ -6,6 +6,65 @@ pairwise subject, a Bot API person ID and an app account ID have separate
 scopes. Resolve each incoming identity through its own verified binding.
 Both adapters can call the app's existing turn executor after admission.
 
+## Discover the app’s pages and actions
+
+Do this before writing an adapter and again when the app changes navigation.
+A working chat can still leave the app's most useful features undiscoverable.
+
+1. Walk the real app as a guest and as a linked user. Inspect its navigation,
+   router, search, chat welcome screen, quick replies, message buttons and
+   common tasks. Trace each button to its handler and final destination.
+   Check feature flags, mobile differences and the empty and error states.
+2. Record one row per user task. Include the source file or screen, existing
+   label and icon, route or prompt, required account state, side effects,
+   commerce exposure, proposed Atum placement and a verification step.
+   Record a reason for every item held back. Check the current host contract
+   before committing to a placement.
+3. Prioritize destinations people return to and actions they use while
+   composing a message. Reuse the app's language, translations, icons and
+   handlers. Keep a short, ordered list. Avoid repeating the current chat,
+   app settings that Atum already provides, or every link in the site menu.
+
+| Existing behavior | Atum placement | Example to verify |
+| --- | --- | --- |
+| A page people revisit | Side panel, `panel_menu` | The library opens to the signed-in reader and Back returns to the panel. |
+| A frequent task during chat | Composer + menu, `composer_actions` | Find a product opens the search page. A shared panel entry uses the same ID, label, icon and path. |
+| A prompt for a new conversation | Static `starter_chips` with a reply or reviewed route | Tapping a prompt sends its localized text once. The starter disappears when the conversation starts. |
+| An action that depends on current chat state | Bot API `setChatChips` | A newer revision replaces the old choices. Clear them when the task ends. |
+| A choice tied to one answer | Inline reply button | The labeled link under that answer opens its intended destination. |
+
+The current profile allows **up to four starters**. Rank the prompts by
+usefulness. Move navigation tasks to the panel or + menu and record where
+each remaining intent went. Never submit an oversized list or silently
+discard the overflow. Do not send a message merely because a page opened.
+Keep purchases, destructive actions and account changes behind the app's
+existing confirmation and authorization flows.
+
+### Declare and prove the selection
+
+Keep the source declaration and route mapping in the app repository. Submit
+them through the host's registration process. Atum owns the approved version,
+permissions and rendering. The SDK cannot grant access by adding a label.
+Never add app-name checks, private page URLs or custom app styles to a host
+client. Declare artwork separately through the app's look pack.
+
+- For each page, match its stable ID, localized labels, supported icon,
+  app-local path and placements. Include the ID in the version's session
+  launch declaration when required by the client. Verify that the signed
+  route opens the intended page rather than always redirecting to chat.
+- Check the whole iOS journey, including detail pages, links, navigation
+  and error recovery. Use an approved commerce-free reader when needed.
+  Leave an unreviewed route out of the iOS projection. See
+  [Panel launches and reader routes](#panel-launches-and-reader-routes).
+- Test the projected desktop and phone manifests against the app's actual
+  routes. Exercise guest, linked, disconnected, expired and denied access,
+  loading, empty, partial and failed reads. Verify localization, order,
+  default-page behavior, keyboard and touch access, Back and reopen.
+  Check a fresh chat, an existing chat and replacement by dynamic chips.
+- Report what was declared, what the host approved and what was opened
+  successfully on each client. Keep the previous registration and its
+  rollback procedure available through rollout.
+
 ## Private bot messages
 
 Authenticate webhook deliveries, deduplicate updates, and claim work under the
