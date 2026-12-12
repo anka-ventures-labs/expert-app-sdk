@@ -203,6 +203,12 @@ try {
     if ([createLocalMemory, createAtumMemoryClient, sharedMemoryForTurn]
       .some((exported) => typeof exported !== "function")) process.exit(1);`,
   ], full);
+  run("node", [
+    "--input-type=module", "-e",
+    `const { createAtumBotClient, readAtumStartParam } = await import("@anka-ventures/expert-atum/bot-api");
+    if (typeof createAtumBotClient !== "function" || readAtumStartParam("#atum_start_param=sample") !== "sample")
+      process.exit(1);`,
+  ], full);
   const installedZod = JSON.parse(
     readFileSync(join(full, "node_modules", "zod", "package.json"), "utf8"),
   ).version;

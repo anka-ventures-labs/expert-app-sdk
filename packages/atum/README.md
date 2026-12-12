@@ -35,3 +35,78 @@ Only `atum.turn-memory/1` text turns are accepted in 0.1. Attachments, advisory
 and room profiles fail closed. The package peer-depends on the canonical
 `@atum-platform/specialist-protocol` contract and does not recreate its schemas.
 
+## Private Bot API conversations (unreleased)
+
+Import the Bot API client on the server. Supply the token for this bot and a
+numeric private chat ID resolved from the current account binding. The client
+uses the Atum Bot API HTTPS endpoint. An optional `fetch` supports testing.
+
+```ts
+import { createAtumBotClient } from "@anka-ventures/expert-atum/bot-api";
+
+const bot = createAtumBotClient({ token: serverConfig.botToken });
+const capabilities = await bot.getCapabilities();
+const rich = capabilities.status === "accepted" && capabilities.value.includes("rich");
+const message = {
+  text: "Your workspace summary is ready.",
+  ...(rich && {
+    atum: { cards: [{ title: "Workspace summary", fields: [{ label: "Items", value: "3" }] }] },
+  }),
+};
+// Host operations. Freeze the payload and key durably for this delivery.
+const delivery = await reserveReply(message);
+await requireCurrentBindingAndConsent(delivery);
+const receipt = await bot.sendMessage(delivery.chatId, delivery.message, delivery.key);
+await recordDeliveryOutcome(delivery, receipt);
+```
+
+`sendMessage` supports HTML, rich cards, URL, route and reply buttons, silent
+notifications, push preview text and link preview options. `sendPhoto` accepts
+a media URL, caption, buttons and push preview. Supply links and fallback URLs
+from the app's approved destinations. For a route button, supply a declared
+`atum_route.route_id` and an HTTPS fallback on the app's registered origin.
+Escape untrusted text before interpolating it into HTML. Check `html_full`
+before using the extended HTML subset. Freeze the negotiated presentation,
+including a readable text body, with the host delivery record.
+
+Both send methods make one request. An `accepted` result carries the provider
+message ID. `rejected` carries the HTTP error code and any valid retry delay.
+A lost response, idempotency conflict, or unusable receipt returns `unknown`.
+Reconcile it against the frozen operation before considering another send.
+Use a distinct durable key for any deliberately changed payload.
+
+### Typing and composer chips
+
+After claiming an authorized private turn, call `bot.startTyping(chatId)`. It
+sends immediately and renews every four seconds, with one request in flight.
+In a `finally` block, await `typing.stop()` to drain that request before the
+final binding and consent checks for reply delivery.
+
+When `chat_chips` is advertised and approved for the app, publish chips from
+committed state before sending the reply. Capture the chip revision and current
+binding revision when preparing the snapshot.
+
+```ts
+const result = await bot.setChatChips(chatId, {
+  expected_revision: chipRevision,
+  expected_binding_revision: bindingRevision,
+  chips: [{
+    id: scopedChipId, text: "Continue", lang: "en", dismissible: true,
+    route_id: "workspace", atum_reply: { text: "Continue my summary" },
+  }],
+});
+```
+
+A reply chip's optional top-level `route_id` selects a declared icon. The tap
+still sends a reply. A route chip uses `atum_route` and a URL. Use a lowercase
+primary language tag for the chip's label. Enable these optional fields after
+the platform supports the icon and language amendment. The advertised chip
+spec level remains 1.3. To clear, send an empty chip list with both revisions.
+
+Persist an accepted revision. On `conflict`, reload the binding and snapshot
+before generating a fresh update. After an unknown outcome, reconcile the
+original snapshot. Keep opaque chip IDs scoped to their originating binding.
+Subscribe to both `message` and `chip_dismiss` when enabling dismissal.
+Authenticate the webhook first, then call `readAtumChipDismiss(update)`.
+Deduplicate its update ID and match the current owner, instance and revision
+before applying a dismissal.
