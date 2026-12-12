@@ -1,0 +1,263 @@
+{
+  "$comment": "Reviewed contract for the isolated @atum-platform/app-protocol release. Generated once from the reviewed archive and its source; change only through review.",
+  "name": "@atum-platform/app-protocol",
+  "version": "0.1.0",
+  "tests": 56,
+  "reviewedArchive": {
+    "filename": "atum-platform-app-protocol-0.1.0.tgz",
+    "sha256": "05b975396a0fa8093b337231801e022fe83d16a554321cc986b5d3545ef03676",
+    "integrity": "sha512-EKsJ4kQOtQ33VmfQvDfWh9xLETO3Yrtj3UZO2ZGHh5OtuNJtaz+6WZ1qS2gn9Jch9JBHLjUCFEoez2iRjarNnA==",
+    "manifest": {
+      "name": "@atum-platform/app-protocol",
+      "version": "0.1.0",
+      "description": "Atum app protocol: public Bot API wire schemas, behavioural vectors and rejection reasons",
+      "license": "Apache-2.0",
+      "type": "module",
+      "main": "./dist/cjs/index.js",
+      "module": "./dist/esm/index.js",
+      "types": "./dist/esm/index.d.ts",
+      "exports": {
+        ".": {
+          "import": {
+            "types": "./dist/esm/index.d.ts",
+            "default": "./dist/esm/index.js"
+          },
+          "require": {
+            "types": "./dist/cjs/index.d.ts",
+            "default": "./dist/cjs/index.js"
+          },
+          "default": "./dist/cjs/index.js"
+        },
+        "./vectors/bot-api-wire-1.json": "./vectors/bot-api-wire-1.json",
+        "./package.json": "./package.json"
+      },
+      "files": [
+        "dist",
+        "vectors",
+        "README.md",
+        "LICENSE",
+        "NOTICE"
+      ],
+      "engines": {
+        "node": ">=20.9.0"
+      },
+      "dependencies": {
+        "zod": "4.6.6"
+      },
+      "devDependencies": {
+        "@types/node": "24.10.0",
+        "typescript": "5.9.3",
+        "vitest": "4.0.3"
+      },
+      "publishConfig": {
+        "access": "public"
+      },
+      "scripts": {
+        "typecheck": "tsc --noEmit",
+        "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && tsc -p tsconfig.cjs.json && cp cjs-package.json dist/cjs/package.json",
+        "test": "vitest run"
+      }
+    },
+    "files": {
+      "LICENSE": {
+        "size": 11358,
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      },
+      "NOTICE": {
+        "size": 47,
+        "sha256": "d3996510a3fe1f4e1f003ece254d15058c8f14fd84993adb909dd1e01f99f992"
+      },
+      "README.md": {
+        "size": 3695,
+        "sha256": "e6c6838765d72aca5ff46483a9f723d7592b5a0e895d6e626d48ff8ad6f0bc6e"
+      },
+      "dist/cjs/app-glyphs.d.ts": {
+        "size": 2278,
+        "sha256": "ed0ac682939e0f856fa7642ffd77eb89145b7b52b06b2ab5a0c23cc9187c3c5c"
+      },
+      "dist/cjs/app-glyphs.js": {
+        "size": 3570,
+        "sha256": "56f11e0aab6a3e9c2e384f45e6844b479a869dd6f30d694ebd4787e1541d0001"
+      },
+      "dist/cjs/app-launch-wire.d.ts": {
+        "size": 3779,
+        "sha256": "149ac84019f5f93c04db4d863667707d4507ffb558585ab90e4b7afc1a6fff9e"
+      },
+      "dist/cjs/app-launch-wire.js": {
+        "size": 5222,
+        "sha256": "27c26ce483bf1279b69eb3b7e2d3d4237a2ae480993422d1811a27300e345c8d"
+      },
+      "dist/cjs/app-panel-glyphs.d.ts": {
+        "size": 3432,
+        "sha256": "dbbd95e231b8ce79f84085afc96532b9eb57e79b198fb835d1cf5d3d864d1915"
+      },
+      "dist/cjs/app-panel-glyphs.js": {
+        "size": 4600,
+        "sha256": "5bcc4711bfb978d79db6bd5cd267f8fb06128a5dbf64ce6db1da6574416ef452"
+      },
+      "dist/cjs/bot-api-chips.d.ts": {
+        "size": 96326,
+        "sha256": "4ab893b9387910725cd2b3884110c1ecfbaaae3b0e8a23562218d2c983010621"
+      },
+      "dist/cjs/bot-api-chips.js": {
+        "size": 7232,
+        "sha256": "ebd9af6f8b2e9d86809aeb197a4a1cd344bb35e55bb419d46a9b6890c1aa3c2b"
+      },
+      "dist/cjs/bot-api-rich.d.ts": {
+        "size": 8736,
+        "sha256": "f0e3cc1f92e186ff89a9dc5adeea3a84c64998322affd3c9644553a4d3503ec7"
+      },
+      "dist/cjs/bot-api-rich.js": {
+        "size": 7421,
+        "sha256": "89d3c84ae186fdf362e91a4ac8a075e12ebea58d45bac5c5db511fc3da3d3dc6"
+      },
+      "dist/cjs/bot-api.d.ts": {
+        "size": 79565,
+        "sha256": "ae2155622727f3f8552dd11d6827a52173f23b9f5b95f79b7b24aacb5d18001e"
+      },
+      "dist/cjs/bot-api.js": {
+        "size": 14409,
+        "sha256": "aa52dc1fcba45e3d8c1120b96db44f34c5e91935cacd30f31452019f26b3931e"
+      },
+      "dist/cjs/index.d.ts": {
+        "size": 251,
+        "sha256": "2ccd9dbe5a9545b2b23322486862606985ec66fcae7af3d3d513a59ea1b439d5"
+      },
+      "dist/cjs/index.js": {
+        "size": 1303,
+        "sha256": "ad676cf70027db4c3cc1bc6c73ca00cacb195c856d21657370ee5d2357df5418"
+      },
+      "dist/cjs/package.json": {
+        "size": 25,
+        "sha256": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a"
+      },
+      "dist/cjs/rejection-reasons.d.ts": {
+        "size": 3527,
+        "sha256": "509b0971201b6f9bbc6df94f617a328ce4889b4acd313f37de873914fc15e1bc"
+      },
+      "dist/cjs/rejection-reasons.js": {
+        "size": 6307,
+        "sha256": "a05e80e719a223e55e3eb994a301c67e6a0722723d700f76f2b4b4f54f351303"
+      },
+      "dist/cjs/utf16.d.ts": {
+        "size": 227,
+        "sha256": "1dc3aa3042d4a36dee3d38f5a213e42c4bd4624db62befd8ea8bc6d5ae324f34"
+      },
+      "dist/cjs/utf16.js": {
+        "size": 1166,
+        "sha256": "9697c63735784e2c37448f549c33e59771479067e9c1fc9d3de873a3df46d720"
+      },
+      "dist/esm/app-glyphs.d.ts": {
+        "size": 2278,
+        "sha256": "ed0ac682939e0f856fa7642ffd77eb89145b7b52b06b2ab5a0c23cc9187c3c5c"
+      },
+      "dist/esm/app-glyphs.js": {
+        "size": 3241,
+        "sha256": "7f8a91241438abc4d128c222fe4be4cecd3252c1d1462ac817307afa5144d7fb"
+      },
+      "dist/esm/app-launch-wire.d.ts": {
+        "size": 3779,
+        "sha256": "149ac84019f5f93c04db4d863667707d4507ffb558585ab90e4b7afc1a6fff9e"
+      },
+      "dist/esm/app-launch-wire.js": {
+        "size": 4443,
+        "sha256": "3e35216a469313de8efaada2bac0167c941f334aa2848271f522f531904faee1"
+      },
+      "dist/esm/app-panel-glyphs.d.ts": {
+        "size": 3432,
+        "sha256": "dbbd95e231b8ce79f84085afc96532b9eb57e79b198fb835d1cf5d3d864d1915"
+      },
+      "dist/esm/app-panel-glyphs.js": {
+        "size": 4493,
+        "sha256": "d904f79ae5ce924eca1f84a5bd7caa562ece9887c43ba10f10d18a234d702f63"
+      },
+      "dist/esm/bot-api-chips.d.ts": {
+        "size": 96326,
+        "sha256": "4ab893b9387910725cd2b3884110c1ecfbaaae3b0e8a23562218d2c983010621"
+      },
+      "dist/esm/bot-api-chips.js": {
+        "size": 5956,
+        "sha256": "dafa23ff731d7e83fecf77db4953e63859bfe76ec339c1e66abdf1f43584dbdb"
+      },
+      "dist/esm/bot-api-rich.d.ts": {
+        "size": 8736,
+        "sha256": "f0e3cc1f92e186ff89a9dc5adeea3a84c64998322affd3c9644553a4d3503ec7"
+      },
+      "dist/esm/bot-api-rich.js": {
+        "size": 5891,
+        "sha256": "c1291bff5c61bf19a3d53e1c6bec0d223a9c0a8b78c883ed5af45fcda9978e63"
+      },
+      "dist/esm/bot-api.d.ts": {
+        "size": 79565,
+        "sha256": "ae2155622727f3f8552dd11d6827a52173f23b9f5b95f79b7b24aacb5d18001e"
+      },
+      "dist/esm/bot-api.js": {
+        "size": 11655,
+        "sha256": "4228a4db62b87232d85e7d890cf24bab995b5f884a38ce9d33c77f1f1f304bf1"
+      },
+      "dist/esm/index.d.ts": {
+        "size": 251,
+        "sha256": "2ccd9dbe5a9545b2b23322486862606985ec66fcae7af3d3d513a59ea1b439d5"
+      },
+      "dist/esm/index.js": {
+        "size": 420,
+        "sha256": "96e8950b54dc4121eaa83af1ec2dba34ff18234be1c6903f0282db4e35333f89"
+      },
+      "dist/esm/rejection-reasons.d.ts": {
+        "size": 3527,
+        "sha256": "509b0971201b6f9bbc6df94f617a328ce4889b4acd313f37de873914fc15e1bc"
+      },
+      "dist/esm/rejection-reasons.js": {
+        "size": 6013,
+        "sha256": "27533fc536e7b90d8d5d2e37bc60c1903139a6fb5a817c7963752f9cf7e413cb"
+      },
+      "dist/esm/utf16.d.ts": {
+        "size": 227,
+        "sha256": "1dc3aa3042d4a36dee3d38f5a213e42c4bd4624db62befd8ea8bc6d5ae324f34"
+      },
+      "dist/esm/utf16.js": {
+        "size": 1028,
+        "sha256": "44184fec77d64a8ad121ac8e1d41dbf7b5c69285f45c08c5d0a4ac1a56d1817c"
+      },
+      "vectors/bot-api-wire-1.json": {
+        "size": 38229,
+        "sha256": "9584358eea763d1ad540654a3a620fd5bf79443b84b203e78cd557472c48d15f"
+      }
+    }
+  },
+  "manifestChanges": {
+    "repository": {
+      "type": "git",
+      "url": "git+https://github.com/anka-ventures-labs/expert-app-sdk.git",
+      "directory": "release/app-protocol/package"
+    }
+  },
+  "source": {
+    "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "NOTICE": "d3996510a3fe1f4e1f003ece254d15058c8f14fd84993adb909dd1e01f99f992",
+    "README.md": "e6c6838765d72aca5ff46483a9f723d7592b5a0e895d6e626d48ff8ad6f0bc6e",
+    "cjs-package.json": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
+    "src/app-glyphs.ts": "dc44403dcb9260ffece93a655942b7b7e0758242256c0b3d2ec2da95042745af",
+    "src/app-launch-wire.ts": "e544c8d6172f242dbd887c2285486c71280f71c43df369b5f4827f31d054c818",
+    "src/app-panel-glyphs.ts": "18deef4d86996ea6e07d8d6cb30820a8afb27e038026e0309e21821c17fa57b2",
+    "src/bot-api-chips.ts": "5233efbbe4db9f5e50ce07e84bcc34314eb69e8dfeceedfb9e835efea50b219f",
+    "src/bot-api-rich.ts": "9916f1574cbd7e24b4e99230354f42195b5961635fbaecf2e0950797f147bd9d",
+    "src/bot-api.ts": "cd83c153401767fad8ef868a303bb4ce2e5e7eaf2ea1573a8f26da5c7587df23",
+    "src/index.ts": "96e8950b54dc4121eaa83af1ec2dba34ff18234be1c6903f0282db4e35333f89",
+    "src/rejection-reasons.ts": "2fae202cc91546a7e35d593665d0b82d12cc43260f2cb05fcd217cd4f1ea3cb9",
+    "src/utf16.ts": "c96ed851268d8b0a8275eadb61c3f5af60f0c77749d65b866651be0e70e54813",
+    "test/export-allowlist.test.ts": "934442ec72ec3a32e9912eadaf8165bda46c1cf85495af456e5591b3b8eaa48a",
+    "test/rejection-reasons.test.ts": "046a1a6419f3fa3db7c702eb88b12fa9c73cedf4a02d190693d43542f47729e5",
+    "test/vectors.test.ts": "e64b677d307f35c1ade6977b51d5c5a840b9cd67affa9647d9e84cf84aec4697",
+    "tsconfig.build.json": "e1292baf34adfa35d86a985f172eb558af69a71f8c2987f0de6a666e253aed36",
+    "tsconfig.cjs.json": "d7c77e0100b20252c2a93edbca9622f7eb257cee3426c636c83cbabea53d4874",
+    "tsconfig.json": "87d548bbd48d87bf003fb971236f7c44fcb4a6d047f5bccf55eff9d326d1bd4d",
+    "vectors/bot-api-wire-1.json": "9584358eea763d1ad540654a3a620fd5bf79443b84b203e78cd557472c48d15f",
+    "../../tsconfig.base.json": "59ff7063124dd7ef949b8e4e7d0620bac734771132ecfc2136d1182c62b4d8b4"
+  },
+  "release": {
+    "filename": "atum-platform-app-protocol-0.1.0.tgz",
+    "sha256": "2d9067aa6a70742c7617e814a57ca1d0348fbf07ba6f4836707cb684f0e4937f",
+    "tarSha256": "aec1786eb25bbd57a200d8edf16a7ab2d155385fdf4c88f3330d81280f21e864"
+  }
+}

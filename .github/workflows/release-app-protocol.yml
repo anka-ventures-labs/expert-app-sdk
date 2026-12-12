@@ -1,0 +1,119 @@
+name: Release app protocol to npm
+
+# Publishes @atum-platform/app-protocol from release/app-protocol. Run it
+# manually from main with the reviewed version and archive SHA-256 recorded in
+# release/app-protocol/reference.json. See docs/releasing-app-protocol.md.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Reviewed version
+        required: true
+        type: string
+      sha256:
+        description: Reviewed SHA-256 of the packed archive
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-app-protocol-release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: verify / app-protocol release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Require main, a public repository and reviewed inputs
+        env:
+          REF: ${{ github.ref }}
+          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+          APP_PROTOCOL_VERSION: ${{ inputs.version }}
+          APP_PROTOCOL_SHA256: ${{ inputs.sha256 }}
+        run: |
+          test "$REF" = refs/heads/main
+          test "$REPOSITORY_PRIVATE" = false
+          [[ "$APP_PROTOCOL_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$APP_PROTOCOL_SHA256" =~ ^[0-9a-f]{64}$ ]]
+
+      - name: Check out the dispatched commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Install Node.js and npm
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # Bundles npm 11.19.0. The reviewed archive digest assumes this Node.js zlib.
+          node-version: 24.21.0
+          package-manager-cache: false
+
+      - name: Install exact isolated dependencies
+        working-directory: release/app-protocol/package
+        run: npm ci --ignore-scripts
+
+      - name: Audit runtime dependencies
+        working-directory: release/app-protocol/package
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Build, test, pack, compare with the reviewed archive and smoke-test a consumer
+        env:
+          APP_PROTOCOL_VERSION: ${{ inputs.version }}
+          APP_PROTOCOL_SHA256: ${{ inputs.sha256 }}
+        run: node release/app-protocol/verify.mjs --out "$RUNNER_TEMP/app-protocol-release"
+
+      - name: Upload verified archive
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: app-protocol-release
+          path: ${{ runner.temp }}/app-protocol-release/
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    name: publish / app-protocol
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm-app-protocol
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Require main
+        env:
+          REF: ${{ github.ref }}
+        run: test "$REF" = refs/heads/main
+
+      - name: Check out the dispatched commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Install Node.js and npm
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # Bundles npm 11.19.0. Trusted publishing requires npm 11.5.1 or later.
+          node-version: 24.21.0
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Download verified archive
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: app-protocol-release
+          path: ${{ runner.temp }}/app-protocol-release
+
+      - name: Publish with GitHub OIDC and provenance
+        env:
+          APP_PROTOCOL_VERSION: ${{ inputs.version }}
+          APP_PROTOCOL_SHA256: ${{ inputs.sha256 }}
+        run: node release/app-protocol/publish.mjs "$RUNNER_TEMP/app-protocol-release"

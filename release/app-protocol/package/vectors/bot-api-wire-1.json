@@ -1,0 +1,1432 @@
+{
+  "version": "atum.app-protocol.vectors/1",
+  "profile": "atum.bot-api/1.1",
+  "rejection_table": "atum.bot-api-rejections/1",
+  "about": "Synthetic examples from Atum Bot API handlers. Each platform object describes the setup for its request and expected response.",
+  "token": "atum_ABCDEFGHIJKL_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+  "updates": {
+    "text": {
+      "source": "bot-api-v1.json#text_update",
+      "update": {
+        "update_id": 9007199254740990,
+        "message": {
+          "message_id": 41,
+          "date": 1792994400,
+          "chat": {
+            "id": 281474976710901,
+            "type": "private",
+            "first_name": "Ada",
+            "username": "u_Q7wX2mN9kL4pR8sT"
+          },
+          "from": {
+            "id": 281474976710901,
+            "is_bot": false,
+            "first_name": "Ada",
+            "username": "u_Q7wX2mN9kL4pR8sT",
+            "language_code": "en"
+          },
+          "text": "hello"
+        }
+      }
+    },
+    "photo": {
+      "source": "bot-api-v1.json#photo_update",
+      "update": {
+        "update_id": 9007199254740991,
+        "message": {
+          "message_id": 42,
+          "date": 1792994401,
+          "chat": {
+            "id": 281474976710901,
+            "type": "private",
+            "first_name": "Ada"
+          },
+          "from": {
+            "id": 281474976710901,
+            "is_bot": false,
+            "first_name": "Ada"
+          },
+          "photo": [
+            {
+              "file_id": "file_Q7wX2mN9kL4pR8sT",
+              "file_unique_id": "fu_A1bC3dE5fG7hJ9kL",
+              "width": 800,
+              "height": 600,
+              "file_size": 123456
+            }
+          ],
+          "caption": "receipt"
+        }
+      }
+    },
+    "chip_dismiss": {
+      "source": "bot-api-chips-v1.json#chip_dismiss_update",
+      "update": {
+        "update_id": 7714,
+        "chip_dismiss": {
+          "chat": {
+            "id": 4821,
+            "type": "private",
+            "first_name": "Alex"
+          },
+          "from": {
+            "id": 4821,
+            "is_bot": false,
+            "first_name": "Alex"
+          },
+          "date": 1765190000,
+          "chip_id": "daily_prompt",
+          "instance_id": "chip_a1b2c3d4e5f6g7h8i9j0k1",
+          "revision": 3
+        }
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "getMe",
+      "request": {
+        "http_method": "POST",
+        "method": "getMe",
+        "body": {}
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": null,
+      "response": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "result": {
+            "id": 202,
+            "is_bot": true,
+            "first_name": "Atum bot"
+          }
+        }
+      }
+    },
+    {
+      "name": "getCapabilities.rich-and-chips",
+      "request": {
+        "http_method": "POST",
+        "method": "getCapabilities",
+        "body": {}
+      },
+      "platform": {
+        "flags": [
+          "rich",
+          "chips"
+        ],
+        "scenario": "default",
+        "chips_surface": "approved"
+      },
+      "expect_reason": null,
+      "response": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "result": {
+            "spec_level": "atum.bot-api/1.3",
+            "features": [
+              "rich",
+              "chat_chips"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "setWebhook.with-chip-dismiss",
+      "request": {
+        "http_method": "POST",
+        "method": "setWebhook",
+        "body": {
+          "url": "https://app.example/api/atum-bot/webhook",
+          "secret_token": "s3cret_webhook_token",
+          "allowed_updates": [
+            "message",
+            "chip_dismiss"
+          ]
+        }
+      },
+      "platform": {
+        "flags": [
+          "chips"
+        ],
+        "scenario": "default"
+      },
+      "expect_reason": null,
+      "response": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "result": true
+        }
+      }
+    },
+    {
+      "name": "deleteWebhook",
+      "request": {
+        "http_method": "POST",
+        "method": "deleteWebhook",
+        "body": {
+          "drop_pending_updates": false
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": null,
+      "response": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "result": true
+        }
+      }
+    },
+    {
+      "name": "getWebhookInfo",
+      "request": {
+        "http_method": "POST",
+        "method": "getWebhookInfo",
+        "body": {}
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": null,
+      "response": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "result": {
+            "url": "https://app.example/api/atum-bot/webhook",
+            "has_custom_certificate": false,
+            "pending_update_count": 0,
+            "allowed_updates": [
+              "message"
+            ],
+            "max_connections": 8
+          }
+        }
+      }
+    },
+    {
+      "name": "sendMessage.plain",
+      "request": {
+        "http_method": "POST",
+        "method": "sendMessage",
+        "headers": {
+          "x-atum-idempotency-key": "9001:0"
+        },
+        "body": {
+          "chat_id": 101,
+          "text": "Hello"
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": null,
+      "response": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "result": {
+            "message_id": 44,
+            "date": 1792980003,
+            "chat": {
+              "id": 101,
+              "type": "private",
+              "first_name": "Mai"
+            },
+            "from": {
+              "id": 202,
+              "is_bot": true,
+              "first_name": "Atum bot"
+            },
+            "text": "Hello"
+          }
+        }
+      }
+    },
+    {
+      "name": "sendMessage.html",
+      "request": {
+        "http_method": "POST",
+        "method": "sendMessage",
+        "headers": {
+          "x-atum-idempotency-key": "9001:1"
+        },
+        "body": {
+          "chat_id": 101,
+          "text": "<b>Ready</b> for today",
+          "parse_mode": "HTML"
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": null,
+      "response": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "result": {
+            "message_id": 44,
+            "date": 1792980003,
+            "chat": {
+              "id": 101,
+              "type": "private",
+              "first_name": "Mai"
+            },
+            "from": {
+              "id": 202,
+              "is_bot": true,
+              "first_name": "Atum bot"
+            },
+            "text": "Hello"
+          }
+        }
+      }
+    },
+    {
+      "name": "sendMessage.url-button",
+      "request": {
+        "http_method": "POST",
+        "method": "sendMessage",
+        "headers": {
+          "x-atum-idempotency-key": "9001:2"
+        },
+        "body": {
+          "chat_id": 101,
+          "text": "Sign in",
+          "reply_markup": {
+            "inline_keyboard": [
+              [
+                {
+                  "text": "Sign in",
+                  "url": "https://app.example/sign-in"
+                }
+              ]
+            ]
+          }
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": null,
+      "response": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "result": {
+            "message_id": 44,
+            "date": 1792980003,
+            "chat": {
+              "id": 101,
+              "type": "private",
+              "first_name": "Mai"
+            },
+            "from": {
+              "id": 202,
+              "is_bot": true,
+              "first_name": "Atum bot"
+            },
+            "text": "Hello"
+          }
+        }
+      }
+    },
+    {
+      "name": "sendMessage.route-button",
+      "request": {
+        "http_method": "POST",
+        "method": "sendMessage",
+        "headers": {
+          "x-atum-idempotency-key": "9001:3"
+        },
+        "body": {
+          "chat_id": 101,
+          "text": "Your reading is ready",
+          "reply_markup": {
+            "inline_keyboard": [
+              [
+                {
+                  "text": "Open reading",
+                  "url": "https://app.example/reading",
+                  "atum_route": {
+                    "route_id": "reading"
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      },
+      "platform": {
+        "flags": [
+          "rich"
+        ],
+        "scenario": "default",
+        "launch_surface": {
+          "route_ids": [
+            "reading"
+          ],
+          "origins": [
+            "https://app.example"
+          ]
+        }
+      },
+      "expect_reason": null,
+      "response": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "result": {
+            "message_id": 44,
+            "date": 1792980003,
+            "chat": {
+              "id": 101,
+              "type": "private",
+              "first_name": "Mai"
+            },
+            "from": {
+              "id": 202,
+              "is_bot": true,
+              "first_name": "Atum bot"
+            },
+            "text": "Hello"
+          }
+        }
+      }
+    },
+    {
+      "name": "sendMessage.idempotent-replay",
+      "request": {
+        "http_method": "POST",
+        "method": "sendMessage",
+        "headers": {
+          "x-atum-idempotency-key": "9001:0"
+        },
+        "body": {
+          "chat_id": 101,
+          "text": "Hello"
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "idempotent_replay"
+      },
+      "expect_reason": null,
+      "response": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "result": {
+            "message_id": 44,
+            "date": 1792980003,
+            "chat": {
+              "id": 101,
+              "type": "private",
+              "first_name": "Mai"
+            },
+            "from": {
+              "id": 202,
+              "is_bot": true,
+              "first_name": "Atum bot"
+            },
+            "text": "Hello"
+          }
+        }
+      }
+    },
+    {
+      "name": "sendPhoto",
+      "request": {
+        "http_method": "POST",
+        "method": "sendPhoto",
+        "headers": {
+          "x-atum-idempotency-key": "9002:0"
+        },
+        "body": {
+          "chat_id": 101,
+          "photo": "https://app.example/cards/daily.png",
+          "caption": "Daily card"
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": null,
+      "response": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "result": {
+            "message_id": 45,
+            "date": 1792980004,
+            "chat": {
+              "id": 101,
+              "type": "private",
+              "first_name": "Mai"
+            },
+            "from": {
+              "id": 202,
+              "is_bot": true,
+              "first_name": "Atum bot"
+            },
+            "photo": [
+              {
+                "file_id": "file_0123456789abcdef",
+                "file_unique_id": "fu_0123456789abcdef",
+                "width": 1,
+                "height": 1,
+                "file_size": 3
+              }
+            ],
+            "caption": "Daily card"
+          }
+        }
+      }
+    },
+    {
+      "name": "sendChatAction.typing",
+      "request": {
+        "http_method": "POST",
+        "method": "sendChatAction",
+        "body": {
+          "chat_id": 101,
+          "action": "typing"
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": null,
+      "response": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "result": true
+        }
+      }
+    },
+    {
+      "name": "getFile",
+      "request": {
+        "http_method": "POST",
+        "method": "getFile",
+        "body": {
+          "file_id": "file_0123456789abcdef"
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": null,
+      "response": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "result": {
+            "file_id": "file_0123456789abcdef",
+            "file_unique_id": "fu_0123456789abcdef",
+            "file_size": 3,
+            "file_path": "media/22222222-2222-4222-8222-222222222222/101/0123456789abcdefghijklmnopqrstuv.jpg"
+          }
+        }
+      }
+    },
+    {
+      "name": "setChatChips",
+      "request": {
+        "http_method": "POST",
+        "method": "setChatChips",
+        "body": {
+          "chat_id": 101,
+          "expected_revision": 3,
+          "chips": [
+            {
+              "id": "daily",
+              "text": "Daily card",
+              "atum_reply": {
+                "text": "Draw my daily card"
+              }
+            }
+          ]
+        }
+      },
+      "platform": {
+        "flags": [
+          "chips"
+        ],
+        "scenario": "default",
+        "chips_surface": "approved"
+      },
+      "expect_reason": null,
+      "response": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "result": {
+            "revision": 4,
+            "unchanged": false
+          }
+        }
+      }
+    },
+    {
+      "name": "redeemLaunch",
+      "request": {
+        "http_method": "POST",
+        "method": "redeemLaunch",
+        "body": {
+          "profile": "atum.app-launch-redeem/2",
+          "code": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "idempotency_key": "99999999-9999-4999-8999-999999999999",
+          "app_version_id": "44444444-4444-4444-8444-444444444444",
+          "audience": "https://app.example",
+          "route_id": "reading"
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": null,
+      "response": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "result": {
+            "outcome": "redeemed",
+            "replay": false,
+            "wire": {
+              "profile": "atum.app-launch/2",
+              "launch_id": "99999999-9999-4999-8999-999999999999",
+              "key_id": "launch-2026-12",
+              "signature": "SSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSSS",
+              "payload_base64url": "eyJwcm9maWxlIjoiYXR1bS5hcHAtbGF1bmNoLzIifQ"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "getLinkAttempt",
+      "request": {
+        "http_method": "POST",
+        "method": "getLinkAttempt",
+        "body": {
+          "user_id": 281474976710901
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": null,
+      "response": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "result": {
+            "attempt_id": "88888888-8888-4888-8888-888888888888",
+            "app_version_id": "44444444-4444-4444-8444-444444444444",
+            "user_id": 281474976710901,
+            "expected_revision": 2
+          }
+        }
+      }
+    },
+    {
+      "name": "completeLink",
+      "request": {
+        "http_method": "POST",
+        "method": "completeLink",
+        "body": {
+          "profile": "atum.bot-link-completion/1",
+          "attempt_id": "88888888-8888-4888-8888-888888888888",
+          "app_version_id": "44444444-4444-4444-8444-444444444444",
+          "user_id": 281474976710901,
+          "expected_revision": 2,
+          "state": "linked"
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": null,
+      "response": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "result": {
+            "profile": "atum.bot-link-completion/1",
+            "attempt_id": "88888888-8888-4888-8888-888888888888",
+            "app_version_id": "44444444-4444-4444-8444-444444444444",
+            "user_id": 281474976710901,
+            "expected_revision": 2,
+            "state": "linked",
+            "bot_id": "33333333-3333-4333-8333-333333333333",
+            "binding_revision": 3
+          }
+        }
+      }
+    },
+    {
+      "name": "completeLink.replay",
+      "request": {
+        "http_method": "POST",
+        "method": "completeLink",
+        "body": {
+          "profile": "atum.bot-link-completion/1",
+          "attempt_id": "88888888-8888-4888-8888-888888888888",
+          "app_version_id": "44444444-4444-4444-8444-444444444444",
+          "user_id": 281474976710901,
+          "expected_revision": 2,
+          "state": "linked"
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "link_already_completed"
+      },
+      "expect_reason": "invalid_parameters",
+      "response": {
+        "status": 400,
+        "body": {
+          "ok": false,
+          "error_code": 400,
+          "description": "Bad Request: invalid panel operation"
+        }
+      }
+    },
+    {
+      "name": "authorizeLaunch",
+      "request": {
+        "http_method": "POST",
+        "method": "authorizeLaunch",
+        "body": {
+          "launch_id": "99999999-9999-4999-8999-999999999999"
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": null,
+      "response": {
+        "status": 200,
+        "body": {
+          "ok": true,
+          "result": true
+        }
+      }
+    },
+    {
+      "name": "reject.parse-entities",
+      "request": {
+        "http_method": "POST",
+        "method": "sendMessage",
+        "headers": {
+          "x-atum-idempotency-key": "9003:0"
+        },
+        "body": {
+          "chat_id": 101,
+          "text": "<b>Ready",
+          "parse_mode": "HTML"
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": "parse_entities",
+      "response": {
+        "status": 400,
+        "body": {
+          "ok": false,
+          "error_code": 400,
+          "description": "Bad Request: can't parse entities"
+        }
+      }
+    },
+    {
+      "name": "reject.button-route-invalid",
+      "request": {
+        "http_method": "POST",
+        "method": "sendMessage",
+        "headers": {
+          "x-atum-idempotency-key": "9003:1"
+        },
+        "body": {
+          "chat_id": 101,
+          "text": "Open",
+          "reply_markup": {
+            "inline_keyboard": [
+              [
+                {
+                  "text": "Open reading",
+                  "url": "https://app.example/tarot",
+                  "atum_route": {
+                    "route_id": "tarot"
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      },
+      "platform": {
+        "flags": [
+          "rich"
+        ],
+        "scenario": "default",
+        "launch_surface": {
+          "route_ids": [
+            "reading"
+          ],
+          "origins": [
+            "https://app.example"
+          ]
+        }
+      },
+      "expect_reason": "button_route_invalid",
+      "response": {
+        "status": 400,
+        "body": {
+          "ok": false,
+          "error_code": 400,
+          "description": "Bad Request: BUTTON_ROUTE_INVALID"
+        }
+      }
+    },
+    {
+      "name": "reject.button-url-invalid",
+      "request": {
+        "http_method": "POST",
+        "method": "sendMessage",
+        "headers": {
+          "x-atum-idempotency-key": "9003:2"
+        },
+        "body": {
+          "chat_id": 101,
+          "text": "Open",
+          "reply_markup": {
+            "inline_keyboard": [
+              [
+                {
+                  "text": "Open reading",
+                  "url": "https://elsewhere.example/reading",
+                  "atum_route": {
+                    "route_id": "reading"
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      },
+      "platform": {
+        "flags": [
+          "rich"
+        ],
+        "scenario": "default",
+        "launch_surface": {
+          "route_ids": [
+            "reading"
+          ],
+          "origins": [
+            "https://app.example"
+          ]
+        }
+      },
+      "expect_reason": "button_url_invalid",
+      "response": {
+        "status": 400,
+        "body": {
+          "ok": false,
+          "error_code": 400,
+          "description": "Bad Request: BUTTON_URL_INVALID"
+        }
+      }
+    },
+    {
+      "name": "reject.route-button-without-rich",
+      "request": {
+        "http_method": "POST",
+        "method": "sendMessage",
+        "headers": {
+          "x-atum-idempotency-key": "9003:3"
+        },
+        "body": {
+          "chat_id": 101,
+          "text": "Open",
+          "reply_markup": {
+            "inline_keyboard": [
+              [
+                {
+                  "text": "Open reading",
+                  "url": "https://app.example/reading",
+                  "atum_route": {
+                    "route_id": "reading"
+                  }
+                }
+              ]
+            ]
+          }
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": "unsupported_button_type",
+      "response": {
+        "status": 400,
+        "body": {
+          "ok": false,
+          "error_code": 400,
+          "description": "Bad Request: unsupported_button_type: atum_route"
+        }
+      }
+    },
+    {
+      "name": "reject.callback-button",
+      "request": {
+        "http_method": "POST",
+        "method": "sendMessage",
+        "headers": {
+          "x-atum-idempotency-key": "9003:4"
+        },
+        "body": {
+          "chat_id": 101,
+          "text": "Pick",
+          "reply_markup": {
+            "inline_keyboard": [
+              [
+                {
+                  "text": "Yes",
+                  "callback_data": "yes"
+                }
+              ]
+            ]
+          }
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": "unsupported_button_type",
+      "response": {
+        "status": 400,
+        "body": {
+          "ok": false,
+          "error_code": 400,
+          "description": "Bad Request: unsupported_button_type: callback_data"
+        }
+      }
+    },
+    {
+      "name": "reject.unsupported-parameter",
+      "request": {
+        "http_method": "POST",
+        "method": "sendMessage",
+        "body": {
+          "chat_id": 101,
+          "text": "Hi",
+          "message_effect_id": "x"
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": "unsupported_parameter",
+      "response": {
+        "status": 400,
+        "body": {
+          "ok": false,
+          "error_code": 400,
+          "description": "Bad Request: unsupported_parameter: message_effect_id"
+        }
+      }
+    },
+    {
+      "name": "reject.empty-parameter-name",
+      "request": {
+        "http_method": "POST",
+        "method": "sendMessage",
+        "body": {
+          "chat_id": 101,
+          "text": "Hi",
+          "": "x"
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": "unsupported_parameter",
+      "response": {
+        "status": 400,
+        "body": {
+          "ok": false,
+          "error_code": 400,
+          "description": "Bad Request: unsupported_parameter: "
+        }
+      }
+    },
+    {
+      "name": "reject.chips-disabled",
+      "request": {
+        "http_method": "POST",
+        "method": "setChatChips",
+        "body": {
+          "chat_id": 101,
+          "chips": []
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": "unsupported_method",
+      "response": {
+        "status": 400,
+        "body": {
+          "ok": false,
+          "error_code": 400,
+          "description": "Bad Request: unsupported_method: setChatChips"
+        }
+      }
+    },
+    {
+      "name": "reject.chat-not-found",
+      "request": {
+        "http_method": "POST",
+        "method": "sendMessage",
+        "body": {
+          "chat_id": "not-a-chat",
+          "text": "Hi"
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": "chat_not_found",
+      "response": {
+        "status": 400,
+        "body": {
+          "ok": false,
+          "error_code": 400,
+          "description": "Bad Request: chat not found"
+        }
+      }
+    },
+    {
+      "name": "reject.message-too-long",
+      "request": {
+        "http_method": "POST",
+        "method": "sendMessage",
+        "body": {
+          "chat_id": 101,
+          "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": "invalid_parameters",
+      "response": {
+        "status": 400,
+        "body": {
+          "ok": false,
+          "error_code": 400,
+          "description": "Bad Request: message is too long"
+        }
+      }
+    },
+    {
+      "name": "reject.unsupported-parse-mode",
+      "request": {
+        "http_method": "POST",
+        "method": "sendMessage",
+        "body": {
+          "chat_id": 101,
+          "text": "Hi",
+          "parse_mode": "BBCode"
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": "invalid_parameters",
+      "response": {
+        "status": 400,
+        "body": {
+          "ok": false,
+          "error_code": 400,
+          "description": "Bad Request: unsupported parse_mode"
+        }
+      }
+    },
+    {
+      "name": "reject.invalid-idempotency-key",
+      "request": {
+        "http_method": "POST",
+        "method": "sendMessage",
+        "headers": {
+          "x-atum-idempotency-key": "not a key!"
+        },
+        "body": {
+          "chat_id": 101,
+          "text": "Hi"
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": "invalid_parameters",
+      "response": {
+        "status": 400,
+        "body": {
+          "ok": false,
+          "error_code": 400,
+          "description": "Bad Request: invalid idempotency key"
+        }
+      }
+    },
+    {
+      "name": "reject.access-revoked",
+      "request": {
+        "http_method": "POST",
+        "method": "sendMessage",
+        "headers": {
+          "x-atum-idempotency-key": "9004:0"
+        },
+        "body": {
+          "chat_id": 101,
+          "text": "Hi"
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "access_revoked"
+      },
+      "expect_reason": "access_revoked",
+      "response": {
+        "status": 403,
+        "body": {
+          "ok": false,
+          "error_code": 403,
+          "description": "Forbidden: bot cannot access this chat"
+        }
+      }
+    },
+    {
+      "name": "reject.chips-not-approved",
+      "request": {
+        "http_method": "POST",
+        "method": "setChatChips",
+        "body": {
+          "chat_id": 101,
+          "chips": []
+        }
+      },
+      "platform": {
+        "flags": [
+          "chips"
+        ],
+        "scenario": "default",
+        "chips_surface": "forbidden"
+      },
+      "expect_reason": "capability_not_approved",
+      "response": {
+        "status": 403,
+        "body": {
+          "ok": false,
+          "error_code": 403,
+          "description": "Forbidden: chat_chips capability is not approved"
+        }
+      }
+    },
+    {
+      "name": "reject.file-unavailable",
+      "request": {
+        "http_method": "POST",
+        "method": "getFile",
+        "body": {
+          "file_id": "file_0123456789abcdef"
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "file_expired"
+      },
+      "expect_reason": "file_unavailable",
+      "response": {
+        "status": 400,
+        "body": {
+          "ok": false,
+          "error_code": 400,
+          "description": "Bad Request: file is no longer available"
+        }
+      }
+    },
+    {
+      "name": "reject.chips-revision-mismatch",
+      "request": {
+        "http_method": "POST",
+        "method": "setChatChips",
+        "body": {
+          "chat_id": 101,
+          "expected_revision": 3,
+          "chips": []
+        }
+      },
+      "platform": {
+        "flags": [
+          "chips"
+        ],
+        "scenario": "chips_revision_mismatch",
+        "chips_surface": "approved"
+      },
+      "expect_reason": "revision_mismatch",
+      "response": {
+        "status": 409,
+        "body": {
+          "ok": false,
+          "error_code": 409,
+          "description": "Conflict: revision_mismatch",
+          "parameters": {
+            "current_revision": 5,
+            "current_binding_revision": 2
+          }
+        }
+      }
+    },
+    {
+      "name": "reject.chips-binding-revision-mismatch",
+      "request": {
+        "http_method": "POST",
+        "method": "setChatChips",
+        "body": {
+          "chat_id": 101,
+          "expected_revision": 3,
+          "expected_binding_revision": 1,
+          "chips": []
+        }
+      },
+      "platform": {
+        "flags": [
+          "chips"
+        ],
+        "scenario": "chips_binding_revision_mismatch",
+        "chips_surface": "approved"
+      },
+      "expect_reason": "binding_revision_mismatch",
+      "response": {
+        "status": 409,
+        "body": {
+          "ok": false,
+          "error_code": 409,
+          "description": "Conflict: binding_revision_mismatch",
+          "parameters": {
+            "current_revision": 3,
+            "current_binding_revision": 2
+          }
+        }
+      }
+    },
+    {
+      "name": "reject.webhook-config-conflict",
+      "request": {
+        "http_method": "POST",
+        "method": "setWebhook",
+        "body": {
+          "url": "https://app.example/api/atum-bot/webhook",
+          "secret_token": "s3cret_webhook_token"
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "webhook_stale_epoch"
+      },
+      "expect_reason": "webhook_config_conflict",
+      "response": {
+        "status": 409,
+        "body": {
+          "ok": false,
+          "error_code": 409,
+          "description": "Conflict: webhook configuration changed"
+        }
+      }
+    },
+    {
+      "name": "unknown.idempotency-conflict",
+      "request": {
+        "http_method": "POST",
+        "method": "sendMessage",
+        "headers": {
+          "x-atum-idempotency-key": "9001:0"
+        },
+        "body": {
+          "chat_id": 101,
+          "text": "Different body"
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "idempotency_conflict"
+      },
+      "expect_reason": "idempotency_conflict",
+      "response": {
+        "status": 409,
+        "body": {
+          "ok": false,
+          "error_code": 409,
+          "description": "Conflict: idempotency key reused"
+        }
+      }
+    },
+    {
+      "name": "reject.rate-limited",
+      "request": {
+        "http_method": "POST",
+        "method": "sendMessage",
+        "headers": {
+          "x-atum-idempotency-key": "9005:0"
+        },
+        "body": {
+          "chat_id": 101,
+          "text": "Hi"
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "chat_rate_limited"
+      },
+      "expect_reason": "rate_limited",
+      "response": {
+        "status": 429,
+        "body": {
+          "ok": false,
+          "error_code": 429,
+          "description": "Too Many Requests",
+          "parameters": {
+            "retry_after": 7
+          }
+        }
+      }
+    },
+    {
+      "name": "reject.unauthorized",
+      "request": {
+        "http_method": "POST",
+        "method": "getMe",
+        "body": {}
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "unauthorized"
+      },
+      "expect_reason": "unauthorized",
+      "response": {
+        "status": 401,
+        "body": {
+          "ok": false,
+          "error_code": 401,
+          "description": "Unauthorized"
+        }
+      }
+    },
+    {
+      "name": "reject.method-not-allowed",
+      "request": {
+        "http_method": "GET",
+        "method": "sendMessage"
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": "method_not_allowed",
+      "response": {
+        "status": 405,
+        "body": {
+          "ok": false,
+          "error_code": 405,
+          "description": "Method Not Allowed"
+        }
+      }
+    },
+    {
+      "name": "reject.file-other-app",
+      "request": {
+        "http_method": "GET",
+        "file_path": "media/55555555-5555-4555-8555-555555555555/photo.final.jpg"
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "default"
+      },
+      "expect_reason": "not_found",
+      "response": {
+        "status": 404,
+        "body": {
+          "ok": false,
+          "error_code": 404,
+          "description": "Not Found"
+        }
+      }
+    },
+    {
+      "name": "unknown.platform-unavailable",
+      "request": {
+        "http_method": "POST",
+        "method": "sendMessage",
+        "headers": {
+          "x-atum-idempotency-key": "9006:0"
+        },
+        "body": {
+          "chat_id": 101,
+          "text": "Hi"
+        }
+      },
+      "platform": {
+        "flags": [],
+        "scenario": "reserve_unavailable"
+      },
+      "expect_reason": null,
+      "response": {
+        "status": 503,
+        "body": {
+          "ok": false,
+          "error_code": 503,
+          "description": "Service Unavailable: bot API unavailable"
+        }
+      }
+    }
+  ]
+}
