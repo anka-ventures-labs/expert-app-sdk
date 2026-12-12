@@ -6,6 +6,47 @@ pairwise subject, a Bot API person ID and an app account ID have separate
 scopes. Resolve each incoming identity through its own verified binding.
 Both adapters can call the app's existing turn executor after admission.
 
+## First contact in a private chat
+
+Mount `createAtumTextWebhook({ secret, admit })` from
+`@anka-ventures/expert-atum/bot-api` on the registered HTTPS POST endpoint.
+Use the webhook secret configured for that bot. Its outbound API token is a
+separate credential. The adapter authenticates the request before reading it,
+accepts at most 64 KiB, and admits private text from a human whose pairwise ID
+matches the chat. It acknowledges unsupported event types, including photos
+and chip dismissals. Use this handler only for a text-only integration. Apps
+that consume other events must dispatch them through their own authenticated
+handler. A successful response means the host accepted the update for
+processing. Failure to persist admission returns 503 so Atum can retry.
+
+In the host transaction, deduplicate by bot instance and update ID. For an
+unlinked person, reserve a welcome with one app-owned sign-in button. A
+synthetic `/start` and the person's first text may have different update IDs:
+coalesce those prompts while the sign-in link is active. Freeze the outbound
+body and its delivery key before acknowledging the webhook. Deliver it from
+the outbox using the same body and key on retry. Honor 429 retry delays.
+Reconcile ambiguous outcomes against the reserved operation.
+
+Redeem the short-lived, single-use link only after the app verifies its own
+browser session and the intended account. Reuse an existing session when
+valid. If sign-in is required, carry the pending link in a short-lived secure
+HttpOnly cookie scoped to the completion route. Once the binding commits,
+the person's next message can continue onboarding. Store pre-link message
+content only if the app independently obtains consent to do so.
+
+Run the [offline first-contact example](../examples/starter/first-contact.mjs)
+with Node 22.13 or later after `npm ci` and `npm run build`:
+
+```sh
+node --experimental-sqlite examples/starter/first-contact.mjs
+```
+
+It runs a single bot with an in-memory SQLite transaction, simulated app
+session and local Bot API receipt. It demonstrates duplicate delivery,
+prompt coalescing, single-use redemption and the next linked message.
+Production apps supply persistent storage, sign-in, account selection, unlink
+and recovery. Bot API support is currently available in the SDK source tree.
+
 ## Private bot messages
 
 Authenticate webhook deliveries, deduplicate updates, and claim work under the

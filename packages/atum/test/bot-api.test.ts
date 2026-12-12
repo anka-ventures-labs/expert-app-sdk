@@ -26,7 +26,8 @@ describe("private Bot API", () => {
     } as const;
     expect(await bot.sendMessage(32, message, "turn:1")).toEqual({ status: "accepted", value: { messageId: 7 } });
     const [url, init] = fetch.mock.calls[1]!;
-    expect(url).toBe("https://api.atumplatform.com/botfixture/sendMessage");
+    expect(url).toBe("https://api.atumplatform.com/api/bot-api/_/sendMessage");
+    expect(new Headers(init?.headers).get("authorization")).toBe("Bearer fixture");
     expect(init).toMatchObject({ redirect: "error", method: "POST", headers: { "X-Atum-Idempotency-Key": "turn:1" } });
     expect(JSON.parse(String(init?.body))).toEqual({ ...message, chat_id: 32 });
   });
@@ -35,7 +36,7 @@ describe("private Bot API", () => {
     const { bot, fetch } = setup(receipt);
     const photo = { photo: "https://example.org/image.jpg", caption: "Preview", atum: { push_preview: "New image" } };
     expect(await bot.sendPhoto(32, photo, "asset:1")).toEqual({ status: "accepted", value: { messageId: 7 } });
-    expect(fetch.mock.calls[0]?.[0]).toBe("https://api.atumplatform.com/botfixture/sendPhoto");
+    expect(fetch.mock.calls[0]?.[0]).toBe("https://api.atumplatform.com/api/bot-api/_/sendPhoto");
     expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({ ...photo, chat_id: 32 });
   });
 
