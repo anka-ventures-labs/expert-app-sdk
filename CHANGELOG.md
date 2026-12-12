@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add an isolated release path for `@atum-platform/app-protocol` 0.1.0 in
+  `release/app-protocol`. It checks the packed archive against the reviewed
+  archive and publishes from `main` by manual dispatch with GitHub OIDC and
+  provenance. See [releasing the app protocol](docs/releasing-app-protocol.md).
+
 - Add the server-side `expert-atum/bot-api` entry point for rich private replies,
   photos, typing renewal, revisioned composer chips and navigation hints. The
   specialist turn entry point and package peers are compatible with 0.1.

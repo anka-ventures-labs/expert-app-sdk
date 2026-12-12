@@ -16,6 +16,14 @@ npm run verify:release
 git diff --check
 ```
 
+Changes to `release/app-protocol` also need its isolated check, run with
+Node.js 24.21.0. See [releasing the app protocol](docs/releasing-app-protocol.md).
+
+```bash
+(cd release/app-protocol/package && npm ci --ignore-scripts)
+node release/app-protocol/verify.mjs
+```
+
 Use synthetic fixtures. Keep customer data, credentials, proprietary prompts,
 application assets and production logs out of issues and patches. Include
 changes to public behavior, verification results and any upgrade impact in the

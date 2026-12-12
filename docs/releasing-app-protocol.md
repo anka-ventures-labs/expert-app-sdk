@@ -1,0 +1,168 @@
+# Releasing the Atum app protocol
+
+`@atum-platform/app-protocol` is the public Bot API wire contract. It holds
+schemas, behavioural vectors and rejection reasons. It is published from this
+repository so that npm provenance points at public source. The source comes
+from the Atum platform repository, and its archive was reviewed before export.
+This repository keeps that source unchanged, isolated from the SDK workspaces.
+
+| Path | Purpose |
+| --- | --- |
+| `release/app-protocol/package/` | Package source with its own `package-lock.json`. It is not an npm workspace |
+| `release/tsconfig.base.json` | Compiler base the package's `tsconfig` files extend |
+| `release/app-protocol/reference.json` | Reviewed contract: archive digests, every packed file, the manifest, source digests, the test count and the release digests |
+| `release/app-protocol/verify.mjs` | Builds, tests, packs, compares and smoke-tests |
+| `release/app-protocol/publish.mjs` | Publishes the verified archive from the workflow |
+| `.github/workflows/release-app-protocol.yml` | Manual release from `main` with GitHub OIDC |
+
+## What is checked
+
+`verify.mjs` fails unless all of these hold:
+
+- Every source, test and vector file matches the reviewed source byte for byte,
+  and no other file is present.
+- `package.json` equals the reviewed packed manifest except for
+  `repository`. That field is added because npm trusted publishing requires
+  `repository.url` to match the publishing GitHub repository exactly. In CI it
+  must name `GITHUB_REPOSITORY`.
+- All 56 tests pass. The build and typecheck use the reviewed direct
+  versions: Zod 4.6.6, TypeScript 5.9.3, Vitest 4.0.3 and `@types/node`
+  24.10.0. The transitive versions match the reviewed build.
+- The archive from `npm pack` holds exactly the reviewed files. Every file
+  except `package.json` is byte-identical to the reviewed archive, and the
+  manifest differs only by `repository`.
+- The archive digest matches `release.sha256`, and the uncompressed tar digest
+  matches `release.tarSha256`.
+- A new consumer outside the repository installs the archive and gets
+  Zod 4.6.6 from the npm registry. It checks every vector through ESM and CommonJS, and typechecks
+  with `nodenext` (ESM and CommonJS) and `bundler` resolution.
+
+The reviewed and release digests for 0.1.0:
+
+| Archive | SHA-256 |
+| --- | --- |
+| Reviewed archive | `05b975396a0fa8093b337231801e022fe83d16a554321cc986b5d3545ef03676` |
+| Release archive (`npm pack`, Node.js 24.21.0) | `2d9067aa6a70742c7617e814a57ca1d0348fbf07ba6f4836707cb684f0e4937f` |
+| Release tar stream (uncompressed) | `aec1786eb25bbd57a200d8edf16a7ab2d155385fdf4c88f3330d81280f21e864` |
+
+The release integrity is
+`sha512-rCRBhQ7vG4uWNGby4IQjzhJGFnP2UGqlTuCaCYYQzpSLyCARvt+lF4yGJRhwKo57YjReXEEP3RRuiaWfEeQWtQ==`.
+The tar stream is the same with other npm versions. The gzip bytes depend on
+the zlib bundled with Node.js, so reproduce the archive digest with
+Node.js 24.21.0, which bundles npm 11.19.0.
+
+## Verify locally
+
+```sh
+cd release/app-protocol/package
+npm ci --ignore-scripts
+cd ../../..
+node release/app-protocol/verify.mjs --out "$(mktemp -d)"
+```
+
+If you have the reviewed archive, check that `reference.json` was derived from
+it with `node release/app-protocol/verify.mjs --check-reviewed-archive FILE.tgz`.
+
+CI runs the same check in the `verify / app-protocol release` job. The
+existing SDK job and `npm run verify` are unchanged.
+
+`npm audit` reports advisories in Vitest 4.0.3 and Vite. These affect their
+dev servers and UI, which these runs do not start. Both are test-only tools and
+not part of the published package. The workflow audits runtime dependencies
+with `npm audit --omit=dev`. Upgrade the test tools in the protocol source and
+in a new reviewed version, not here.
+
+## First publication (one time)
+
+npm can only configure a trusted publisher for a package that already exists.
+This name does not exist yet. A maintainer creates it without publishing the
+release contents. Then the workflow publishes 0.1.0 with GitHub OIDC and
+provenance. Nobody publishes 0.1.0 from a workstation and nobody creates an
+npm token.
+
+1. **Review and merge.** Merge the change into `main`. Then check that the
+   `verify / app-protocol release` job passed for that exact commit.
+2. **Create the GitHub environment.** In the repository settings, create an
+   environment named `npm-app-protocol`. Set **Deployment branches** to
+   **Selected branches** with only `main`. Add the release owner as a required
+   reviewer. Add no secrets or variables.
+3. **Create the package name.** This is the npm-documented staged-publishing
+   path. When you stage a package that does not exist yet, npm creates a
+   public `0.0.0-stage` placeholder. The staged contents stay private until
+   approved. You need npm 11.15.0 or later, 2FA on your account and publish
+   rights in the `@atum-platform` scope. Work in an interactive terminal in a
+   new empty directory, not the release checkout.
+
+   ```sh
+   printf '%s\n' '{"name":"@atum-platform/app-protocol","version":"0.0.1-bootstrap.0","description":"Name reservation, not a release","license":"Apache-2.0"}' > package.json
+   npm login --registry=https://registry.npmjs.org
+   npm stage publish --access public --tag bootstrap
+   npm stage list @atum-platform/app-protocol
+   npm stage reject STAGE_ID
+   npm view @atum-platform/app-protocol versions
+   ```
+
+   Replace `STAGE_ID` with the ID that `npm stage list` printed.
+   Continue only if `npm view` lists the package and shows no `0.1.0`. Never
+   approve the bootstrap stage. If the package does not exist after rejection,
+   stop. Do not publish 0.1.0 by hand.
+4. **Trust the workflow.** Do this within two days of step 5. An unused
+   configuration expires.
+
+   ```sh
+   npm trust github @atum-platform/app-protocol \
+     --repo anka-ventures-labs/expert-app-sdk \
+     --file release-app-protocol.yml \
+     --env npm-app-protocol \
+     --allow-publish
+   npm trust list @atum-platform/app-protocol
+   ```
+
+   You can enter the same values in the package's **Settings → Trusted
+   publishing** on npmjs.com. Select direct publishing (`npm publish`) as the
+   allowed action. New configurations default to `npm stage publish` only.
+5. **Publish.** Run the workflow from `main` with the reviewed values. Then
+   approve the `npm-app-protocol` deployment after `verify` passes.
+
+   ```sh
+   gh workflow run release-app-protocol.yml --repo anka-ventures-labs/expert-app-sdk --ref main \
+     -f version=0.1.0 \
+     -f sha256=2d9067aa6a70742c7617e814a57ca1d0348fbf07ba6f4836707cb684f0e4937f
+   ```
+
+6. **Confirm.** Check that
+   `npm view @atum-platform/app-protocol@0.1.0 dist.integrity` prints the
+   release integrity above. Check that the npm package page shows provenance
+   from this repository and workflow. In a fresh project, run
+   `npm install @atum-platform/app-protocol@0.1.0` and then
+   `npm audit signatures`.
+7. **Lock it down.** In the package's **Settings → Publishing access**, select
+   **Require two-factor authentication and disallow tokens**. Optionally, run
+   `npm deprecate @atum-platform/app-protocol@0.0.0-stage "Placeholder. Use 0.1.0 or later."`.
+
+## Later releases and recovery
+
+The workflow accepts only a manual dispatch on `main`. Both inputs must equal
+`reference.json`. Only the `publish` job, in the `npm-app-protocol`
+environment, gets `id-token: write`. Publishing uses the artifact that
+`verify` produced in the same run, after checking its SHA-256 again. If
+`publish` fails, use **Re-run failed jobs** within the seven-day artifact
+retention. The publisher skips a version that the registry already holds with
+identical integrity. It stops if the registry holds different bytes. Published
+versions are immutable.
+
+For a new version:
+
+1. Export the newly reviewed package source unchanged into
+   `release/app-protocol/package/`. Keep the manifest equal to the reviewed
+   packed manifest plus `repository`, and regenerate the lockfile.
+2. Run `node release/app-protocol/verify.mjs --record-reviewed-archive FILE.tgz`
+   against the newly reviewed archive.
+3. Update `tests` if the count changed. Run `verify.mjs` with Node.js 24.21.0
+   and record the printed `release.sha256` and `release.tarSha256`.
+
+Review that change like any other release change.
+
+See [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/),
+[`npm stage`](https://docs.npmjs.com/cli/v11/commands/npm-stage/) and
+[`npm trust`](https://docs.npmjs.com/cli/v11/commands/npm-trust/).

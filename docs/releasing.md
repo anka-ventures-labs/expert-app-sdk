@@ -99,6 +99,12 @@ published bytes need a correction.
 See [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) and
 [npm provenance](https://docs.npmjs.com/generating-provenance-statements/).
 
+## Atum app protocol
+
+`@atum-platform/app-protocol` has its own isolated source, lockfile,
+verification and manually dispatched workflow. It is not part of this
+release set. See [Releasing the Atum app protocol](releasing-app-protocol.md).
+
 ## Atum specialist protocol dependency
 
 `@anka-ventures/expert-atum` and `@anka-ventures/expert-memory` peer on the public `@atum-platform/specialist-protocol`

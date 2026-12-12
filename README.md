@@ -105,6 +105,9 @@ The Telegram and Zalo packages are deprecated: the SDK is aimed at apps built fo
 the Atum ecosystem, which reach people through Atum rather than a chat channel.
 Version 0.1.0 stays installable but gets no new releases.
 
+The public Atum Bot API wire contract, `@atum-platform/app-protocol`, is
+released from [`release/app-protocol`](docs/releasing-app-protocol.md).
+
 See the [architecture](docs/app-platform-architecture.md) for package and host
 responsibilities and [CONTRIBUTING.md](CONTRIBUTING.md) for source verification.
 
