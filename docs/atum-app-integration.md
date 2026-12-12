@@ -9,7 +9,7 @@ Both adapters can call the app's existing turn executor after admission.
 ## First contact in a private chat
 
 Mount `createAtumTextWebhook({ secret, admit })` from
-`@anka-ventures/expert-atum/bot-api` on the registered HTTPS POST endpoint.
+the Node.js entry `@anka-ventures/expert-atum/bot-webhook` on the registered HTTPS POST endpoint.
 Use the webhook secret configured for that bot. Its outbound API token is a
 separate credential. The adapter authenticates the request before reading it,
 accepts at most 64 KiB, and admits private text from a human whose pairwise ID

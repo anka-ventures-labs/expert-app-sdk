@@ -205,7 +205,14 @@ try {
   ], full);
   run("node", [
     "--input-type=module", "-e",
-    `const { createAtumBotClient, readAtumStartParam } = await import("@anka-ventures/expert-atum/bot-api");
+    // Client bundles must be able to resolve the navigation helper without Node built-ins.
+    `import { register, builtinModules } from "node:module";
+    const guard = "const builtins = new Set(" + JSON.stringify(builtinModules) + ");" +
+      "export function resolve(id, context, next) {" +
+      "if (id.startsWith('node:') || builtins.has(id)) throw Error('Node-only SDK import: ' + id);" +
+      "return next(id, context); }";
+    register("data:text/javascript," + encodeURIComponent(guard), import.meta.url);
+    const { createAtumBotClient, readAtumStartParam } = await import("@anka-ventures/expert-atum/bot-api");
     if (typeof createAtumBotClient !== "function" || readAtumStartParam("#atum_start_param=sample") !== "sample")
       process.exit(1);`,
   ], full);

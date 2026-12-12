@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Add authenticated private text webhook admission and a runnable first-contact
+- Add the Node.js-only `expert-atum/bot-webhook` entry for authenticated private text admission and a runnable first-contact
   example covering app-owned sign-in and duplicate updates. Bot method calls
   now use Atum's bearer-header endpoint. Deployments need header-auth support.
 

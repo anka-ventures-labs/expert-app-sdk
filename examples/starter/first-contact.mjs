@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import { createAtumBotClient, createAtumTextWebhook } from "@anka-ventures/expert-atum/bot-api";
+import { createAtumBotClient } from "@anka-ventures/expert-atum/bot-api";
+import { createAtumTextWebhook } from "@anka-ventures/expert-atum/bot-webhook";
 
 const db = new DatabaseSync(":memory:");
 db.exec(`

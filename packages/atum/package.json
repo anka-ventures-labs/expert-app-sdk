@@ -35,6 +35,10 @@
     "./bot-api": {
       "types": "./dist/bot-api.d.ts",
       "import": "./dist/bot-api.js"
+    },
+    "./bot-webhook": {
+      "types": "./dist/text-webhook.d.ts",
+      "import": "./dist/text-webhook.js"
     }
   },
   "files": [

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createAtumTextWebhook } from "../src/bot-api.js";
+import { createAtumTextWebhook } from "../src/text-webhook.js";
 
 const fixture = { update_id: 4, message: { message_id: 2, date: 100,
   from: { id: 17, is_bot: false, first_name: "Fixture" },

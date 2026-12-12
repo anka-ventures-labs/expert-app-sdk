@@ -204,5 +204,3 @@ export function createAtumBotClient(options: { token: string; fetch?: typeof fet
 
   return { getCapabilities, sendMessage, sendPhoto, setChatChips, startTyping };
 }
-
-export { createAtumTextWebhook, type AtumPrivateText } from "./text-webhook.js";
