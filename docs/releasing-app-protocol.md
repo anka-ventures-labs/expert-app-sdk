@@ -89,23 +89,24 @@ npm token.
 3. **Create the package name.** This is the npm-documented staged-publishing
    path. When you stage a package that does not exist yet, npm creates a
    public `0.0.0-stage` placeholder. The staged contents stay private until
-   approved. You need npm 11.15.0 or later, 2FA on your account and publish
+   approved. Use npm 11.19.0 or later with 2FA on your account and publish
    rights in the `@atum-platform` scope. Work in an interactive terminal in a
-   new empty directory, not the release checkout.
+   new empty directory.
 
    ```sh
    printf '%s\n' '{"name":"@atum-platform/app-protocol","version":"0.0.1-bootstrap.0","description":"Name reservation, not a release","license":"Apache-2.0"}' > package.json
    npm login --registry=https://registry.npmjs.org
    npm stage publish --access public --tag bootstrap
    npm stage list @atum-platform/app-protocol
-   npm stage reject STAGE_ID
    npm view @atum-platform/app-protocol versions
    ```
 
-   Replace `STAGE_ID` with the ID that `npm stage list` printed.
-   Continue only if `npm view` lists the package and shows no `0.1.0`. Never
-   approve the bootstrap stage. If the package does not exist after rejection,
-   stop. Do not publish 0.1.0 by hand.
+   Record the stage ID for `0.0.1-bootstrap.0`. **Leave it pending** during
+   trust setup, publication and verification. Removing the only stage can
+   remove the package record. Never approve this placeholder. If resuming,
+   reuse the pending stage after verifying its identity with `npm stage view`.
+   If 0.1.0 already exists, verify its integrity and provenance in step 6
+   before proceeding to cleanup.
 4. **Trust the workflow.** Do this within two days of step 5. An unused
    configuration expires.
 
@@ -136,7 +137,22 @@ npm token.
    from this repository and workflow. In a fresh project, run
    `npm install @atum-platform/app-protocol@0.1.0` and then
    `npm audit signatures`.
-7. **Lock it down.** In the package's **Settings → Publishing access**, select
+7. **Clean up the staging record.** Only after step 6 succeeds, confirm
+   that the recorded ID still names this package's `0.0.1-bootstrap.0`.
+   If it has already expired, skip the rejection. If the release is still
+   pending or verification failed, leave the stage in place.
+
+   ```sh
+   npm stage list @atum-platform/app-protocol
+   npm stage view STAGE_ID
+   npm stage reject STAGE_ID
+   npm view @atum-platform/app-protocol@0.1.0 dist.integrity
+   npm trust list @atum-platform/app-protocol
+   ```
+
+   Substitute the recorded ID for `STAGE_ID`. Check the release integrity
+   and the trusted workflow again.
+8. **Lock it down.** In the package's **Settings → Publishing access**, select
    **Require two-factor authentication and disallow tokens**. Optionally, run
    `npm deprecate @atum-platform/app-protocol@0.0.0-stage "Placeholder. Use 0.1.0 or later."`.
 
