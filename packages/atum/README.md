@@ -37,6 +37,12 @@ and room profiles fail closed. The package peer-depends on the canonical
 
 ## Private Bot API conversations (unreleased)
 
+For inbound private text, import `createAtumTextWebhook` from the Node.js entry
+`@anka-ventures/expert-atum/bot-webhook` and mount it with the bot's
+webhook secret and a durable admission callback. See the
+[first-contact guide and runnable example](../../docs/atum-app-integration.md#first-contact-in-a-private-chat).
+The client sends the outbound bot token in the Authorization bearer header.
+
 Import the Bot API client on the server. Supply the token for this bot and a
 numeric private chat ID resolved from the current account binding. The client
 uses the Atum Bot API HTTPS endpoint. An optional `fetch` supports testing.

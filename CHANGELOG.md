@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the Node.js-only `expert-atum/bot-webhook` entry for authenticated private text admission and a runnable first-contact
+  example covering app-owned sign-in and duplicate updates. Bot method calls
+  now use Atum's bearer-header endpoint. Deployments need header-auth support.
+
 - Add the server-side `expert-atum/bot-api` entry point for rich private replies,
   photos, typing renewal, revisioned composer chips and navigation hints. The
   specialist turn entry point and package peers are compatible with 0.1.

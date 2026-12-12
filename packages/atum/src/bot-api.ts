@@ -96,7 +96,7 @@ export function readAtumChipDismiss(update: unknown) {
 /** Server-side adapter. Each operation makes at most one HTTP request. */
 export function createAtumBotClient(options: { token: string; fetch?: typeof fetch }) {
   if (!options.token || /[^A-Za-z0-9_-]/u.test(options.token)) throw new TypeError("Invalid bot token");
-  const base = "https://api.atumplatform.com/bot" + options.token + "/";
+  const base = "https://api.atumplatform.com/api/bot-api/_/";
   const transport = options.fetch ?? fetch;
 
   async function post(method: string, body: object, key?: string) {
@@ -104,7 +104,7 @@ export function createAtumBotClient(options: { token: string; fetch?: typeof fet
     try {
       const response = await transport(base + method, {
         method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(5000),
-        headers: { "Content-Type": "application/json", ...(key && { "X-Atum-Idempotency-Key": key }) },
+        headers: { Authorization: "Bearer " + options.token, "Content-Type": "application/json", ...(key && { "X-Atum-Idempotency-Key": key }) },
         body: encoded,
       });
       return { http: response.status, data: record(await response.json()) };

@@ -55,6 +55,7 @@ describe("Atum adapter dependency boundary", () => {
       "@anka-ventures/expert-runtime",
       "@atum-platform/specialist-protocol",
       "@atum-platform/specialist-protocol/adapter",
+      "node:crypto",
     ]);
     expect(source).not.toMatch(
       /(?:next(?:\/|["'])|@supabase\/|@ai-sdk\/|["']ai["']|stripe|payos|billing|payment)/i,
