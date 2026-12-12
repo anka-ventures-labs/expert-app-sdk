@@ -63,6 +63,10 @@ live output, and persist the final text after `completed` resolves.
 
 ## Connect to Atum
 
+For private bot messages, rich cards, composer chips, panel launches and native
+intake, see the [Atum app integration guide](docs/atum-app-integration.md) and
+the [Bot API client](packages/atum/README.md#private-bot-api-conversations-unreleased).
+
 Mount `createAtumPrivateTurnRoute` as a POST handler and register the endpoint
 with your Atum installation. Provide callbacks that authenticate the Atum
 transport, map its subject to an authorized application account, claim or

@@ -31,6 +31,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./bot-api": {
+      "types": "./dist/bot-api.d.ts",
+      "import": "./dist/bot-api.js"
     }
   },
   "files": [

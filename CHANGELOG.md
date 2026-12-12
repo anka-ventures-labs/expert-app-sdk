@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add the server-side `expert-atum/bot-api` entry point for rich private replies,
+  photos, typing renewal, revisioned composer chips and navigation hints. The
+  specialist turn entry point and package peers are compatible with 0.1.
+
 - Deprecate `@anka-ventures/expert-telegram` and `@anka-ventures/expert-zalo`.
   The SDK is aimed at Atum ecosystem apps; 0.1.0 stays installable, with no
   further releases. They are marked deprecated on npm.

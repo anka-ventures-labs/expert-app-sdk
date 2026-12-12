@@ -8,7 +8,7 @@ their companion surfaces. Packages use host-owned authorization and storage.
 | Package | SDK responsibility | Host responsibility |
 | --- | --- | --- |
 | Runtime | Execute static skills, stream text, run bounded verification and repair, await usage handling | Authorize scope, construct context, call model providers, persist replies |
-| Atum | Validate private text turns, stream protocol events, detach disconnected readers, classify settlement | Authenticate transport, resolve subjects, enforce consent, retain work, own claims and receipts |
+| Atum | Validate private text turns, stream protocol events, detach disconnected readers, classify settlement, send private Bot API messages and revisioned chips | Authenticate transport, resolve subjects, enforce consent, retain work, own claims and receipts |
 | Consent | Evaluate purpose and notice state, append typed receipts and withdrawal intents, guard turns and delayed effects | Verify explicit evidence, render notices, serialize writes, and execute withdrawal intents |
 | Memory | Filter extraction evidence, fence local reads and writes, invalidate contradictions, attribute and promote Atum memory | Own local transactions, extraction and ranking, resolve permitted subjects, and supply the promotion transport |
 | Commerce | Coordinate entitlement claims, execution, settlement, and compensation through typed results | Define pricing and entitlements, implement atomic persistence, reconcile uncertain operations |
