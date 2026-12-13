@@ -7,7 +7,7 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import { basename, extname, join, relative, resolve } from "node:path";
 import {
   loadAndVerifyBootstrapManifest,
   type OwnedVendorManifest,
@@ -98,10 +98,56 @@ function resolveTemplateDir(): string {
   throw new Error("Template directory not found in devkit installation.");
 }
 
+function escapeJsonStringContent(value: string): string {
+  return JSON.stringify(value).slice(1, -1);
+}
+
+function escapeJsDoubleQuotedContent(value: string): string {
+  return JSON.stringify(value)
+    .slice(1, -1)
+    .replace(/\u2028/gu, "\\u2028")
+    .replace(/\u2029/gu, "\\u2029");
+}
+
+function escapeHtmlInTemplateLiteral(value: string): string {
+  return value
+    .replace(/&/gu, "&amp;")
+    .replace(/</gu, "&lt;")
+    .replace(/>/gu, "&gt;")
+    .replace(/"/gu, "&quot;")
+    .replace(/'/gu, "&#39;")
+    .replace(/\\/gu, "\\\\")
+    .replace(/`/gu, "\\`")
+    .replace(/\$\{/gu, "\\${")
+    .replace(/\r/gu, "\\r")
+    .replace(/\n/gu, "\\n")
+    .replace(/\u2028/gu, "\\u2028")
+    .replace(/\u2029/gu, "\\u2029");
+}
+
+function encodeTemplateValue(relPath: string, value: string): string {
+  const normalized = relPath.split("\\").join("/");
+  const ext = extname(normalized).toLowerCase();
+  if (ext === ".json") {
+    return escapeJsonStringContent(value);
+  }
+  if (ext === ".ts" || ext === ".js" || ext === ".mjs") {
+    if (normalized.startsWith("src/pages/")) {
+      return escapeHtmlInTemplateLiteral(value);
+    }
+    return escapeJsDoubleQuotedContent(value);
+  }
+  if (ext === ".md") {
+    return value.replace(/[\r\n]+/gu, " ");
+  }
+  return value;
+}
+
 function copyTemplateTree(
   srcDir: string,
   destDir: string,
   replacements: Readonly<Record<string, string>>,
+  templateRoot: string = srcDir,
 ): void {
   mkdirSync(destDir, { recursive: true });
   for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
@@ -109,13 +155,14 @@ function copyTemplateTree(
     const outName = DOTFILE_RENAMES[entry.name] ?? entry.name;
     const destPath = join(destDir, outName);
     if (entry.isDirectory()) {
-      copyTemplateTree(srcPath, destPath, replacements);
+      copyTemplateTree(srcPath, destPath, replacements, templateRoot);
       continue;
     }
     if (!entry.isFile()) continue;
+    const relPath = relative(templateRoot, srcPath);
     let content = readFileSync(srcPath, "utf8");
     for (const [token, value] of Object.entries(replacements)) {
-      content = content.split(token).join(value);
+      content = content.split(token).join(encodeTemplateValue(relPath, value));
     }
     writeFileSync(destPath, content, "utf8");
   }

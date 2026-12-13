@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -40,7 +40,7 @@ describe("atum-app verify broken-variant detection (never passes unchecked behav
       repoRoot,
     );
     run("npm", ["ci", "--ignore-scripts"], baseAppDir);
-  }, 60_000);
+  }, 120_000);
 
   afterAll(() => {
     rmSync(workRoot, { recursive: true, force: true });
@@ -66,7 +66,7 @@ describe("atum-app verify broken-variant detection (never passes unchecked behav
     const s1 = res.report.checks.find((c) => c.id === "S1");
     expect(s1?.status).toBe("fail");
     expect(JSON.stringify(s1?.details)).toContain("app_review_excluded");
-  });
+  }, 30_000);
 
   it("fails S2 on non-canonical or mismatched origin", async () => {
     const dir = cloneVariant("s2-origin");
@@ -77,7 +77,7 @@ describe("atum-app verify broken-variant detection (never passes unchecked behav
     });
     expect(res.exitCode).toBe(1);
     expect(res.report.checks.find((c) => c.id === "S2")?.status).toBe("fail");
-  });
+  }, 30_000);
 
   it("fails S7 when a session-required route is missing from launch.json", async () => {
     const dir = cloneVariant("s7-launch");
@@ -89,7 +89,7 @@ describe("atum-app verify broken-variant detection (never passes unchecked behav
     const res = await runVerify({ appDir: dir, writeReport: false });
     expect(res.exitCode).toBe(1);
     expect(res.report.checks.find((c) => c.id === "S7")?.status).toBe("fail");
-  });
+  }, 30_000);
 
   it("fails S8 when a route is omitted from inventory.md or held-back section is removed", async () => {
     const dir = cloneVariant("s8-inventory");
@@ -101,7 +101,7 @@ describe("atum-app verify broken-variant detection (never passes unchecked behav
     const res = await runVerify({ appDir: dir, writeReport: false });
     expect(res.exitCode).toBe(1);
     expect(res.report.checks.find((c) => c.id === "S8")?.status).toBe("fail");
-  });
+  }, 30_000);
 
   it("fails H2 when launch endpoint returns 200 or sets a cookie on a malformed code", async () => {
     const dir = cloneVariant("h2-launch");
@@ -117,7 +117,7 @@ export function handleLaunch(_req: IncomingMessage, res: ServerResponse): void {
     const res = await runVerify({ appDir: dir, writeReport: false });
     expect(res.exitCode).toBe(1);
     expect(res.report.checks.find((c) => c.id === "H2")?.status).toBe("fail");
-  });
+  }, 30_000);
 
   it("fails H3 when a session-required route skips its session check and returns 200", async () => {
     const dir = cloneVariant("h3-no-session");
@@ -133,7 +133,7 @@ export function handleLibraryPage(_req: IncomingMessage, res: ServerResponse): v
     const res = await runVerify({ appDir: dir, writeReport: false });
     expect(res.exitCode).toBe(1);
     expect(res.report.checks.find((c) => c.id === "H3")?.status).toBe("fail");
-  });
+  }, 30_000);
 
   it("fails H5 when an iOS-reviewed page leaks an off-origin link", async () => {
     const dir = cloneVariant("h5-off-origin");
@@ -152,7 +152,7 @@ export function handleLibraryPage(_req: IncomingMessage, res: ServerResponse): v
     const h5 = res.report.checks.find((c) => c.id === "H5");
     expect(h5?.status).toBe("fail");
     expect(JSON.stringify(h5?.details)).toContain("https://checkout.evil.example/buy");
-  });
+  }, 30_000);
 
   it("fails H6 when webhook accepts a wrong secret, blocks before ack, or replies twice on duplicate update_id", async () => {
     // Variant 1: replies twice on duplicate update_id
@@ -228,7 +228,7 @@ export function handleAccountPage(_req: IncomingMessage, res: ServerResponse): v
     const res = await runVerify({ appDir: dir, writeReport: false });
     expect(res.exitCode).toBe(1);
     expect(res.report.checks.find((c) => c.id === "H7")?.status).toBe("fail");
-  });
+  }, 30_000);
 
   it("binds report.app.git_revision and git_clean accurately inside a git repo", async () => {
     const dir = cloneVariant("git-binding");
@@ -254,5 +254,55 @@ export function handleAccountPage(_req: IncomingMessage, res: ServerResponse): v
     const dirtyRes = await runVerify({ appDir: dir, writeReport: false });
     expect(dirtyRes.report.app.git_revision).toBe(cleanHead);
     expect(dirtyRes.report.app.git_clean).toBe(false);
-  });
+  }, 30_000);
+
+  it("fails verification when atum/surface.json is a symlink (never passes with an unhashed input)", async () => {
+    const dir = cloneVariant("symlink-surface");
+    const surfacePath = join(dir, "atum", "surface.json");
+    const externalTarget = join(dir, "external-surface.json");
+    renameSync(surfacePath, externalTarget);
+    symlinkSync("../external-surface.json", surfacePath);
+
+    const res = await runVerify({ appDir: dir, writeReport: false });
+    expect(res.exitCode).toBe(1);
+    expect(res.report.summary.fail).toBeGreaterThan(0);
+    expect(res.report.summary.all_l1_passed).toBe(false);
+    expect(res.report.inputs["atum/surface.json"]).toBeUndefined();
+
+    const s1 = res.report.checks.find((c) => c.id === "S1");
+    expect(s1?.status).toBe("fail");
+    expect(s1?.summary).toContain("symbolic link");
+
+    const sInputs = res.report.checks.find((c) => c.id === "S.inputs");
+    expect(sInputs?.status).toBe("fail");
+    expect(JSON.stringify(sInputs?.details)).toContain("atum/surface.json");
+  }, 30_000);
+
+  it("fails verification when a look asset or inventory.md under atum/ is a symlink", async () => {
+    const dirLook = cloneVariant("symlink-look");
+    const groundPath = join(dirLook, "atum", "look", "ground.svg");
+    const externalSvg = join(dirLook, "external-ground.svg");
+    renameSync(groundPath, externalSvg);
+    symlinkSync("../../external-ground.svg", groundPath);
+
+    const resLook = await runVerify({ appDir: dirLook, writeReport: false });
+    expect(resLook.exitCode).toBe(1);
+    expect(resLook.report.summary.fail).toBeGreaterThan(0);
+    expect(resLook.report.summary.all_l1_passed).toBe(false);
+    expect(resLook.report.inputs["atum/look/ground.svg"]).toBeUndefined();
+    const sInputsLook = resLook.report.checks.find((c) => c.id === "S.inputs");
+    expect(sInputsLook?.status).toBe("fail");
+    expect(JSON.stringify(sInputsLook?.details)).toContain("atum/look/ground.svg");
+
+    const dirInv = cloneVariant("symlink-inventory");
+    const invPath = join(dirInv, "atum", "inventory.md");
+    const externalInv = join(dirInv, "external-inventory.md");
+    renameSync(invPath, externalInv);
+    symlinkSync("../external-inventory.md", invPath);
+
+    const resInv = await runVerify({ appDir: dirInv, writeReport: false });
+    expect(resInv.exitCode).toBe(1);
+    expect(resInv.report.checks.find((c) => c.id === "S8")?.status).toBe("fail");
+    expect(resInv.report.checks.find((c) => c.id === "S.inputs")?.status).toBe("fail");
+  }, 30_000);
 });

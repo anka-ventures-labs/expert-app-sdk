@@ -4,6 +4,7 @@ export * from "./checks/static.js";
 export * from "./doctor.js";
 export * from "./handoff.js";
 export * from "./init.js";
+export * from "./inputs.js";
 export * from "./mock-atum.js";
 export * from "./protocol.js";
 export * from "./report.js";

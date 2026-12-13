@@ -24,6 +24,7 @@ export interface WebhookRuntime {
 
 const MAX_BODY_BYTES = 256 * 1024;
 const BOT_API_PRODUCTION_ORIGIN = "https://api.atumplatform.com";
+const APP_NAME = "{{APP_NAME}}";
 
 function secretsEqual(expected: string, received: string | undefined): boolean {
   if (!received) return false;
@@ -65,12 +66,12 @@ function buildReplyText(update: BotApiUpdate): string | null {
   if (!("message" in update)) return null;
   const text = update.message.text?.trim();
   if (!text) {
-    return "Welcome to {{APP_NAME}}. Send a text message or /start to explore available routes.";
+    return `Welcome to ${APP_NAME}. Send a text message or /start to explore available routes.`;
   }
   if (text === "/start" || text.startsWith("/start ")) {
-    return "Welcome to {{APP_NAME}}. Open the panel for Chat, Library, Account, or Settings, or ask a question here to get started.";
+    return `Welcome to ${APP_NAME}. Open the panel for Chat, Library, Account, or Settings, or ask a question here to get started.`;
   }
-  return `{{APP_NAME}} received your message: ${text}`;
+  return `${APP_NAME} received your message: ${text}`;
 }
 
 export function createWebhookRuntime(config: AppConfig): WebhookRuntime {

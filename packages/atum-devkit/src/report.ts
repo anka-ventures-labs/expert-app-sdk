@@ -1,12 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
-import { readOwnedVendorManifest, sha256Hex } from "./bootstrap.js";
+import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { resolveProtocolProvenance } from "./bootstrap.js";
 import type { CheckResult } from "./checks/static.js";
+import { inspectAtumInputs } from "./inputs.js";
 import {
   ADAPTER_PACKAGE_NAME,
   DEVKIT_PACKAGE_NAME,
-  PROTOCOL_PACKAGE_NAME,
   resolveAppLocalPackage,
   type ResolvedProtocolInfo,
   S1_PARTIAL_NOTICE,
@@ -59,31 +59,6 @@ export interface ConformanceReport {
   readonly checks: readonly CheckResult[];
 }
 
-function collectInputHashes(appDir: string): Record<string, string> {
-  const atumDir = join(appDir, "atum");
-  if (!existsSync(atumDir)) return {};
-  const entries: [string, string][] = [];
-
-  function walk(dir: string): void {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const fullPath = join(dir, entry.name);
-      const rel = relative(appDir, fullPath).split("\\").join("/");
-      if (rel === "atum/conformance-report.json" || rel === "atum/submission" || rel.startsWith("atum/submission/")) {
-        continue;
-      }
-      if (entry.isDirectory()) {
-        walk(fullPath);
-      } else if (entry.isFile()) {
-        entries.push([rel, sha256Hex(readFileSync(fullPath))]);
-      }
-    }
-  }
-
-  walk(atumDir);
-  entries.sort(([a], [b]) => a.localeCompare(b));
-  return Object.fromEntries(entries);
-}
-
 function readGitState(appDir: string): { revision: string | null; clean: boolean | null } {
   try {
     const inside = execFileSync("git", ["rev-parse", "--is-inside-work-tree"], {
@@ -106,51 +81,6 @@ function readGitState(appDir: string): { revision: string | null; clean: boolean
   } catch {
     return { revision: null, clean: null };
   }
-}
-
-function readProtocolIntegrity(appDir: string): {
-  integrity: string | null;
-  archiveSha256: string | null;
-  mode: "release" | "local-pack" | "registry" | "unknown";
-} {
-  try {
-    const owned = readOwnedVendorManifest(appDir);
-    if (owned) {
-      for (const entry of Object.values(owned.files)) {
-        if (entry.name === PROTOCOL_PACKAGE_NAME) {
-          return {
-            integrity: entry.integrity,
-            archiveSha256: entry.sha256,
-            mode: entry.mode ?? owned.protocol_mode,
-          };
-        }
-      }
-    }
-  } catch {
-    // Fall back to package-lock.json inspection.
-  }
-
-  const lockPath = join(appDir, "package-lock.json");
-  if (existsSync(lockPath)) {
-    try {
-      const lock = JSON.parse(readFileSync(lockPath, "utf8")) as {
-        packages?: Record<string, { integrity?: string; resolved?: string }>;
-      };
-      const entry = lock.packages?.[`node_modules/${PROTOCOL_PACKAGE_NAME}`];
-      if (entry) {
-        const isFile = typeof entry.resolved === "string" && entry.resolved.startsWith("file:");
-        return {
-          integrity: typeof entry.integrity === "string" ? entry.integrity : null,
-          archiveSha256: null,
-          mode: isFile ? "local-pack" : "registry",
-        };
-      }
-    } catch {
-      // Ignore unparseable lockfile here.
-    }
-  }
-
-  return { integrity: null, archiveSha256: null, mode: "unknown" };
 }
 
 function readRunningDevkitVersion(): string {
@@ -178,15 +108,30 @@ export function buildConformanceReport(options: {
   }
 
   const git = readGitState(appDir);
-  const protocolMeta = readProtocolIntegrity(appDir);
+  const protocolMeta = resolveProtocolProvenance(appDir);
   const appLocalDevkit = resolveAppLocalPackage(appDir, DEVKIT_PACKAGE_NAME);
   const appLocalAdapter = resolveAppLocalPackage(appDir, ADAPTER_PACKAGE_NAME);
+  const inputInspection = inspectAtumInputs(appDir);
 
-  const pass = options.checks.filter((c) => c.status === "pass").length;
-  const fail = options.checks.filter((c) => c.status === "fail").length;
-  const unavailable = options.checks.filter((c) => c.status === "unavailable").length;
-  const platformSide = options.checks.filter((c) => c.status === "platform_side").length;
-  const allL1Passed = options.checks
+  const checks: CheckResult[] = [...options.checks];
+  if (
+    inputInspection.violations.length > 0 &&
+    !checks.some((c) => c.id === "S.inputs" && c.status === "fail")
+  ) {
+    checks.unshift({
+      id: "S.inputs",
+      level: "L1",
+      status: "fail",
+      summary: `Input tree validation failed (${inputInspection.violations.length} unsupported symlink or non-regular file(s) under atum/).`,
+      details: { violations: inputInspection.violations },
+    });
+  }
+
+  const pass = checks.filter((c) => c.status === "pass").length;
+  const fail = checks.filter((c) => c.status === "fail").length;
+  const unavailable = checks.filter((c) => c.status === "unavailable").length;
+  const platformSide = checks.filter((c) => c.status === "platform_side").length;
+  const allL1Passed = checks
     .filter((c) => c.level === "L1")
     .every((c) => c.status === "pass");
   const isPartial = !options.protocol.supportsL2 || unavailable > 0;
@@ -225,7 +170,7 @@ export function buildConformanceReport(options: {
       },
       node_version: process.version,
     },
-    inputs: collectInputHashes(appDir),
+    inputs: inputInspection.hashes,
     vectors: {
       "@atum-platform/app-protocol/vectors/bot-api-wire-1.json": options.protocol.botApiVectorsSha256,
     },
@@ -238,13 +183,34 @@ export function buildConformanceReport(options: {
       all_l1_passed: allL1Passed,
       handoff_ready: !isPartial && fail === 0 && unavailable === 0,
     },
-    checks: options.checks,
+    checks,
   };
 }
 
 export function writeConformanceReport(appDir: string, report: ConformanceReport): string {
-  const outPath = join(resolve(appDir), "atum", "conformance-report.json");
-  mkdirSync(join(resolve(appDir), "atum"), { recursive: true });
+  const atumDir = join(resolve(appDir), "atum");
+  try {
+    const dirStat = lstatSync(atumDir);
+    if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+      throw new Error(`Refusing to write conformance report: ${atumDir} is not a regular directory.`);
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
+      throw error;
+    }
+    mkdirSync(atumDir, { recursive: true });
+  }
+  const outPath = join(atumDir, "conformance-report.json");
+  try {
+    const outStat = lstatSync(outPath);
+    if (outStat.isSymbolicLink() || !outStat.isFile()) {
+      throw new Error(`Refusing to write conformance report: ${outPath} is not a regular file.`);
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
+      throw error;
+    }
+  }
   writeFileSync(outPath, `${JSON.stringify(report, null, 2)}\n`, "utf8");
   return outPath;
 }

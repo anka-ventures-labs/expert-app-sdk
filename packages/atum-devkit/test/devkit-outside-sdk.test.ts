@@ -2,17 +2,21 @@ import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { realpathSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { isPathInside, resolveAppLocalPackage } from "../src/protocol.js";
 
@@ -76,15 +80,61 @@ interface LocalRegistryHandle {
   close(): Promise<void>;
 }
 
-async function startLocalRegistry(tarballs: readonly { name: string; version: string; path: string; manifest: Record<string, unknown> }[]): Promise<LocalRegistryHandle> {
-  const byName = new Map<string, { name: string; version: string; bytes: Buffer; filename: string; manifest: Record<string, unknown> }>();
-  const byFile = new Map<string, Buffer>();
+interface RegistryPackageSpec {
+  readonly name: string;
+  readonly version: string;
+  readonly path: string;
+  readonly manifest: Record<string, unknown>;
+  readonly alternatePathAfterFirstFetch?: string | undefined;
+}
+
+function repackDistinctGzip(sourceTgzPath: string, outTgzPath: string): { path: string; integrity: string } {
+  const origBytes = readFileSync(sourceTgzPath);
+  const origIntegrity = sha512Sri(origBytes);
+  const tarBytes = gunzipSync(origBytes);
+  // Try compression level 1 first; fall back to level 0 (store) if needed so bytes and SRI strictly differ
+  // while the tar payload and package version remain identical.
+  let distinctBytes = gzipSync(tarBytes, { level: 1 });
+  if (sha512Sri(distinctBytes) === origIntegrity) {
+    distinctBytes = gzipSync(tarBytes, { level: 0 });
+  }
+  const newIntegrity = sha512Sri(distinctBytes);
+  if (newIntegrity === origIntegrity) {
+    throw new Error(`Failed to produce distinct gzip bytes for ${sourceTgzPath}`);
+  }
+  writeFileSync(outTgzPath, distinctBytes);
+  return { path: outTgzPath, integrity: newIntegrity };
+}
+
+async function startLocalRegistry(tarballs: readonly RegistryPackageSpec[]): Promise<LocalRegistryHandle> {
+  const byName = new Map<
+    string,
+    {
+      name: string;
+      version: string;
+      bytes: Buffer;
+      altBytes: Buffer | null;
+      fetchCount: number;
+      filename: string;
+      manifest: Record<string, unknown>;
+    }
+  >();
+  const byFile = new Map<string, { primary: Buffer; alt: Buffer | null; fetchCount: number }>();
 
   for (const item of tarballs) {
     const bytes = readFileSync(item.path);
+    const altBytes = item.alternatePathAfterFirstFetch ? readFileSync(item.alternatePathAfterFirstFetch) : null;
     const safeFilename = `${item.name.replace(/^@/u, "").replace("/", "-")}-${item.version}.tgz`;
-    byName.set(item.name, { name: item.name, version: item.version, bytes, filename: safeFilename, manifest: item.manifest });
-    byFile.set(safeFilename, bytes);
+    byName.set(item.name, {
+      name: item.name,
+      version: item.version,
+      bytes,
+      altBytes,
+      fetchCount: 0,
+      filename: safeFilename,
+      manifest: item.manifest,
+    });
+    byFile.set(safeFilename, { primary: bytes, alt: altBytes, fetchCount: 0 });
   }
 
   let baseUrl = "";
@@ -92,12 +142,15 @@ async function startLocalRegistry(tarballs: readonly { name: string; version: st
     const reqUrl = new URL(req.url ?? "/", "http://127.0.0.1");
     if (reqUrl.pathname.startsWith("/tarballs/")) {
       const file = reqUrl.pathname.slice("/tarballs/".length);
-      const bytes = byFile.get(file);
-      if (!bytes) {
+      const fileEntry = byFile.get(file);
+      if (!fileEntry) {
         res.writeHead(404);
         res.end("Not Found");
         return;
       }
+      fileEntry.fetchCount += 1;
+      const bytes =
+        fileEntry.alt && fileEntry.fetchCount > 1 ? fileEntry.alt : fileEntry.primary;
       res.writeHead(200, { "Content-Type": "application/octet-stream" });
       res.end(bytes);
       return;
@@ -111,14 +164,17 @@ async function startLocalRegistry(tarballs: readonly { name: string; version: st
       return;
     }
 
+    entry.fetchCount += 1;
+    const activeBytes = entry.altBytes && entry.fetchCount > 1 ? entry.altBytes : entry.bytes;
+
     const versionMeta = {
       ...entry.manifest,
       name: entry.name,
       version: entry.version,
       dist: {
         tarball: `${baseUrl}/tarballs/${entry.filename}`,
-        shasum: sha1Hex(entry.bytes),
-        integrity: sha512Sri(entry.bytes),
+        shasum: sha1Hex(activeBytes),
+        integrity: sha512Sri(activeBytes),
       },
     };
     const doc = {
@@ -180,7 +236,7 @@ describe("outside-SDK isolated bootstrap, verify, handoff and doctor", () => {
       ["install", "--ignore-scripts", "--no-package-lock", join(bootstrapLocalDir, manifest.packages.devkit.filename)],
       installerDir,
     );
-  }, 60_000);
+  }, 120_000);
 
   afterAll(() => {
     rmSync(workRoot, { recursive: true, force: true });
@@ -429,7 +485,7 @@ describe("outside-SDK isolated bootstrap, verify, handoff and doctor", () => {
     expect(report.summary.all_l1_passed).toBe(true);
   }, 90_000);
 
-  it("doctor --use-registry switches safely against a local registry stand-in and preserves unrelated/modified files", async () => {
+  it("doctor --use-registry switches to distinct same-version registry bytes, validates lockfile, survives fresh-cache npm ci, preserves directories/notes, and rolls back post-install failures", async () => {
     const registryPacksDir = join(workRoot, "registry-packs");
     mkdirSync(registryPacksDir, { recursive: true });
 
@@ -437,9 +493,9 @@ describe("outside-SDK isolated bootstrap, verify, handoff and doctor", () => {
       readFileSync(join(bootstrapLocalDir, "BOOTSTRAP-MANIFEST.json"), "utf8"),
     ) as {
       packages: {
-        protocol: { name: string; version: string; filename: string };
-        adapter: { name: string; version: string; filename: string };
-        devkit: { name: string; version: string; filename: string };
+        protocol: { name: string; version: string; filename: string; integrity: string };
+        adapter: { name: string; version: string; filename: string; integrity: string };
+        devkit: { name: string; version: string; filename: string; integrity: string };
       };
     };
 
@@ -453,6 +509,24 @@ describe("outside-SDK isolated bootstrap, verify, handoff and doctor", () => {
       readFileSync(join(repoRoot, "packages", "atum-devkit", "package.json"), "utf8"),
     ) as Record<string, unknown>;
 
+    // Produce distinct gzip bytes (different SHA-512 integrity) at the EXACT SAME version 0.1.0!
+    const regProtocol = repackDistinctGzip(
+      join(bootstrapLocalDir, bootstrapManifest.packages.protocol.filename),
+      join(registryPacksDir, `reg-${bootstrapManifest.packages.protocol.filename}`),
+    );
+    const regAdapter = repackDistinctGzip(
+      join(bootstrapLocalDir, bootstrapManifest.packages.adapter.filename),
+      join(registryPacksDir, `reg-${bootstrapManifest.packages.adapter.filename}`),
+    );
+    const regDevkit = repackDistinctGzip(
+      join(bootstrapLocalDir, bootstrapManifest.packages.devkit.filename),
+      join(registryPacksDir, `reg-${bootstrapManifest.packages.devkit.filename}`),
+    );
+
+    expect(regProtocol.integrity).not.toBe(bootstrapManifest.packages.protocol.integrity);
+    expect(regAdapter.integrity).not.toBe(bootstrapManifest.packages.adapter.integrity);
+    expect(regDevkit.integrity).not.toBe(bootstrapManifest.packages.devkit.integrity);
+
     const runtimePack = packDirectory(join(repoRoot, "packages", "runtime"), registryPacksDir);
     const zodPack = packDirectory(join(repoRoot, "node_modules", "zod"), registryPacksDir);
     const specialistProtocolPack = packDirectory(
@@ -460,23 +534,23 @@ describe("outside-SDK isolated bootstrap, verify, handoff and doctor", () => {
       registryPacksDir,
     );
 
-    const registry = await startLocalRegistry([
+    const baseRegistrySpecs: RegistryPackageSpec[] = [
       {
         name: bootstrapManifest.packages.protocol.name,
         version: bootstrapManifest.packages.protocol.version,
-        path: join(bootstrapLocalDir, bootstrapManifest.packages.protocol.filename),
+        path: regProtocol.path,
         manifest: protocolManifest,
       },
       {
         name: bootstrapManifest.packages.adapter.name,
         version: bootstrapManifest.packages.adapter.version,
-        path: join(bootstrapLocalDir, bootstrapManifest.packages.adapter.filename),
+        path: regAdapter.path,
         manifest: adapterManifest,
       },
       {
         name: bootstrapManifest.packages.devkit.name,
         version: bootstrapManifest.packages.devkit.version,
-        path: join(bootstrapLocalDir, bootstrapManifest.packages.devkit.filename),
+        path: regDevkit.path,
         manifest: devkitManifest,
       },
       {
@@ -497,12 +571,17 @@ describe("outside-SDK isolated bootstrap, verify, handoff and doctor", () => {
         path: specialistProtocolPack.path,
         manifest: specialistProtocolPack.manifest,
       },
-    ]);
+    ];
+
+    const registry = await startLocalRegistry(baseRegistrySpecs);
 
     try {
-      // Case A: unrelated vendor/other.tgz AND one modified owned file must stay untouched.
-      const appModified = join(workRoot, "app-doctor-modified");
       const devkitBin = join(installerDir, "node_modules", ".bin", "atum-app");
+
+      // Case A: unrelated vendor/other.tgz AND one modified owned file must stay untouched;
+      // lockfile MUST record the new registry resolved URL + integrity (not file:vendor/atum/...),
+      // fresh-cache npm ci + atum:verify MUST pass, and report/doctor provenance MUST reflect registry (P2-1).
+      const appModified = join(workRoot, "app-doctor-modified");
       run(
         devkitBin,
         ["init", appModified, "--bootstrap-dir", bootstrapLocalDir, "--slug", "doctor-a", "--origin", "https://doctor-a.example.test"],
@@ -515,8 +594,9 @@ describe("outside-SDK isolated bootstrap, verify, handoff and doctor", () => {
       const modifiedOwnedFile = join(appModified, "vendor", "atum", bootstrapManifest.packages.adapter.filename);
       writeFileSync(modifiedOwnedFile, Buffer.concat([readFileSync(modifiedOwnedFile), Buffer.from("local-edit")]));
 
-      // Atomicity check: failing --min-adapter-version changes nothing.
+      // Atomicity check (preflight): failing --min-adapter-version changes nothing.
       const pkgBefore = readFileSync(join(appModified, "package.json"), "utf8");
+      const lockBefore = readFileSync(join(appModified, "package-lock.json"), "utf8");
       await expect(
         runAsync(
           join(appModified, "node_modules", ".bin", "atum-app"),
@@ -525,6 +605,7 @@ describe("outside-SDK isolated bootstrap, verify, handoff and doctor", () => {
         ),
       ).rejects.toThrow();
       expect(readFileSync(join(appModified, "package.json"), "utf8")).toBe(pkgBefore);
+      expect(readFileSync(join(appModified, "package-lock.json"), "utf8")).toBe(lockBefore);
       expect(existsSync(join(appModified, "vendor", "atum", bootstrapManifest.packages.protocol.filename))).toBe(true);
 
       // Successful registry switch: removes unmodified owned files, preserves modified owned file & vendor/other.tgz.
@@ -536,11 +617,19 @@ describe("outside-SDK isolated bootstrap, verify, handoff and doctor", () => {
         ),
       ) as {
         ok: boolean;
+        installed: {
+          protocol: { resolved: string; integrity: string };
+          adapter: { resolved: string; integrity: string };
+          devkit: { resolved: string; integrity: string };
+        };
         removedOwnedFiles: string[];
         preservedModifiedFiles: string[];
         removedVendorAtumDir: boolean;
       };
       expect(outA.ok).toBe(true);
+      expect(outA.installed.protocol.integrity).toBe(regProtocol.integrity);
+      expect(outA.installed.adapter.integrity).toBe(regAdapter.integrity);
+      expect(outA.installed.devkit.integrity).toBe(regDevkit.integrity);
       expect(outA.removedOwnedFiles).toContain(bootstrapManifest.packages.protocol.filename);
       expect(outA.removedOwnedFiles).toContain(bootstrapManifest.packages.devkit.filename);
       expect(outA.preservedModifiedFiles).toEqual([bootstrapManifest.packages.adapter.filename]);
@@ -557,6 +646,60 @@ describe("outside-SDK isolated bootstrap, verify, handoff and doctor", () => {
       expect(pkgAfterA.dependencies["@atum-platform/app-protocol"]).toBe("0.1.0");
       expect(pkgAfterA.dependencies["@anka-ventures/expert-atum"]).toBe("0.1.0");
       expect(pkgAfterA.devDependencies["@anka-ventures/expert-atum-devkit"]).toBe("0.1.0");
+
+      // P1-1: Verify package-lock.json actually switched to the new registry tarballs + SHA-512 integrities
+      // with ZERO remaining vendor/atum references!
+      const lockRawA = readFileSync(join(appModified, "package-lock.json"), "utf8");
+      expect(lockRawA).not.toContain("vendor/atum");
+      const lockAfterA = JSON.parse(lockRawA) as {
+        packages: Record<string, { resolved?: string; integrity?: string }>;
+      };
+      expect(lockAfterA.packages["node_modules/@atum-platform/app-protocol"]?.resolved).toBe(
+        outA.installed.protocol.resolved,
+      );
+      expect(lockAfterA.packages["node_modules/@atum-platform/app-protocol"]?.integrity).toBe(
+        regProtocol.integrity,
+      );
+      expect(lockAfterA.packages["node_modules/@anka-ventures/expert-atum"]?.resolved).toBe(
+        outA.installed.adapter.resolved,
+      );
+      expect(lockAfterA.packages["node_modules/@anka-ventures/expert-atum"]?.integrity).toBe(
+        regAdapter.integrity,
+      );
+      expect(lockAfterA.packages["node_modules/@anka-ventures/expert-atum-devkit"]?.resolved).toBe(
+        outA.installed.devkit.resolved,
+      );
+      expect(lockAfterA.packages["node_modules/@anka-ventures/expert-atum-devkit"]?.integrity).toBe(
+        regDevkit.integrity,
+      );
+
+      // P1-1: Fresh empty npm cache `npm ci --ignore-scripts` MUST exit 0 and `npm run atum:verify` MUST pass!
+      const freshCacheA = mkdtempSync(join(workRoot, "empty-cache-a-"));
+      await runAsync("npm", ["ci", "--ignore-scripts", "--cache", freshCacheA], appModified);
+      await runAsync("npm", ["run", "atum:verify"], appModified);
+
+      // P2-1: Even though OWNED.json is still present (due to preserved modified file),
+      // both report and read-only doctor MUST derive registry provenance from package-lock.json!
+      const reportA = JSON.parse(
+        readFileSync(join(appModified, "atum", "conformance-report.json"), "utf8"),
+      ) as {
+        toolchain: { protocol: { mode: string; integrity: string | null; archive_sha256: string | null } };
+        summary: { fail: number; all_l1_passed: boolean };
+      };
+      expect(reportA.summary.fail).toBe(0);
+      expect(reportA.summary.all_l1_passed).toBe(true);
+      expect(reportA.toolchain.protocol.mode).toBe("registry");
+      expect(reportA.toolchain.protocol.integrity).toBe(regProtocol.integrity);
+      expect(reportA.toolchain.protocol.archive_sha256).toBeNull();
+
+      const doctorCheckA = JSON.parse(
+        await runAsync(join(appModified, "node_modules", ".bin", "atum-app"), ["doctor"], appModified),
+      ) as {
+        ok: boolean;
+        protocol: { sourceMode: string } | null;
+      };
+      expect(doctorCheckA.ok).toBe(true);
+      expect(doctorCheckA.protocol?.sourceMode).toBe("registry");
 
       // Case B: when no owned file was modified, vendor/atum/ is removed while vendor/other.tgz stays intact.
       const appClean = join(workRoot, "app-doctor-clean");
@@ -588,8 +731,180 @@ describe("outside-SDK isolated bootstrap, verify, handoff and doctor", () => {
       expect(existsSync(join(appClean, "vendor", "atum"))).toBe(false);
       expect(existsSync(otherFileB)).toBe(true);
       expect(readFileSync(otherFileB, "utf8")).toBe("keep me");
+
+      const freshCacheB = mkdtempSync(join(workRoot, "empty-cache-b-"));
+      await runAsync("npm", ["ci", "--ignore-scripts", "--cache", freshCacheB], appClean);
+      await runAsync("npm", ["run", "atum:verify"], appClean);
+
+      // Case C (P1-2): Owned archive pathname replaced by a DIRECTORY containing a local note file.
+      // Must NOT crash with EISDIR; must preserve directory and note untouched while completing conversion cleanly.
+      const appDirEntry = join(workRoot, "app-doctor-dir-entry");
+      await runAsync(
+        devkitBin,
+        ["init", appDirEntry, "--bootstrap-dir", bootstrapLocalDir, "--slug", "doctor-c", "--origin", "https://doctor-c.example.test"],
+        installerDir,
+      );
+      await runAsync("npm", ["ci", "--ignore-scripts"], appDirEntry);
+      const replacedPath = join(appDirEntry, "vendor", "atum", bootstrapManifest.packages.adapter.filename);
+      unlinkSync(replacedPath);
+      mkdirSync(replacedPath, { recursive: true });
+      const localNotePath = join(replacedPath, "local-note.txt");
+      writeFileSync(localNotePath, "keep this local note safe\n");
+
+      const outC = JSON.parse(
+        await runAsync(
+          join(appDirEntry, "node_modules", ".bin", "atum-app"),
+          ["doctor", "--use-registry", "--registry", registry.url],
+          appDirEntry,
+        ),
+      ) as {
+        ok: boolean;
+        removedOwnedFiles: string[];
+        preservedModifiedFiles: string[];
+        removedVendorAtumDir: boolean;
+      };
+      expect(outC.ok).toBe(true);
+      expect(outC.preservedModifiedFiles).toEqual([bootstrapManifest.packages.adapter.filename]);
+      expect(outC.removedOwnedFiles).toContain(bootstrapManifest.packages.protocol.filename);
+      expect(outC.removedOwnedFiles).toContain(bootstrapManifest.packages.devkit.filename);
+      expect(outC.removedVendorAtumDir).toBe(false);
+      expect(existsSync(localNotePath)).toBe(true);
+      expect(readFileSync(localNotePath, "utf8")).toBe("keep this local note safe\n");
+
+      // Read-only doctor must also handle the directory cleanly without EISDIR.
+      const doctorCheckC = JSON.parse(
+        await runAsync(join(appDirEntry, "node_modules", ".bin", "atum-app"), ["doctor"], appDirEntry),
+      ) as { ok: boolean; protocol: { sourceMode: string } | null };
+      expect(doctorCheckC.ok).toBe(true);
+      expect(doctorCheckC.protocol?.sourceMode).toBe("registry");
+
+      const freshCacheC = mkdtempSync(join(workRoot, "empty-cache-c-"));
+      await runAsync("npm", ["ci", "--ignore-scripts", "--cache", freshCacheC], appDirEntry);
+      await runAsync("npm", ["run", "atum:verify"], appDirEntry);
+
+      // Case D (P1-2): Post-install cleanup failure (read-only vendor/atum triggers EACCES after npm install + validation)
+      // MUST roll back package.json, package-lock.json, node_modules, and leave all vendored files intact!
+      const appCleanupFail = join(workRoot, "app-doctor-cleanup-fail");
+      await runAsync(
+        devkitBin,
+        ["init", appCleanupFail, "--bootstrap-dir", bootstrapLocalDir, "--slug", "doctor-d", "--origin", "https://doctor-d.example.test"],
+        installerDir,
+      );
+      await runAsync("npm", ["ci", "--ignore-scripts"], appCleanupFail);
+
+      const pkgBeforeD = readFileSync(join(appCleanupFail, "package.json"), "utf8");
+      const lockBeforeD = readFileSync(join(appCleanupFail, "package-lock.json"), "utf8");
+      const vendorAtumD = join(appCleanupFail, "vendor", "atum");
+      chmodSync(vendorAtumD, 0o555);
+      try {
+        await expect(
+          runAsync(
+            join(appCleanupFail, "node_modules", ".bin", "atum-app"),
+            ["doctor", "--use-registry", "--registry", registry.url],
+            appCleanupFail,
+          ),
+        ).rejects.toThrow();
+      } finally {
+        chmodSync(vendorAtumD, 0o755);
+      }
+
+      expect(readFileSync(join(appCleanupFail, "package.json"), "utf8")).toBe(pkgBeforeD);
+      expect(readFileSync(join(appCleanupFail, "package-lock.json"), "utf8")).toBe(lockBeforeD);
+      expect(existsSync(join(vendorAtumD, "OWNED.json"))).toBe(true);
+      for (const pkg of Object.values(bootstrapManifest.packages)) {
+        expect(existsSync(join(vendorAtumD, pkg.filename))).toBe(true);
+      }
+      expect(readdirSync(appCleanupFail).some((n) => n.startsWith(".atum-doctor-stage-"))).toBe(false);
+      await runAsync("npm", ["run", "atum:verify"], appCleanupFail);
+
+      // Case E (P1-2): Post-install validation mismatch (registry serves different tarball bytes after temp probe)
+      // MUST fail validation BEFORE touching vendor/atum and roll back package.json, package-lock.json, and node_modules!
+      const flakyRegistry = await startLocalRegistry(
+        baseRegistrySpecs.map((spec) =>
+          spec.name === bootstrapManifest.packages.protocol.name
+            ? {
+                ...spec,
+                alternatePathAfterFirstFetch: join(
+                  bootstrapLocalDir,
+                  bootstrapManifest.packages.protocol.filename,
+                ),
+              }
+            : spec,
+        ),
+      );
+      try {
+        const appMismatch = join(workRoot, "app-doctor-mismatch");
+        await runAsync(
+          devkitBin,
+          ["init", appMismatch, "--bootstrap-dir", bootstrapLocalDir, "--slug", "doctor-e", "--origin", "https://doctor-e.example.test"],
+          installerDir,
+        );
+        await runAsync("npm", ["ci", "--ignore-scripts"], appMismatch);
+        const pkgBeforeE = readFileSync(join(appMismatch, "package.json"), "utf8");
+        const lockBeforeE = readFileSync(join(appMismatch, "package-lock.json"), "utf8");
+
+        await expect(
+          runAsync(
+            join(appMismatch, "node_modules", ".bin", "atum-app"),
+            ["doctor", "--use-registry", "--registry", flakyRegistry.url],
+            appMismatch,
+          ),
+        ).rejects.toThrow();
+
+        expect(readFileSync(join(appMismatch, "package.json"), "utf8")).toBe(pkgBeforeE);
+        expect(readFileSync(join(appMismatch, "package-lock.json"), "utf8")).toBe(lockBeforeE);
+        expect(existsSync(join(appMismatch, "vendor", "atum", "OWNED.json"))).toBe(true);
+        for (const pkg of Object.values(bootstrapManifest.packages)) {
+          expect(existsSync(join(appMismatch, "vendor", "atum", pkg.filename))).toBe(true);
+        }
+        expect(readdirSync(appMismatch).some((n) => n.startsWith(".atum-doctor-stage-"))).toBe(false);
+        await runAsync("npm", ["run", "atum:verify"], appMismatch);
+      } finally {
+        await flakyRegistry.close();
+      }
     } finally {
       await registry.close();
     }
+  }, 180_000);
+
+  it("handles quoted display names cleanly across JSON, TypeScript, and HTML templates (P2-2)", () => {
+    const appDir = join(workRoot, "app-quoted-name");
+    const devkitBin = join(installerDir, "node_modules", ".bin", "atum-app");
+    const quotedName = 'Dune "Atlas"';
+
+    run(
+      devkitBin,
+      [
+        "init",
+        appDir,
+        "--bootstrap-dir",
+        bootstrapLocalDir,
+        "--slug",
+        "dune-atlas",
+        "--name",
+        quotedName,
+        "--origin",
+        "https://dune-atlas.example.test",
+      ],
+      installerDir,
+    );
+
+    const surface = JSON.parse(readFileSync(join(appDir, "atum", "surface.json"), "utf8")) as {
+      starter_chips: { label: { en: string; vi: string } }[];
+    };
+    const about = JSON.parse(readFileSync(join(appDir, "atum", "about.json"), "utf8")) as {
+      summary: { en: string; vi: string };
+    };
+    expect(surface.starter_chips[0]?.label.en).toContain(quotedName);
+    expect(about.summary.en).toContain(quotedName);
+
+    run("npm", ["ci", "--ignore-scripts"], appDir);
+    run("npm", ["run", "atum:verify"], appDir);
+
+    const report = JSON.parse(
+      readFileSync(join(appDir, "atum", "conformance-report.json"), "utf8"),
+    ) as { summary: { fail: number; all_l1_passed: boolean } };
+    expect(report.summary.fail).toBe(0);
+    expect(report.summary.all_l1_passed).toBe(true);
   }, 90_000);
 });

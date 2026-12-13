@@ -93,11 +93,13 @@ const isEntrypoint =
   process.argv[1] !== undefined &&
   realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url));
 
+const APP_NAME = "{{APP_NAME}}";
+
 if (isEntrypoint) {
   const handle = createAppServer(loadConfig());
   handle.server.listen(handle.config.port, "127.0.0.1", () => {
     const address = handle.server.address();
     const boundPort = typeof address === "object" && address ? address.port : handle.config.port;
-    console.log(`{{APP_NAME}} listening on http://127.0.0.1:${boundPort}`);
+    console.log(`${APP_NAME} listening on http://127.0.0.1:${boundPort}`);
   });
 }

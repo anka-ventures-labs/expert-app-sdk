@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { ADAPTER_PACKAGE_NAME, DEVKIT_PACKAGE_NAME, PROTOCOL_PACKAGE_NAME } from "./protocol.js";
@@ -196,7 +196,13 @@ export function loadAndVerifyBootstrapManifest(options: {
 
 export function readOwnedVendorManifest(appDir: string): OwnedVendorManifest | null {
   const ownedPath = join(resolve(appDir), "vendor", "atum", "OWNED.json");
-  if (!existsSync(ownedPath)) return null;
+  let stat;
+  try {
+    stat = lstatSync(ownedPath);
+  } catch {
+    return null;
+  }
+  if (!stat.isFile()) return null;
   const raw = JSON.parse(readFileSync(ownedPath, "utf8")) as Record<string, unknown>;
   if (raw.profile !== "atum.devkit-owned-vendor/1") {
     throw new Error(`Unsupported vendor/atum/OWNED.json profile: ${JSON.stringify(raw.profile)}`);
@@ -208,4 +214,148 @@ export function readOwnedVendorManifest(appDir: string): OwnedVendorManifest | n
     throw new Error("Invalid files map in vendor/atum/OWNED.json");
   }
   return raw as unknown as OwnedVendorManifest;
+}
+
+export interface ProtocolProvenance {
+  readonly integrity: string | null;
+  readonly archiveSha256: string | null;
+  readonly mode: "release" | "local-pack" | "registry" | "unknown";
+  readonly resolved: string | null;
+}
+
+function readRegularJson(filePath: string): unknown {
+  try {
+    const stat = lstatSync(filePath);
+    if (!stat.isFile()) return null;
+    return JSON.parse(readFileSync(filePath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function annotateLocalFileProtocol(
+  resolvedAppDir: string,
+  resolvedFileSpec: string,
+  lockIntegrity: string | null,
+): ProtocolProvenance {
+  const relPath = resolvedFileSpec
+    .slice("file:".length)
+    .replace(/\\/gu, "/")
+    .replace(/^\.\//u, "");
+
+  let owned: OwnedVendorManifest | null = null;
+  try {
+    owned = readOwnedVendorManifest(resolvedAppDir);
+  } catch {
+    owned = null;
+  }
+
+  if (owned && relPath.startsWith("vendor/atum/")) {
+    const filename = relPath.slice("vendor/atum/".length);
+    const ownedEntry = owned.files[filename];
+    if (
+      ownedEntry &&
+      ownedEntry.name === PROTOCOL_PACKAGE_NAME &&
+      (lockIntegrity === null || lockIntegrity === ownedEntry.integrity)
+    ) {
+      return {
+        integrity: lockIntegrity ?? ownedEntry.integrity,
+        archiveSha256: ownedEntry.sha256,
+        mode: ownedEntry.mode ?? owned.protocol_mode,
+        resolved: resolvedFileSpec,
+      };
+    }
+  }
+
+  let archiveSha256: string | null = null;
+  try {
+    const candidatePath = resolve(resolvedAppDir, relPath);
+    const stat = lstatSync(candidatePath);
+    if (stat.isFile()) {
+      archiveSha256 = sha256Hex(readFileSync(candidatePath));
+    }
+  } catch {
+    archiveSha256 = null;
+  }
+
+  return {
+    integrity: lockIntegrity,
+    archiveSha256,
+    mode: "local-pack",
+    resolved: resolvedFileSpec,
+  };
+}
+
+/**
+ * Derive installed protocol provenance from `package-lock.json` first,
+ * using `vendor/atum/OWNED.json` only to annotate matching `file:` entries.
+ */
+export function resolveProtocolProvenance(appDir: string): ProtocolProvenance {
+  const resolvedAppDir = resolve(appDir);
+  const lock = readRegularJson(join(resolvedAppDir, "package-lock.json")) as {
+    packages?: Record<
+      string,
+      {
+        resolved?: unknown;
+        integrity?: unknown;
+        dependencies?: Record<string, unknown>;
+        devDependencies?: Record<string, unknown>;
+      }
+    >;
+  } | null;
+
+  const pkg = readRegularJson(join(resolvedAppDir, "package.json")) as {
+    dependencies?: Record<string, unknown>;
+    devDependencies?: Record<string, unknown>;
+  } | null;
+
+  const lockEntry = lock?.packages?.[`node_modules/${PROTOCOL_PACKAGE_NAME}`];
+  if (lockEntry && typeof lockEntry === "object") {
+    const resolved =
+      typeof lockEntry.resolved === "string" && lockEntry.resolved.length > 0
+        ? lockEntry.resolved
+        : null;
+    const integrity =
+      typeof lockEntry.integrity === "string" && lockEntry.integrity.length > 0
+        ? lockEntry.integrity
+        : null;
+
+    if (resolved) {
+      if (resolved.startsWith("file:")) {
+        return annotateLocalFileProtocol(resolvedAppDir, resolved, integrity);
+      }
+      return {
+        integrity,
+        archiveSha256: null,
+        mode: "registry",
+        resolved,
+      };
+    }
+
+    const rootDeps = lock?.packages?.[""]?.dependencies ?? pkg?.dependencies;
+    const rootSpec = rootDeps?.[PROTOCOL_PACKAGE_NAME];
+    if (typeof rootSpec === "string" && rootSpec.startsWith("file:")) {
+      return annotateLocalFileProtocol(resolvedAppDir, rootSpec, integrity);
+    }
+
+    return {
+      integrity,
+      archiveSha256: null,
+      mode: "registry",
+      resolved: null,
+    };
+  }
+
+  const pkgSpec =
+    pkg?.dependencies?.[PROTOCOL_PACKAGE_NAME] ?? pkg?.devDependencies?.[PROTOCOL_PACKAGE_NAME];
+  if (typeof pkgSpec === "string" && pkgSpec.startsWith("file:")) {
+    return annotateLocalFileProtocol(resolvedAppDir, pkgSpec, null);
+  }
+
+  return {
+    integrity: null,
+    archiveSha256: null,
+    mode: "unknown",
+    resolved: null,
+  };
 }

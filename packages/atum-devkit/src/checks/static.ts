@@ -1,5 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { inspectAtumInputs, readSafeAtumFile } from "../inputs.js";
 import { NEEDS_PROTOCOL_020_REASON, type ResolvedProtocolInfo } from "../protocol.js";
 
 export type CheckStatus = "pass" | "fail" | "unavailable" | "platform_side";
@@ -44,14 +43,21 @@ export interface StaticChecksOutput {
   readonly manage: ParsedManageDecl | null;
 }
 
-function readJsonFile(filePath: string): { ok: true; value: unknown } | { ok: false; error: string } {
-  if (!existsSync(filePath)) {
-    return { ok: false, error: `Missing file: ${filePath}` };
+function readJsonFile(
+  appDir: string,
+  relInsideAtum: string,
+): { ok: true; value: unknown } | { ok: false; error: string } {
+  const safe = readSafeAtumFile(appDir, relInsideAtum);
+  if (!safe.ok) {
+    return { ok: false, error: safe.error };
   }
   try {
-    return { ok: true, value: JSON.parse(readFileSync(filePath, "utf8")) };
+    return { ok: true, value: JSON.parse(safe.content) };
   } catch (error) {
-    return { ok: false, error: `Invalid JSON in ${filePath}: ${error instanceof Error ? error.message : String(error)}` };
+    return {
+      ok: false,
+      error: `Invalid JSON in atum/${relInsideAtum}: ${error instanceof Error ? error.message : String(error)}`,
+    };
   }
 }
 
@@ -263,10 +269,10 @@ function checkS2(
 }
 
 function checkS7(
-  launchPath: string,
+  appDir: string,
   routes: readonly ParsedRouteDecl[] | null,
 ): { result: CheckResult; launch: ParsedLaunchDecl | null } {
-  const loaded = readJsonFile(launchPath);
+  const loaded = readJsonFile(appDir, "launch.json");
   if (!loaded.ok) {
     return {
       result: { id: "S7", level: "L1", status: "fail", summary: loaded.error },
@@ -348,11 +354,12 @@ function checkS7(
   };
 }
 
-function checkS8(inventoryPath: string, routes: readonly ParsedRouteDecl[] | null): CheckResult {
-  if (!existsSync(inventoryPath)) {
-    return { id: "S8", level: "L1", status: "fail", summary: `Missing ${inventoryPath}` };
+function checkS8(appDir: string, routes: readonly ParsedRouteDecl[] | null): CheckResult {
+  const loaded = readSafeAtumFile(appDir, "inventory.md");
+  if (!loaded.ok) {
+    return { id: "S8", level: "L1", status: "fail", summary: loaded.error };
   }
-  const content = readFileSync(inventoryPath, "utf8");
+  const content = loaded.content;
   const lines = content.split(/\r?\n/u);
 
   const tableRows = lines
@@ -427,8 +434,8 @@ function checkS8(inventoryPath: string, routes: readonly ParsedRouteDecl[] | nul
   };
 }
 
-function parseManageDecl(managePath: string): ParsedManageDecl | null {
-  const loaded = readJsonFile(managePath);
+function parseManageDecl(appDir: string): ParsedManageDecl | null {
+  const loaded = readJsonFile(appDir, "manage.json");
   if (!loaded.ok || !loaded.value || typeof loaded.value !== "object") return null;
   const roles = (loaded.value as { roles?: Record<string, { route_id?: unknown }> }).roles;
   if (!roles || typeof roles !== "object") return null;
@@ -451,8 +458,8 @@ export function runStaticChecks(options: {
   readonly configuredOrigin: string | undefined;
   readonly protocol: ResolvedProtocolInfo;
 }): StaticChecksOutput {
-  const atumDir = join(options.appDir, "atum");
-  const surfaceLoaded = readJsonFile(join(atumDir, "surface.json"));
+  const inputScan = inspectAtumInputs(options.appDir);
+  const surfaceLoaded = readJsonFile(options.appDir, "surface.json");
   const surfaceRaw = surfaceLoaded.ok ? surfaceLoaded.value : null;
 
   const s1 = surfaceLoaded.ok
@@ -462,11 +469,22 @@ export function runStaticChecks(options: {
         routes: null,
       };
   const s2 = checkS2(surfaceRaw, options.configuredOrigin, options.protocol);
-  const s7 = checkS7(join(atumDir, "launch.json"), s1.routes);
-  const s8 = checkS8(join(atumDir, "inventory.md"), s1.routes);
-  const manage = parseManageDecl(join(atumDir, "manage.json"));
+  const s7 = checkS7(options.appDir, s1.routes);
+  const s8 = checkS8(options.appDir, s1.routes);
+  const manage = parseManageDecl(options.appDir);
 
-  const checks: CheckResult[] = [
+  const checks: CheckResult[] = [];
+  if (inputScan.violations.length > 0) {
+    checks.push({
+      id: "S.inputs",
+      level: "L1",
+      status: "fail",
+      summary: `Input tree validation failed (${inputScan.violations.length} unsupported symlink or non-regular file(s) under atum/).`,
+      details: { violations: inputScan.violations },
+    });
+  }
+
+  checks.push(
     s1.result,
     s2.result,
     unavailableCheck("S3", "full surface schema, variants, iOS-reviewed set and commerce checks"),
@@ -483,7 +501,7 @@ export function runStaticChecks(options: {
     s8,
     unavailableCheck("S9", "panel projection against desktop and reviewed route sets"),
     unavailableCheck("S10", "strict AppSubmissionSchema validation and operator-only key rejection"),
-  ];
+  );
 
   const surface: ParsedSurfaceDecl | null =
     s1.routes && s2.declaredOrigin
