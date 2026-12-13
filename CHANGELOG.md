@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add `@anka-ventures/expert-atum-devkit` (`packages/atum-devkit`, bin `atum-app`)
+  for Slice S1 (**partial: static checks, webhook and unauthenticated behaviour only**):
+  `init`, `verify` (L1 checks + explicit `unavailable: needs app-protocol >= 0.2.0`
+  for L2), `handoff` (explicitly blocked in S1), `doctor` (including `--use-registry`
+  with hash-verified owned-file cleanup), plain `node:http` starter template under
+  `dist/template/`, and standalone 3-archive pre-npm bootstrap script
+  `scripts/build-devkit-bootstrap.mjs`.
+
 - Add an isolated release path for `@atum-platform/app-protocol` 0.1.0 in
   `release/app-protocol`. It checks the packed archive against the reviewed
   archive and publishes from `main` by manual dispatch with GitHub OIDC and

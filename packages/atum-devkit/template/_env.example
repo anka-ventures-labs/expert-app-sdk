@@ -1,0 +1,11 @@
+# Synthetic defaults for local development. Replace with real values in production.
+PORT={{APP_PORT}}
+ATUM_APP_ORIGIN={{APP_ORIGIN}}
+ATUM_APP_ID=00000000-0000-4000-8000-000000000001
+ATUM_APP_VERSION_ID=00000000-0000-4000-8000-000000000010
+# Comma-separated prior version UUIDs accepted for link.unlinked events only.
+ATUM_LIFECYCLE_PRIOR_APP_VERSION_IDS=
+ATUM_BOT_TOKEN=atum_SYNTHETIC0000_0000000000000000000000000000000000000000000
+ATUM_WEBHOOK_SECRET=whsec_synthetic_local_dev_token_0001
+# Leave unset in production (uses https://api.atumplatform.com). Set only by local harness.
+ATUM_BOT_API_TRANSPORT_URL=

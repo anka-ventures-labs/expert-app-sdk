@@ -1,0 +1,296 @@
+import { execFileSync } from "node:child_process";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, join, resolve } from "node:path";
+import {
+  loadAndVerifyBootstrapManifest,
+  type OwnedVendorManifest,
+  type ProtocolArchiveMode,
+} from "./bootstrap.js";
+import {
+  ADAPTER_PACKAGE_NAME,
+  DEVKIT_PACKAGE_NAME,
+  PROTOCOL_PACKAGE_NAME,
+  S1_PARTIAL_NOTICE,
+} from "./protocol.js";
+
+export interface InitOptions {
+  readonly targetDir: string;
+  readonly slug?: string | undefined;
+  readonly name?: string | undefined;
+  readonly origin?: string | undefined;
+  readonly port?: number | undefined;
+  readonly bootstrapDir?: string | undefined;
+  readonly bootstrapManifest?: string | undefined;
+  readonly useRegistry?: boolean | undefined;
+  readonly registry?: string | undefined;
+  readonly skipLock?: boolean | undefined;
+  readonly force?: boolean | undefined;
+}
+
+export interface InitResult {
+  readonly targetDir: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly origin: string;
+  readonly port: number;
+  readonly protocolMode: ProtocolArchiveMode | "registry";
+  readonly lockfileGenerated: boolean;
+  readonly vendoredFiles: readonly string[];
+}
+
+const DOTFILE_RENAMES: Readonly<Record<string, string>> = {
+  _gitignore: ".gitignore",
+  _env: ".env",
+  "_env.example": ".env.example",
+  "_env.test": ".env.test",
+};
+
+const CANONICAL_ORIGIN_RE =
+  /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?(?::([1-9][0-9]{0,4}))?$/u;
+
+function isCanonicalOriginNoSlash(value: string): boolean {
+  if (value.length > 2_048) return false;
+  const match = CANONICAL_ORIGIN_RE.exec(value);
+  if (!match) return false;
+  if (match[1] !== undefined) {
+    const port = Number(match[1]);
+    if (port < 1 || port > 65_535 || port === 443) return false;
+  }
+  try {
+    const u = new URL(value);
+    return u.protocol === "https:" && u.pathname === "/" && u.search === "" && u.hash === "" && value === u.origin;
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeSlug(raw: string): string {
+  const lowered = raw
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/gu, "-")
+    .replace(/^-+|-+$/gu, "");
+  if (/^[a-z][a-z0-9-]{1,31}$/u.test(lowered)) return lowered;
+  return "my-atum-app";
+}
+
+function titleCaseSlug(slug: string): string {
+  return slug
+    .split("-")
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function resolveTemplateDir(): string {
+  // Built package ships template under dist/template/ (adjacent to dist/init.js).
+  const distTemplate = join(import.meta.dirname, "template");
+  if (existsSync(distTemplate)) return distTemplate;
+  // Direct ts/vitest execution from src/ falls back to ../template.
+  const srcTemplate = resolve(import.meta.dirname, "..", "template");
+  if (existsSync(srcTemplate)) return srcTemplate;
+  throw new Error("Template directory not found in devkit installation.");
+}
+
+function copyTemplateTree(
+  srcDir: string,
+  destDir: string,
+  replacements: Readonly<Record<string, string>>,
+): void {
+  mkdirSync(destDir, { recursive: true });
+  for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
+    const srcPath = join(srcDir, entry.name);
+    const outName = DOTFILE_RENAMES[entry.name] ?? entry.name;
+    const destPath = join(destDir, outName);
+    if (entry.isDirectory()) {
+      copyTemplateTree(srcPath, destPath, replacements);
+      continue;
+    }
+    if (!entry.isFile()) continue;
+    let content = readFileSync(srcPath, "utf8");
+    for (const [token, value] of Object.entries(replacements)) {
+      content = content.split(token).join(value);
+    }
+    writeFileSync(destPath, content, "utf8");
+  }
+}
+
+function readDevkitVersion(): string {
+  const pkgPath = resolve(import.meta.dirname, "..", "package.json");
+  const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { version?: string };
+  return pkg.version ?? "0.1.0";
+}
+
+export function runInit(options: InitOptions): InitResult {
+  const targetDir = resolve(options.targetDir);
+  if (existsSync(targetDir) && !options.force) {
+    const entries = readdirSync(targetDir);
+    if (entries.length > 0) {
+      throw new Error(
+        `Target directory ${targetDir} is not empty. Choose an empty directory or pass --force.`,
+      );
+    }
+  }
+
+  const slug = options.slug ? options.slug.trim() : sanitizeSlug(basename(targetDir));
+  if (!/^[a-z][a-z0-9-]{1,31}$/u.test(slug)) {
+    throw new Error(`Invalid --slug ${JSON.stringify(slug)}: must match /^[a-z][a-z0-9-]{1,31}$/`);
+  }
+  const name = options.name?.trim() || titleCaseSlug(slug);
+  const origin = options.origin?.trim() || `https://${slug}.example.test`;
+  if (!isCanonicalOriginNoSlash(origin)) {
+    throw new Error(`Invalid --origin ${JSON.stringify(origin)}: must be a canonical HTTPS origin without trailing slash`);
+  }
+  const port = options.port ?? 3000;
+  if (!Number.isInteger(port) || port < 1024 || port > 65_535) {
+    throw new Error(`Invalid --port ${String(port)}: must be an integer between 1024 and 65535`);
+  }
+
+  const bootstrapDir = options.bootstrapDir ?? process.env.ATUM_DEVKIT_BOOTSTRAP_DIR;
+  const bootstrapManifest = options.bootstrapManifest ?? process.env.ATUM_DEVKIT_BOOTSTRAP_MANIFEST;
+
+  if (!bootstrapDir && !bootstrapManifest && !options.useRegistry) {
+    throw new Error(
+      `Missing pre-npm bootstrap bundle. Pass "--bootstrap-dir <dir>" (or "--bootstrap-manifest <file>") ` +
+        `built with "node scripts/build-devkit-bootstrap.mjs --out <dir>", or pass "--use-registry" once packages are on npm.`,
+    );
+  }
+  if ((bootstrapDir || bootstrapManifest) && options.useRegistry) {
+    throw new Error("Specify either --bootstrap-dir/--bootstrap-manifest or --use-registry, not both.");
+  }
+
+  let protocolSpec: string;
+  let adapterSpec: string;
+  let devkitSpec: string;
+  let protocolMode: ProtocolArchiveMode | "registry";
+  let vendoredFiles: string[] = [];
+
+  if (bootstrapDir || bootstrapManifest) {
+    const loaded = loadAndVerifyBootstrapManifest({
+      bootstrapDir,
+      bootstrapManifest,
+    });
+    const { protocol, adapter, devkit } = loaded.manifest.packages;
+    protocolMode = loaded.manifest.protocol_mode;
+
+    mkdirSync(targetDir, { recursive: true });
+    const vendorAtumDir = join(targetDir, "vendor", "atum");
+    mkdirSync(vendorAtumDir, { recursive: true });
+
+    // Copy all three pre-built archives unchanged into vendor/atum/ — NEVER run npm pack here.
+    for (const pkg of [protocol, adapter, devkit]) {
+      copyFileSync(join(loaded.manifestDir, pkg.filename), join(vendorAtumDir, pkg.filename));
+    }
+    vendoredFiles = [protocol.filename, adapter.filename, devkit.filename];
+
+    const owned: OwnedVendorManifest = {
+      profile: "atum.devkit-owned-vendor/1",
+      protocol_mode: loaded.manifest.protocol_mode,
+      managed_by: DEVKIT_PACKAGE_NAME,
+      files: {
+        [protocol.filename]: {
+          name: protocol.name,
+          version: protocol.version,
+          sha256: protocol.sha256,
+          integrity: protocol.integrity,
+          tarSha256: protocol.tarSha256,
+          mode: protocol.mode,
+        },
+        [adapter.filename]: {
+          name: adapter.name,
+          version: adapter.version,
+          sha256: adapter.sha256,
+          integrity: adapter.integrity,
+        },
+        [devkit.filename]: {
+          name: devkit.name,
+          version: devkit.version,
+          sha256: devkit.sha256,
+          integrity: devkit.integrity,
+        },
+      },
+    };
+    writeFileSync(join(vendorAtumDir, "OWNED.json"), `${JSON.stringify(owned, null, 2)}\n`, "utf8");
+
+    protocolSpec = `file:vendor/atum/${protocol.filename}`;
+    adapterSpec = `file:vendor/atum/${adapter.filename}`;
+    devkitSpec = `file:vendor/atum/${devkit.filename}`;
+  } else {
+    const devkitVersion = readDevkitVersion();
+    protocolMode = "registry";
+    protocolSpec = "^0.1.0";
+    adapterSpec = "^0.1.0";
+    devkitSpec = `^${devkitVersion}`;
+    mkdirSync(targetDir, { recursive: true });
+  }
+
+  const templateDir = resolveTemplateDir();
+  copyTemplateTree(templateDir, targetDir, {
+    "{{APP_SLUG}}": slug,
+    "{{APP_NAME}}": name,
+    "{{APP_ORIGIN}}": origin,
+    "{{APP_PORT}}": String(port),
+    "{{PROTOCOL_SPEC}}": protocolSpec,
+    "{{ADAPTER_SPEC}}": adapterSpec,
+    "{{DEVKIT_SPEC}}": devkitSpec,
+  });
+
+  // Double-check package.json has exact dependency placement (protocol + adapter in dependencies, devkit in devDependencies).
+  const pkgPath = join(targetDir, "package.json");
+  const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as {
+    dependencies: Record<string, string>;
+    devDependencies: Record<string, string>;
+  };
+  pkg.dependencies[PROTOCOL_PACKAGE_NAME] = protocolSpec;
+  pkg.dependencies[ADAPTER_PACKAGE_NAME] = adapterSpec;
+  pkg.devDependencies[DEVKIT_PACKAGE_NAME] = devkitSpec;
+  writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`, "utf8");
+
+  let lockfileGenerated = false;
+  if (!options.skipLock) {
+    const args = ["install", "--package-lock-only", "--ignore-scripts"];
+    if (options.registry) {
+      args.push("--registry", options.registry);
+    }
+    execFileSync("npm", args, {
+      cwd: targetDir,
+      env: {
+        ...process.env,
+        npm_config_audit: "false",
+        npm_config_fund: "false",
+        npm_config_update_notifier: "false",
+      },
+      stdio: "inherit",
+    });
+    lockfileGenerated = existsSync(join(targetDir, "package-lock.json"));
+  }
+
+  process.stdout.write(
+    [
+      `Initialized Atum app "${name}" (${slug}) in ${targetDir}`,
+      `Notice: ${S1_PARTIAL_NOTICE}`,
+      `Protocol mode: ${protocolMode}`,
+      lockfileGenerated
+        ? `Next steps:\n  cd ${targetDir}\n  npm ci --ignore-scripts\n  npm run atum:verify`
+        : `Next steps:\n  cd ${targetDir}\n  npm install --ignore-scripts\n  npm run atum:verify`,
+      "",
+    ].join("\n"),
+  );
+
+  return {
+    targetDir,
+    slug,
+    name,
+    origin,
+    port,
+    protocolMode,
+    lockfileGenerated,
+    vendoredFiles,
+  };
+}

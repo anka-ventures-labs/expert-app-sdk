@@ -1,6 +1,7 @@
 # Releasing the Expert App SDK
 
-The nine npm packages share a version. `expert-telegram` and `expert-zalo` are
+The ten npm packages share a version (`@anka-ventures/expert-atum-devkit` is
+development-only and joins the release set). `expert-telegram` and `expert-zalo` are
 deprecated (marked on npm with `npm deprecate`); drop them from the release set
 before the next version. The repository root and the three
 examples are private workspaces.
@@ -8,7 +9,7 @@ examples are private workspaces.
 ## Verify the release
 
 Use the workflow's Node.js 24.21.0, which bundles npm 11.19.0. Trusted
-publishing requires npm 11.5.1 or newer. Update the nine package versions, SDK
+publishing requires npm 11.5.1 or newer. Update the ten package versions, SDK
 dependency ranges, lockfile and changelog together. The Atum adapter and memory package's
 protocol peer must resolve from the public npm registry. The release workflow
 requires a public repository and an empty tracked `vendor/` tree.
