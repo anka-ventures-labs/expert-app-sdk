@@ -937,6 +937,58 @@ describe("outside-SDK isolated bootstrap, verify, handoff and doctor", () => {
       const freshCacheG = mkdtempSync(join(workRoot, "empty-cache-g-"));
       await runAsync("npm", ["ci", "--ignore-scripts", "--cache", freshCacheG], appReadonlyRollback);
       await runAsync("npm", ["run", "atum:verify"], appReadonlyRollback);
+
+      // Case H (Sol R3 P1): On macOS, a deny-search ACL persists across chmod during post-commit
+      // stage disposal. Conversion MUST still exit 0 with ok: true and a non-fatal cleanup warning.
+      if (process.platform === "darwin") {
+        const appAclDisposal = join(workRoot, "app-doctor-acl-disposal");
+        await runAsync(
+          devkitBin,
+          ["init", appAclDisposal, "--bootstrap-dir", bootstrapLocalDir, "--slug", "doctor-h", "--origin", "https://doctor-h.example.test"],
+          installerDir,
+        );
+        await runAsync("npm", ["ci", "--ignore-scripts"], appAclDisposal);
+        const aclNestedDir = join(appAclDisposal, "node_modules", ".acl-probe");
+        mkdirSync(aclNestedDir, { recursive: true });
+        writeFileSync(join(aclNestedDir, "nested.txt"), "acl-protected file\n");
+        const currentUser = (await runAsync("id", ["-un"], appAclDisposal)).trim();
+        await runAsync("chmod", ["+a", `user:${currentUser} deny search`, aclNestedDir], appAclDisposal);
+        try {
+          const outH = JSON.parse(
+            await runAsync(
+              join(appAclDisposal, "node_modules", ".bin", "atum-app"),
+              ["doctor", "--use-registry", "--registry", registry.url],
+              appAclDisposal,
+            ),
+          ) as {
+            ok: boolean;
+            removedOwnedFiles: string[];
+            removedVendorAtumDir: boolean;
+            warnings?: string[];
+          };
+          expect(outH.ok).toBe(true);
+          expect(outH.removedOwnedFiles).toHaveLength(3);
+          expect(outH.removedVendorAtumDir).toBe(true);
+          expect(outH.warnings?.length).toBeGreaterThan(0);
+          expect(outH.warnings?.[0]).toContain("Could not remove staging backup directory");
+          const freshCacheH = mkdtempSync(join(workRoot, "empty-cache-h-"));
+          await runAsync("npm", ["ci", "--ignore-scripts", "--cache", freshCacheH], appAclDisposal);
+          await runAsync("npm", ["run", "atum:verify"], appAclDisposal);
+        } finally {
+          for (const entry of readdirSync(appAclDisposal)) {
+            if (entry.startsWith(".atum-doctor-stage-")) {
+              const movedAclDir = join(appAclDisposal, entry, "node_modules.bak", ".acl-probe");
+              if (existsSync(movedAclDir)) {
+                await runAsync("chmod", ["-N", movedAclDir], appAclDisposal).catch(() => {});
+              }
+              rmSync(join(appAclDisposal, entry), { recursive: true, force: true });
+            }
+          }
+          if (existsSync(aclNestedDir)) {
+            await runAsync("chmod", ["-N", aclNestedDir], appAclDisposal).catch(() => {});
+          }
+        }
+      }
     } finally {
       await registry.close();
     }

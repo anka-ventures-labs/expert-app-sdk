@@ -433,7 +433,12 @@ function inspectOwnedCleanupPlan(
 }
 
 function makeStageDirsWritable(dirPath: string): void {
-  const stat = lstatOrNull(dirPath);
+  let stat: ReturnType<typeof lstatOrNull>;
+  try {
+    stat = lstatOrNull(dirPath);
+  } catch {
+    return;
+  }
   if (!stat || !stat.isDirectory()) return;
   try {
     chmodSync(dirPath, stat.mode | 0o700);
@@ -448,7 +453,12 @@ function makeStageDirsWritable(dirPath: string): void {
   }
   for (const name of entries) {
     const child = join(dirPath, name);
-    const childStat = lstatOrNull(child);
+    let childStat: ReturnType<typeof lstatOrNull>;
+    try {
+      childStat = lstatOrNull(child);
+    } catch {
+      continue;
+    }
     if (childStat && childStat.isDirectory()) {
       makeStageDirsWritable(child);
     }
@@ -460,8 +470,8 @@ function disposeStageDirBestEffort(stageDir: string): string | null {
     rmSync(stageDir, { recursive: true, force: true });
     return null;
   } catch {
-    makeStageDirsWritable(stageDir);
     try {
+      makeStageDirsWritable(stageDir);
       rmSync(stageDir, { recursive: true, force: true });
       return null;
     } catch (error) {
