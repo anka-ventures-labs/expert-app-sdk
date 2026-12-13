@@ -1,0 +1,88 @@
+{
+  "profile": "atum.app-launch/2",
+  "payload": {
+    "profile": "atum.app-launch/2",
+    "issuer": "https://atum.example",
+    "audience": "https://app.example",
+    "purpose": "app_launch",
+    "operation": "session.create",
+    "app_id": "00000000-0000-4000-8000-000000000002",
+    "app_version_id": "40000000-0000-4000-8000-000000000010",
+    "protocol_version": 0,
+    "key_id": "launch-key",
+    "issued_at": "2026-11-04T00:00:00.000Z",
+    "expires_at": "2026-11-04T00:01:00.000Z",
+    "launch": {
+      "launch_id": "40000000-0000-4000-8000-000000000001",
+      "route_id": "library"
+    },
+    "subject": {
+      "kind": "bot_api",
+      "bot_id": "00000000-0000-4000-8000-000000000002",
+      "user_id": 432100001,
+      "binding_revision": 0
+    },
+    "surface": "panel",
+    "embed": {
+      "profile": "atum.panel/1",
+      "chrome": "host"
+    }
+  },
+  "completion": {
+    "profile": "atum.bot-link-completion/1",
+    "attempt_id": "40000000-0000-4000-8000-000000000001",
+    "app_version_id": "40000000-0000-4000-8000-000000000010",
+    "user_id": 432100001,
+    "expected_revision": 0,
+    "state": "linked"
+  },
+  "receipt": {
+    "profile": "atum.bot-link-completion/1",
+    "attempt_id": "40000000-0000-4000-8000-000000000001",
+    "app_version_id": "40000000-0000-4000-8000-000000000010",
+    "user_id": 432100001,
+    "expected_revision": 0,
+    "state": "linked",
+    "bot_id": "00000000-0000-4000-8000-000000000002",
+    "binding_revision": 1
+  },
+  "embed": {
+    "profile": "atum.panel/1",
+    "chrome": "host"
+  },
+  "embed_messages": [
+    {
+      "profile": "atum.panel/1",
+      "type": "ready",
+      "nonce": "40000000-0000-4000-8000-000000000001"
+    },
+    {
+      "profile": "atum.panel/1",
+      "type": "host-context",
+      "nonce": "40000000-0000-4000-8000-000000000001",
+      "surface": "panel",
+      "route_id": "library",
+      "chrome": "host"
+    },
+    {
+      "profile": "atum.panel/1",
+      "type": "ack",
+      "nonce": "40000000-0000-4000-8000-000000000001"
+    }
+  ],
+  "redeem": {
+    "profile": "atum.app-launch-redeem/2",
+    "code": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "idempotency_key": "40000000-0000-4000-8000-000000000001",
+    "app_version_id": "40000000-0000-4000-8000-000000000010",
+    "audience": "https://app.example"
+  },
+  "redeem_with_route": {
+    "profile": "atum.app-launch-redeem/2",
+    "code": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    "idempotency_key": "40000000-0000-4000-8000-000000000001",
+    "app_version_id": "40000000-0000-4000-8000-000000000010",
+    "audience": "https://app.example",
+    "route_id": "library"
+  }
+}

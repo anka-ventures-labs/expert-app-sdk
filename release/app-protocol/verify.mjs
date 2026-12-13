@@ -183,15 +183,63 @@ function pack(temporary) {
   return join(destination, result.filename);
 }
 
-const consumerEsm = `import { createRequire } from "node:module";
-import { BotApiErrorSchema, BotApiMethodRequestSchemas, BotApiMethodResponseSchemas, BotApiSupportedMethodSchema,
-  BotApiUpdateSchema, classifyBotApiRejection } from "@atum-platform/app-protocol";
+const consumerEsm = `import { createHash, createPublicKey, verify } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import {
+  APP_LAUNCH_PROFILE,
+  APP_LIFECYCLE_V2_PROFILE,
+  AppAboutSchema,
+  AppConformanceReportSchema,
+  AppManageSchema,
+  AppPanelSchema,
+  AppPublicUrlSchema,
+  AppSubmissionSchema,
+  BotApiErrorSchema,
+  BotApiMethodRequestSchemas,
+  BotApiMethodResponseSchemas,
+  BotApiSupportedMethodSchema,
+  BotApiUpdateSchema,
+  appManageSchemaForRoutes,
+  appPanelSchemaForRoutes,
+  classifyBotApiRejection,
+  parseAppLaunchEnvelope,
+  parseAppLaunchV2Envelope,
+  parseLifecycleV2Envelope,
+  sanitizeLookPackSvg,
+  validateLookPackSubmission,
+} from "@atum-platform/app-protocol";
 const require = createRequire(import.meta.url);
-const vectors = require("@atum-platform/app-protocol/vectors/bot-api-wire-1.json");
 const cjs = require("@atum-platform/app-protocol");
 const esm = await import("@atum-platform/app-protocol");
-if (JSON.stringify(Object.keys(cjs).sort()) !== JSON.stringify(Object.keys(esm).sort())) throw new Error("CJS and ESM exports differ");
-if (require("@atum-platform/app-protocol/package.json").version !== process.argv[2]) throw new Error("wrong version");
+if (JSON.stringify(Object.keys(cjs).sort()) !== JSON.stringify(Object.keys(esm).sort())) {
+  throw new Error("CJS and ESM exports differ");
+}
+if (require("@atum-platform/app-protocol/package.json").version !== process.argv[2]) {
+  throw new Error("wrong version");
+}
+
+function ed25519Pub(raw) {
+  return createPublicKey({
+    key: Buffer.concat([Buffer.from("302a300506032b6570032100", "hex"), Buffer.from(raw, "base64url")]),
+    format: "der",
+    type: "spki",
+  });
+}
+
+// 1. Vector manifest & subpath resolution
+const manifest = require("@atum-platform/app-protocol/vectors/manifest.json");
+for (const [file, pin] of Object.entries(manifest.files)) {
+  const filePath = require.resolve("@atum-platform/app-protocol/vectors/" + file);
+  const raw = readFileSync(filePath);
+  const digest = createHash("sha256").update(raw).digest("hex");
+  if (raw.byteLength !== pin.bytes || digest !== pin.sha256) {
+    throw new Error("vector manifest mismatch for " + file);
+  }
+}
+
+// 2. bot-api-wire-1 vectors
+const vectors = require("@atum-platform/app-protocol/vectors/bot-api-wire-1.json");
 let checked = 0;
 for (const vector of vectors.cases) {
   if (vector.response.status === 200) {
@@ -207,14 +255,170 @@ for (const vector of vectors.cases) {
   checked += 1;
 }
 for (const { update } of Object.values(vectors.updates)) BotApiUpdateSchema.parse(update);
-if (checked === 0) throw new Error("no vectors");
+if (checked === 0) throw new Error("no bot-api vectors");
+
+// 3. app-launch-v1 vectors
+const launchV1 = require("@atum-platform/app-protocol/vectors/app-launch-v1.json");
+const launchV1Pub = ed25519Pub(launchV1.fixture_key.public_key_base64url);
+for (const f of launchV1.fixtures) {
+  const routeId = f.subject === "linked" ? "readings" : "chat";
+  parseAppLaunchEnvelope(
+    {
+      profile: APP_LAUNCH_PROFILE,
+      launch_id: f.launch_id,
+      key_id: launchV1.fixture_key.key_id,
+      signature: f.signature_base64url,
+      payload_base64url: f.payload_base64url,
+    },
+    {
+      issuer: "https://atum.example",
+      audience: "https://moon.example",
+      appId: "55555555-5555-4555-8555-555555555555",
+      appVersionId: "66666666-6666-4666-8666-666666666666",
+      routeId,
+      now: new Date("2026-09-02T10:00:30.000Z"),
+      verify: (input, sig, keyId) =>
+        keyId === launchV1.fixture_key.key_id && verify(null, input, launchV1Pub, Buffer.from(sig, "base64url")),
+    },
+  );
+  checked += 1;
+}
+
+// 4. app-launch-v2-exchange captured vectors
+const exchange = require("@atum-platform/app-protocol/vectors/app-launch-v2-exchange.json");
+const exPub = ed25519Pub(exchange.fixture_key.public_key_base64url);
+for (const step of [exchange.redeem, exchange.redeem_replay, exchange.redeem_changed_request, exchange.redeem_with_route]) {
+  BotApiMethodRequestSchemas.redeemLaunch.parse(step.request.body);
+  BotApiMethodResponseSchemas.redeemLaunch.parse(step.response.body);
+  checked += 1;
+}
+for (const step of [exchange.authorize_true, exchange.authorize_false]) {
+  BotApiMethodRequestSchemas.authorizeLaunch.parse(step.request.body);
+  BotApiMethodResponseSchemas.authorizeLaunch.parse(step.response.body);
+  checked += 1;
+}
+const verifiedV2 = parseAppLaunchV2Envelope(exchange.redeem.response.body.result.wire, {
+  issuer: exchange.expected.issuer,
+  audience: exchange.expected.audience,
+  appId: exchange.expected.app_id,
+  appVersionId: exchange.expected.app_version_id,
+  botId: exchange.expected.bot_id,
+  routeId: exchange.expected.route_id,
+  now: new Date(exchange.launches.primary.now),
+  verify: (input, sig, keyId) =>
+    keyId === exchange.fixture_key.key_id && verify(null, input, exPub, Buffer.from(sig, "base64url")),
+});
+if (verifiedV2.payload_utf8 !== exchange.launches.primary.payload_utf8) {
+  throw new Error("v2 exchange payload mismatch");
+}
+
+// 5. lifecycle-v2 vectors
+const lifecycleV2 = require("@atum-platform/app-protocol/vectors/lifecycle-v2.json");
+const lcPub = ed25519Pub(lifecycleV2.fixture_key.public_key_base64url);
+for (const f of lifecycleV2.fixtures) {
+  parseLifecycleV2Envelope(
+    {
+      profile: APP_LIFECYCLE_V2_PROFILE,
+      event_id: f.event_id,
+      key_id: lifecycleV2.fixture_key.key_id,
+      signature: f.signature_base64url,
+      payload_base64url: f.payload_base64url,
+    },
+    {
+      issuer: "https://atum.example",
+      audience: "https://moon.example",
+      appId: "55555555-5555-4555-8555-555555555555",
+      appVersionId: "66666666-6666-4666-8666-666666666666",
+      now: new Date("2026-08-20T05:03:00.000Z"),
+      verify: (input, sig, keyId) =>
+        keyId === lifecycleV2.fixture_key.key_id && verify(null, input, lcPub, Buffer.from(sig, "base64url")),
+    },
+  );
+  checked += 1;
+}
+
+// 6. public-urls, manage, panel, and look-pack vectors
+const publicUrls = require("@atum-platform/app-protocol/vectors/public-urls.json");
+for (const u of publicUrls.accept) AppPublicUrlSchema.parse(u);
+for (const { value } of publicUrls.reject) {
+  if (AppPublicUrlSchema.safeParse(value).success) throw new Error("public-urls accepted rejected URL: " + value);
+}
+const manageVec = require("@atum-platform/app-protocol/vectors/app-manage-v1.json");
+for (const c of manageVec.cases) {
+  if (AppManageSchema.safeParse(c.value).success !== c.schema_valid) throw new Error("manage schema mismatch: " + c.name);
+  if (appManageSchemaForRoutes(manageVec.routes, manageVec.open_route_id).safeParse(c.value).success !== c.routes_valid) {
+    throw new Error("manage routes mismatch: " + c.name);
+  }
+}
+const panelVec = require("@atum-platform/app-protocol/vectors/app-panel-v1.json");
+for (const c of panelVec.cases) {
+  if (AppPanelSchema.safeParse(c.value).success !== c.schema_valid) throw new Error("panel schema mismatch: " + c.name);
+  if (appPanelSchemaForRoutes(panelVec.routes, panelVec.open_route_id).safeParse(c.value).success !== c.routes_valid) {
+    throw new Error("panel routes mismatch: " + c.name);
+  }
+}
+const lookVec = require("@atum-platform/app-protocol/vectors/look-pack-v1.json");
+for (const c of lookVec.svg_unsafe_cases.cases) {
+  if (sanitizeLookPackSvg(c.svg).success) throw new Error("unsafe svg accepted: " + c.name);
+}
+for (const s of lookVec.submissions) {
+  const assets = s.assets
+    ? Object.fromEntries(s.assets.map((name) => [name, { bytes: Buffer.from(lookVec.assets[name].utf8, "utf8") }]))
+    : undefined;
+  const res = validateLookPackSubmission(s.value, { ...(assets ? { assets } : {}), ...(s.ground_worst ? { groundWorst: s.ground_worst } : {}) });
+  if (res.success !== s.expect_valid) throw new Error("look-pack mismatch: " + s.name);
+}
+if (!AppAboutSchema || !AppSubmissionSchema || !AppConformanceReportSchema) throw new Error("missing 0.2.0 schemas");
+
 console.log("consumer: " + checked + " vectors via ESM and CJS");
 `;
 
-const consumerTs = `import { BotApiMethodRequestSchemas, classifyBotApiRejection, type BotApiRejectionReason } from "@atum-platform/app-protocol";
+const consumerTs = `import {
+  AppConformanceReportSchema,
+  AppSubmissionSchema,
+  BotApiMethodRequestSchemas,
+  classifyBotApiRejection,
+  parseAppLaunchEnvelope,
+  parseAppLaunchV2Envelope,
+  parseLifecycleV2Envelope,
+  sanitizeLookPackSvg,
+  validateLookPackSubmission,
+  type AppConformanceReport,
+  type AppSubmission,
+  type BotApiRejectionReason,
+} from "@atum-platform/app-protocol";
 const body = BotApiMethodRequestSchemas.sendMessage.parse({ chat_id: 101, text: "Ready" });
+const authBody = BotApiMethodRequestSchemas.authorizeLaunch.parse({
+  launch_id: "3cc26fce-d137-431a-8d22-356e47e55250",
+});
 const reason: BotApiRejectionReason | undefined = classifyBotApiRejection(400, "Bad Request: can't parse entities")?.reason;
-export const sample: [string, BotApiRejectionReason | undefined] = [body.text, reason];
+export const sample: [
+  string,
+  string,
+  BotApiRejectionReason | undefined,
+  typeof parseAppLaunchEnvelope,
+  typeof parseAppLaunchV2Envelope,
+  typeof parseLifecycleV2Envelope,
+  typeof validateLookPackSubmission,
+  typeof sanitizeLookPackSvg,
+  typeof AppSubmissionSchema,
+  typeof AppConformanceReportSchema,
+  AppSubmission | null,
+  AppConformanceReport | null,
+] = [
+  body.text,
+  authBody.launch_id,
+  reason,
+  parseAppLaunchEnvelope,
+  parseAppLaunchV2Envelope,
+  parseLifecycleV2Envelope,
+  validateLookPackSubmission,
+  sanitizeLookPackSvg,
+  AppSubmissionSchema,
+  AppConformanceReportSchema,
+  null,
+  null,
+];
 `;
 
 function smoke(archive, temporary) {
@@ -222,8 +426,15 @@ function smoke(archive, temporary) {
   mkdirSync(consumer);
   writeFileSync(join(consumer, "package.json"), JSON.stringify({ name: "consumer", private: true, type: "module" }));
   run("npm", ["install", "--ignore-scripts", "--no-package-lock", "--save-exact", archive], consumer);
-  const zod = JSON.parse(readFileSync(join(consumer, "node_modules/zod/package.json"), "utf8")).version;
-  if (zod !== reference.reviewedArchive.manifest.dependencies.zod) fail(`Consumer resolved zod ${zod}`);
+  const expectedDeps = reference.reviewedArchive.manifest.dependencies ?? {};
+  const allowedRuntimeDeps = new Set(["zod", "@noble/hashes"]);
+  for (const [depName, expectedVersion] of Object.entries(expectedDeps)) {
+    if (!allowedRuntimeDeps.has(depName)) {
+      fail(`Unexpected runtime dependency ${depName} outside allowlist`);
+    }
+    const installed = JSON.parse(readFileSync(join(consumer, "node_modules", ...depName.split("/"), "package.json"), "utf8")).version;
+    if (installed !== expectedVersion) fail(`Consumer resolved ${depName} ${installed} (expected ${expectedVersion})`);
+  }
   writeFileSync(join(consumer, "smoke.mjs"), consumerEsm);
   run(process.execPath, ["smoke.mjs", reference.version], consumer);
   const tsc = join(packageDir, "node_modules/typescript/bin/tsc");

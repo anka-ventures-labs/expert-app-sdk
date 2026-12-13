@@ -1,0 +1,50 @@
+{
+  "version": "atum.app-protocol.vector-manifest/1",
+  "package_version": "0.2.0",
+  "files": {
+    "bot-api-wire-1.json": {
+      "sha256": "9584358eea763d1ad540654a3a620fd5bf79443b84b203e78cd557472c48d15f",
+      "bytes": 38229
+    },
+    "app-launch-v1.json": {
+      "sha256": "e443ce626d5bd186b22e6f08f8412cc316f888c6ec30049cf686dae830832c3c",
+      "bytes": 7974
+    },
+    "app-launch-v2.json": {
+      "sha256": "34fbff924e2338750a3e840153f0e165fe4ff09fad848c0977aaf20cb037aec6",
+      "bytes": 2629
+    },
+    "app-launch-v2-exchange.json": {
+      "sha256": "e291802d8784a8ea63dcd7629b6852860071c8b7384f3a5630705974b43b58b4",
+      "bytes": 16000
+    },
+    "lifecycle-v2.json": {
+      "sha256": "73b588b2f92f5840780edd3599a6528946c09b2587a8307f9b5c3d057fcd98ee",
+      "bytes": 7021
+    },
+    "public-urls.json": {
+      "sha256": "ad0e49c91292b35fd8b2e70820de42ccc0db56f9384bb67e29e3ca01292252a3",
+      "bytes": 6605
+    },
+    "app-manage-v1.json": {
+      "sha256": "55e448e931fb133044e119767b7af99a529bfadbc757feedca29f8566044af1d",
+      "bytes": 3279
+    },
+    "app-panel-v1.json": {
+      "sha256": "dacf0c08645e39aa5c5188ccb8f47b65172b3887f7a7660a06058e4b60a07c6f",
+      "bytes": 5204
+    },
+    "look-pack-v1.json": {
+      "sha256": "1e90566a3a0fe48a67572953b9792cde4ea25ca5a1ecbfeecf08b74bc73bb342",
+      "bytes": 23050
+    }
+  },
+  "spec_pins": {
+    "spec/app-launch/v1/PINNED-SHA256": "e443ce626d5bd186b22e6f08f8412cc316f888c6ec30049cf686dae830832c3c",
+    "spec/app-launch/v2/fixtures.json": "34fbff924e2338750a3e840153f0e165fe4ff09fad848c0977aaf20cb037aec6",
+    "spec/lifecycle/v2/PINNED-SHA256": "73b588b2f92f5840780edd3599a6528946c09b2587a8307f9b5c3d057fcd98ee",
+    "spec/app-catalog/v1.2/PINNED-SHA256": "81c57c3d381a1e786317a3778e78fbd2fce1354edac0d0ed71a03ea5f804683b",
+    "spec/app-manage/v1/PINNED-SHA256": "93a738631408d7cd079d96b0a7e9a85ffffcde8cffaa34a9d55d5e62bb827018",
+    "spec/look-pack/v1/PINNED-SHA256": "286f5fdd635e66a12e43fb4c2e73497bd908a09b69f06382990671eab84f31d1"
+  }
+}

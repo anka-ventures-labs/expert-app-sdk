@@ -1,0 +1,143 @@
+{
+  "profile": "atum.app-launch/1",
+  "protocol_release": "0.7.13",
+  "related_contracts": {
+    "atum.app-lifecycle/2": "73b588b2f92f5840780edd3599a6528946c09b2587a8307f9b5c3d057fcd98ee"
+  },
+  "encoding": "UTF-8",
+  "signing": {
+    "algorithm": "Ed25519",
+    "domain": "atum.app-launch.v1\u0000",
+    "input": "domain ASCII bytes followed by exact decoded payload bytes",
+    "key_ring": "launch ring; distinct from the lifecycle ring, distinct signing domain, independent rotation and revocation"
+  },
+  "operations": [
+    "session.create"
+  ],
+  "transport": {
+    "launch_url": "https://<approved app origin><manifest launch.path>?code=<opaque>",
+    "launch_code": "opaque, >=256 bits, unpadded base64url, single use, 60 second TTL, stored as a hash by the platform",
+    "redemption": "app server POSTs atum.app-launch-redeem/1 {code, idempotency_key} with its app credential; the platform atomically consumes the code and returns the signed envelope; the envelope never enters a browser"
+  },
+  "wire": {
+    "required_keys": [
+      "profile",
+      "launch_id",
+      "key_id",
+      "signature",
+      "payload_base64url"
+    ],
+    "verification_order": [
+      "strictly parse the five-key outer wire",
+      "decode canonical unpadded base64url",
+      "resolve key_id against the launch ring only and verify Ed25519 over domain plus exact decoded bytes",
+      "strictly scan UTF-8 JSON",
+      "validate the signed payload and its link_state-discriminated subject",
+      "bind outer echoes to signed fields",
+      "bind issuer audience app version route and time window",
+      "record launch_id replay and create the app session in one transaction"
+    ]
+  },
+  "bounds": {
+    "decoded_payload_utf8_bytes": [
+      1,
+      4096
+    ],
+    "key_id_visible_ascii_bytes": [
+      1,
+      128
+    ],
+    "signature_base64url_chars": 86,
+    "maximum_ttl_seconds": 60,
+    "issued_at_future_skew_seconds": 120,
+    "link_epoch": [
+      1,
+      2147483647
+    ],
+    "launch_code_base64url_chars": [
+      43,
+      86
+    ],
+    "route_id": "^[a-z][a-z0-9_-]{0,63}$",
+    "origin": "^https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)*[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?(?::([1-9][0-9]{0,4}))?/?$ with port 1..65535 excluding 443; final label letter-initial so no IP literal passes"
+  },
+  "invariants": {
+    "LA-1": "platform-authored signed bytes are the sole authority; consumers never normalize or reserialize them",
+    "LA-2": "signature verification precedes any JSON scan parse projection or payload logging",
+    "LA-3": "the signed envelope is delivered only through authenticated server-to-server redemption; only the opaque code enters a URL",
+    "LA-4": "outer profile key_id and launch_id equal their signed counterparts",
+    "LA-5": "issuer audience app_id app_version_id and route_id mismatches are hard rejections",
+    "LA-6": "replay is keyed by launch.launch_id and recorded atomically with session creation",
+    "LA-7": "the payload carries only the pairwise subject and installation; no global user id, email, phone, or display name is representable",
+    "LA-8": "launch targets a manifest route_id; a path or URL is never signed",
+    "LA-9": "a linked subject carries the current link_epoch and an app applies it only if it is not below its last applied epoch; a shadow subject carries no epoch and never implies a link",
+    "LA-10": "a launch key never verifies a lifecycle envelope and a lifecycle key never verifies a launch envelope"
+  },
+  "integration_obligations": {
+    "IO-1": "launch.launch_id replay is recorded atomically with app session creation; the reference parser is pure and does not prove this",
+    "IO-2": "during launch-key rotation the previous key verifies until verify_until and a retired key never verifies; exercised by the package rotation tests against a key-id resolver, not by the pack validators",
+    "IO-3": "a launch code is single use, at least 256 bits, and stored only as a hash; redemption is atomic with one winner under concurrency",
+    "IO-4": "a lifecycle key never verifies a launch envelope: the launch verifier resolves key_id against the launch ring only; exercised by the package tests with a distinct lifecycle fixture key"
+  },
+  "fixture_key": {
+    "key_id": "launch-fixture-2026-09",
+    "private_key_seed_base64url": "1AvP0ojNDdGqd9XfBNM5bHgB1mlk-V8DJJRR6fATXwo",
+    "public_key_base64url": "gobw5lRAjEugj0wSozgm-1xkOJsRUp7tJGLxHwTrHKg"
+  },
+  "fixtures": [
+    {
+      "subject": "linked",
+      "operation": "session.create",
+      "launch_id": "77777777-7777-4777-8777-777777777777",
+      "payload_base64url": "eyJhcHBfaWQiOiI1NTU1NTU1NS01NTU1LTQ1NTUtODU1NS01NTU1NTU1NTU1NTUiLCJhcHBfdmVyc2lvbl9pZCI6IjY2NjY2NjY2LTY2NjYtNDY2Ni04NjY2LTY2NjY2NjY2NjY2NiIsImF1ZGllbmNlIjoiaHR0cHM6Ly9tb29uLmV4YW1wbGUiLCJleHBpcmVzX2F0IjoiMjAyNi0wOS0wMlQxMDowMTowMC4wMDBaIiwiaXNzdWVkX2F0IjoiMjAyNi0wOS0wMlQxMDowMDowMC4wMDBaIiwiaXNzdWVyIjoiaHR0cHM6Ly9hdHVtLmV4YW1wbGUiLCJrZXlfaWQiOiJsYXVuY2gtZml4dHVyZS0yMDI2LTA5IiwibGF1bmNoIjp7ImxhdW5jaF9pZCI6Ijc3Nzc3Nzc3LTc3NzctNDc3Ny04Nzc3LTc3Nzc3Nzc3Nzc3NyIsInJvdXRlX2lkIjoicmVhZGluZ3MifSwib3BlcmF0aW9uIjoic2Vzc2lvbi5jcmVhdGUiLCJwcm9maWxlIjoiYXR1bS5hcHAtbGF1bmNoLzEiLCJwcm90b2NvbF92ZXJzaW9uIjowLCJwdXJwb3NlIjoiYXBwX2xhdW5jaCIsInN1YmplY3QiOnsiaW5zdGFsbGF0aW9uX2lkIjoiODg4ODg4ODgtODg4OC00ODg4LTg4ODgtODg4ODg4ODg4ODg4IiwibGlua19lcG9jaCI6MSwibGlua19zdGF0ZSI6ImxpbmtlZCIsInBhaXJ3aXNlX3N1YmplY3QiOiJwc19kOG0xamZWOG9sRFA3aGR6NHZ3NktuNVRzMHdUZkM3ekUzbzlKMHAyUXdFIn19",
+      "signature_base64url": "PRhVx7OME-7sKwFLw_CRaBUPazVO2vrmvu9Y8_oCy8ouHs0hv3RiJ34-obp3gJPbaFPKyyNApvMAi4JaAjKvAA"
+    },
+    {
+      "subject": "shadow",
+      "operation": "session.create",
+      "launch_id": "99999999-9999-4999-8999-999999999999",
+      "payload_base64url": "eyJhcHBfaWQiOiI1NTU1NTU1NS01NTU1LTQ1NTUtODU1NS01NTU1NTU1NTU1NTUiLCJhcHBfdmVyc2lvbl9pZCI6IjY2NjY2NjY2LTY2NjYtNDY2Ni04NjY2LTY2NjY2NjY2NjY2NiIsImF1ZGllbmNlIjoiaHR0cHM6Ly9tb29uLmV4YW1wbGUiLCJleHBpcmVzX2F0IjoiMjAyNi0wOS0wMlQxMDowMTowMC4wMDBaIiwiaXNzdWVkX2F0IjoiMjAyNi0wOS0wMlQxMDowMDowMC4wMDBaIiwiaXNzdWVyIjoiaHR0cHM6Ly9hdHVtLmV4YW1wbGUiLCJrZXlfaWQiOiJsYXVuY2gtZml4dHVyZS0yMDI2LTA5IiwibGF1bmNoIjp7ImxhdW5jaF9pZCI6Ijk5OTk5OTk5LTk5OTktNDk5OS04OTk5LTk5OTk5OTk5OTk5OSIsInJvdXRlX2lkIjoiY2hhdCJ9LCJvcGVyYXRpb24iOiJzZXNzaW9uLmNyZWF0ZSIsInByb2ZpbGUiOiJhdHVtLmFwcC1sYXVuY2gvMSIsInByb3RvY29sX3ZlcnNpb24iOjAsInB1cnBvc2UiOiJhcHBfbGF1bmNoIiwic3ViamVjdCI6eyJpbnN0YWxsYXRpb25faWQiOiJhYWFhYWFhYS1hYWFhLTRhYWEtOGFhYS1hYWFhYWFhYWFhYWEiLCJsaW5rX3N0YXRlIjoic2hhZG93IiwicGFpcndpc2Vfc3ViamVjdCI6InBzX1FtM3hON3ZLMnBMdzhzVDF5QmM0ZEVmNWdIajZrTW45clV2MHdYejJhQmMifX0",
+      "signature_base64url": "GTqMCBoM7lCn8EO0eLRzLikGtMFX1x0aH5T8_v6y7Ihn1jOpi85R-r5q_BQtnaUlESC7gKrdkpfiOuoNEk_WAA"
+    }
+  ],
+  "mandatory_negative_vectors": [
+    "altered signature",
+    "unknown key_id",
+    "lifecycle key presented for a launch envelope",
+    "wrong audience",
+    "wrong issuer",
+    "expired envelope",
+    "issued_at beyond skew",
+    "TTL over 60 seconds",
+    "wrong profile",
+    "operation outside session.create",
+    "purpose other than app_launch",
+    "wrong app_id",
+    "wrong app_version_id",
+    "wrong route_id",
+    "padded base64url",
+    "non-alphabet base64url",
+    "wrong signature length",
+    "duplicate signed JSON key",
+    "invalid UTF-8",
+    "BOM",
+    "trailing JSON data",
+    "outer launch_id mismatch",
+    "outer key_id mismatch",
+    "legacy UUID pairwise subject",
+    "byte change with identical JSON meaning",
+    "signature from the lifecycle signing domain",
+    "path in place of route_id",
+    "route_id shaped like a path",
+    "linked subject without link_epoch",
+    "shadow subject with link_epoch",
+    "global user id claim",
+    "email or phone claim",
+    "display name claim",
+    "non-zero protocol_version",
+    "key_id outside visible ASCII 1-128 bounds",
+    "decoded payload over 4096 bytes",
+    "origin outside the canonical ASCII grammar",
+    "IP literal or numeric-final host"
+  ]
+}

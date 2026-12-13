@@ -1,26 +1,16 @@
 # `@anka-ventures/expert-atum-devkit`
 
 Development-only CLI (`atum-app`) and plain `node:http` starter template for
-Atum ecosystem apps.
-
-> **S1 status — partial: static checks, webhook and unauthenticated behaviour only.**
->
-> Until `@atum-platform/app-protocol >= 0.2.0` ships in Slice S2, the starter
-> template's protected handlers (launch redemption, lifecycle callbacks, and
-> session-required pages) stay **closed** and return fixed refusals. `atum-app verify`
-> executes Level 1 checks (`S1`, `S2`, `S7`, `S8`, `H2` missing/malformed code,
-> `H3` refusal, `H5` off-origin links, `H6` Bot API webhook against a loopback
-> mock, and `H7` guest view) and reports every Level 2 check requiring verified
-> sessions or 0.2.0 schemas as `unavailable: needs app-protocol >= 0.2.0`.
-> `atum-app handoff` is **blocked** in S1 and never emits a submission bundle.
+Atum ecosystem apps with full Level 2 conformance (`@atum-platform/app-protocol@0.2.0`).
 
 ## Commands
 
 | Command | Purpose |
 | --- | --- |
 | `atum-app init [dir] --bootstrap-dir <dir>` | Scaffold a new plain `node:http` Atum app, verify and vendor the three pre-npm bootstrap archives into `vendor/atum/`, write `vendor/atum/OWNED.json`, and generate `package-lock.json`. |
-| `atum-app verify [--url <base>]` | Run conformance checks against the app (starting it locally or attaching to `--url`) with a loopback mock Atum Bot API and write `atum/conformance-report.json`. |
-| `atum-app handoff` | Blocked in S1 (`needs app-protocol >= 0.2.0`). In S2, validates inputs and writes `atum/submission/`. |
+| `atum-app verify [--url <base>]` | Run full L2 static (`S1`–`S10`, `S11` `platform_side`) and runtime (`H1`–`H8`) conformance checks against a dual-transport loopback mock Atum platform (v1 + v2 Bot API) and write strict `atum/conformance-report.json`. |
+| `atum-app verify --attest --deployed-revision <rev> [--runner <id>] [--out <file>]` | Emit independent `atum.app-conformance-evidence/1` bound to deployed revision, submission digest, runner identity, devkit/protocol integrity, and all vector SHA-256 digests (refuses if any required probe is not `pass`). |
+| `atum-app handoff [--out <dir>]` | Recompute every submission input hash, asset hash, vector hash, git revision/cleanliness, devkit version, and protocol version/integrity against `atum/conformance-report.json`; refuse on any mismatch or dirty tree; emit `atum/submission/` for `app-promote plan --submission`. |
 | `atum-app doctor [--use-registry]` | Verify app-local package resolution and `vendor/atum/OWNED.json` integrity, or switch vendored archives to npm registry specs safely after verification in a temporary directory. |
 
 ## Pre-npm bootstrap
@@ -32,7 +22,7 @@ bootstrap bundle once inside `expert-app-sdk`:
 ```sh
 node scripts/build-devkit-bootstrap.mjs --out /tmp/atum-bootstrap --local-pack
 # or, with an exact CI release archive verified against release/app-protocol/reference.json:
-node scripts/build-devkit-bootstrap.mjs --out /tmp/atum-bootstrap --protocol-archive /path/to/atum-platform-app-protocol-0.1.0.tgz
+node scripts/build-devkit-bootstrap.mjs --out /tmp/atum-bootstrap --protocol-archive /path/to/atum-platform-app-protocol-0.2.0.tgz
 ```
 
 Then, in any clean directory outside the SDK checkout:
@@ -43,6 +33,10 @@ npx atum-app init ./my-app --bootstrap-dir /tmp/atum-bootstrap
 cd my-app
 npm ci --ignore-scripts
 npm run atum:verify
+npm test
+git init && git add . && git commit -m "initial"
+npm run atum:verify
+npm run atum:handoff
 ```
 
 ## Scope limit

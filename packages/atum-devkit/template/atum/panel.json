@@ -1,14 +1,14 @@
 {
-  "default_page": "library",
+  "profile": "atum.app-panel/1",
+  "default_page": "account",
   "pages": [
     {
-      "route_id": "library"
+      "route_id": "account",
+      "glyph": "user-circle"
     },
     {
-      "route_id": "account"
-    },
-    {
-      "route_id": "settings"
+      "route_id": "settings",
+      "glyph": "gear"
     }
   ]
 }

@@ -25,19 +25,34 @@ This repository keeps that source unchanged, isolated from the SDK workspaces.
   `repository`. That field is added because npm trusted publishing requires
   `repository.url` to match the publishing GitHub repository exactly. In CI it
   must name `GITHUB_REPOSITORY`.
-- All 56 tests pass. The build and typecheck use the reviewed direct
-  versions: Zod 4.6.6, TypeScript 5.9.3, Vitest 4.0.3 and `@types/node`
-  24.10.0. The transitive versions match the reviewed build.
+- All 105 tests pass. The build and typecheck use the reviewed direct
+  versions: Zod 4.6.6, `@noble/hashes` 1.8.0, TypeScript 5.9.3, Vitest 4.0.3
+  and `@types/node` 24.10.0. The transitive versions match the reviewed build.
 - The archive from `npm pack` holds exactly the reviewed files. Every file
   except `package.json` is byte-identical to the reviewed archive, and the
   manifest differs only by `repository`.
 - The archive digest matches `release.sha256`, and the uncompressed tar digest
   matches `release.tarSha256`.
 - A new consumer outside the repository installs the archive and gets
-  Zod 4.6.6 from the npm registry. It checks every vector through ESM and CommonJS, and typechecks
-  with `nodenext` (ESM and CommonJS) and `bundler` resolution.
+  Zod 4.6.6 and `@noble/hashes` 1.8.0 from the npm registry. It checks the
+  shipped vectors (including `bot-api-wire-1.json`, `app-launch-v1.json`,
+  `app-launch-v2-exchange.json`, `lifecycle-v2.json`, `public-urls.json`,
+  `app-manage-v1.json`, `app-panel-v1.json`, and `look-pack-v1.json`) through
+  ESM and CommonJS, and typechecks with `nodenext` (ESM and CommonJS) and
+  `bundler` resolution.
 
-The reviewed and release digests for 0.1.0:
+The reviewed and release digests for 0.2.0 (current):
+
+| Archive | SHA-256 |
+| --- | --- |
+| Reviewed archive | `8c70806dc5b4d89b317f800b75c2a7137458dd7db89c1569c8b65d65d862ace8` |
+| Release archive (`npm pack`, official Node.js 24.21.0) | `4aafed5bdf388b1b5394d156b1c3ada008734ac18aff3c54b7229af1f7c228f1` |
+| Release tar stream (uncompressed) | `1a0efaef59d1cfde50cde78fa60a88d1985feec8776cda089a61d34b8df6f9ac` |
+
+The 0.2.0 release integrity is
+`sha512-ZkheBGtygIUpZIEo3BgeNTvBQCKwVhgia7aImBUFiJW7v+m5WbS0lOjDVnM0g8/QaSl3GN7Y4ZhXyHJTm7AJHw==`.
+
+Historical reviewed and release digests for 0.1.0:
 
 | Archive | SHA-256 |
 | --- | --- |
@@ -45,11 +60,11 @@ The reviewed and release digests for 0.1.0:
 | Release archive (`npm pack`, Node.js 24.21.0) | `2d9067aa6a70742c7617e814a57ca1d0348fbf07ba6f4836707cb684f0e4937f` |
 | Release tar stream (uncompressed) | `aec1786eb25bbd57a200d8edf16a7ab2d155385fdf4c88f3330d81280f21e864` |
 
-The release integrity is
+The 0.1.0 release integrity is
 `sha512-rCRBhQ7vG4uWNGby4IQjzhJGFnP2UGqlTuCaCYYQzpSLyCARvt+lF4yGJRhwKo57YjReXEEP3RRuiaWfEeQWtQ==`.
 The tar stream is the same with other npm versions. The gzip bytes depend on
 the zlib bundled with Node.js, so reproduce the archive digest with
-Node.js 24.21.0, which bundles npm 11.19.0.
+official Node.js 24.21.0, which bundles npm 11.19.0.
 
 ## Verify locally
 

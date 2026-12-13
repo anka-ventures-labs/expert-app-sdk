@@ -1,13 +1,8 @@
 {
   "name": "@atum-platform/app-protocol",
-  "version": "0.1.0",
-  "description": "Atum app protocol: public Bot API wire schemas, behavioural vectors and rejection reasons",
+  "version": "0.2.0",
+  "description": "Atum app protocol: public wire schemas, signed launch and lifecycle verifiers, surface/panel/manage/about/look/submission contracts, behavioural vectors and rejection reasons",
   "license": "Apache-2.0",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/anka-ventures-labs/expert-app-sdk.git",
-    "directory": "release/app-protocol/package"
-  },
   "type": "module",
   "main": "./dist/cjs/index.js",
   "module": "./dist/esm/index.js",
@@ -24,7 +19,16 @@
       },
       "default": "./dist/cjs/index.js"
     },
+    "./vectors/manifest.json": "./vectors/manifest.json",
     "./vectors/bot-api-wire-1.json": "./vectors/bot-api-wire-1.json",
+    "./vectors/app-launch-v1.json": "./vectors/app-launch-v1.json",
+    "./vectors/app-launch-v2.json": "./vectors/app-launch-v2.json",
+    "./vectors/app-launch-v2-exchange.json": "./vectors/app-launch-v2-exchange.json",
+    "./vectors/lifecycle-v2.json": "./vectors/lifecycle-v2.json",
+    "./vectors/public-urls.json": "./vectors/public-urls.json",
+    "./vectors/app-manage-v1.json": "./vectors/app-manage-v1.json",
+    "./vectors/app-panel-v1.json": "./vectors/app-panel-v1.json",
+    "./vectors/look-pack-v1.json": "./vectors/look-pack-v1.json",
     "./package.json": "./package.json"
   },
   "files": [
@@ -34,10 +38,18 @@
     "LICENSE",
     "NOTICE"
   ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && tsc -p tsconfig.cjs.json && cp cjs-package.json dist/cjs/package.json",
+    "prepack": "npm run build",
+    "prepare": "pnpm run build",
+    "test": "vitest run"
+  },
   "engines": {
     "node": ">=20.9.0"
   },
   "dependencies": {
+    "@noble/hashes": "1.8.0",
     "zod": "4.6.6"
   },
   "devDependencies": {
@@ -48,9 +60,9 @@
   "publishConfig": {
     "access": "public"
   },
-  "scripts": {
-    "typecheck": "tsc --noEmit",
-    "build": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json && tsc -p tsconfig.cjs.json && cp cjs-package.json dist/cjs/package.json",
-    "test": "vitest run"
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anka-ventures-labs/expert-app-sdk.git",
+    "directory": "release/app-protocol/package"
   }
 }

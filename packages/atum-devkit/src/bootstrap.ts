@@ -219,6 +219,7 @@ export function readOwnedVendorManifest(appDir: string): OwnedVendorManifest | n
 export interface ProtocolProvenance {
   readonly integrity: string | null;
   readonly archiveSha256: string | null;
+  readonly tarSha256: string | null;
   readonly mode: "release" | "local-pack" | "registry" | "unknown";
   readonly resolved: string | null;
 }
@@ -261,6 +262,7 @@ function annotateLocalFileProtocol(
       return {
         integrity: lockIntegrity ?? ownedEntry.integrity,
         archiveSha256: ownedEntry.sha256,
+        tarSha256: ownedEntry.tarSha256 ?? null,
         mode: ownedEntry.mode ?? owned.protocol_mode,
         resolved: resolvedFileSpec,
       };
@@ -268,22 +270,51 @@ function annotateLocalFileProtocol(
   }
 
   let archiveSha256: string | null = null;
+  let tarSha256: string | null = null;
+  let computedIntegrity: string | null = lockIntegrity;
   try {
     const candidatePath = resolve(resolvedAppDir, relPath);
     const stat = lstatSync(candidatePath);
     if (stat.isFile()) {
-      archiveSha256 = sha256Hex(readFileSync(candidatePath));
+      const bytes = readFileSync(candidatePath);
+      archiveSha256 = sha256Hex(bytes);
+      tarSha256 = sha256Hex(gunzipSync(bytes));
+      if (!computedIntegrity) computedIntegrity = sha512Integrity(bytes);
     }
   } catch {
     archiveSha256 = null;
+    tarSha256 = null;
   }
 
   return {
-    integrity: lockIntegrity,
+    integrity: computedIntegrity,
     archiveSha256,
+    tarSha256,
     mode: "local-pack",
     resolved: resolvedFileSpec,
   };
+}
+
+export function resolvePackageLockIntegrity(appDir: string, packageName: string): string | null {
+  const lock = readRegularJson(join(resolve(appDir), "package-lock.json")) as {
+    packages?: Record<string, { integrity?: unknown; resolved?: unknown }>;
+  } | null;
+  const entry = lock?.packages?.[`node_modules/${packageName}`];
+  if (typeof entry?.integrity === "string" && entry.integrity.length > 0) {
+    return entry.integrity;
+  }
+  if (typeof entry?.resolved === "string" && entry.resolved.startsWith("file:")) {
+    const rel = entry.resolved.slice("file:".length);
+    try {
+      const target = resolve(appDir, rel);
+      if (lstatSync(target).isFile()) {
+        return sha512Integrity(readFileSync(target));
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 /**
@@ -327,6 +358,7 @@ export function resolveProtocolProvenance(appDir: string): ProtocolProvenance {
       return {
         integrity,
         archiveSha256: null,
+        tarSha256: null,
         mode: "registry",
         resolved,
       };
@@ -341,6 +373,7 @@ export function resolveProtocolProvenance(appDir: string): ProtocolProvenance {
     return {
       integrity,
       archiveSha256: null,
+      tarSha256: null,
       mode: "registry",
       resolved: null,
     };
@@ -355,6 +388,7 @@ export function resolveProtocolProvenance(appDir: string): ProtocolProvenance {
   return {
     integrity: null,
     archiveSha256: null,
+    tarSha256: null,
     mode: "unknown",
     resolved: null,
   };

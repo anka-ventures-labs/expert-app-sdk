@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { AppRouteIdSchema } from "./app-launch-wire.js";
 import { APP_PANEL_GLYPHS } from "./app-panel-glyphs.js";
 import {
   BotApiReplyTargetSchema,
@@ -151,6 +152,51 @@ export const BotApiCapabilitiesResultSchema = z.strictObject({
   features: z.array(BotApiFeatureNameSchema).max(8),
 });
 
+// --- Static Negotiated `starter_chips` Schema -------------------------------
+
+const localizedStarterLabelSchema = z.strictObject({
+  vi: singleLine(BOT_API_CHIPS_MAX_LABEL_UTF16),
+  en: singleLine(BOT_API_CHIPS_MAX_LABEL_UTF16),
+});
+
+const localizedStarterReplyTextSchema = z.strictObject({
+  vi: singleLine(256),
+  en: singleLine(256),
+});
+
+export const AppStarterChipActionSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("reply"),
+    text: localizedStarterReplyTextSchema,
+  }),
+  z.strictObject({
+    kind: z.literal("route"),
+    route_id: AppRouteIdSchema,
+  }),
+]);
+
+export const AppStarterChipSchema = z.strictObject({
+  id: BotApiChipIdSchema,
+  label: localizedStarterLabelSchema,
+  tone: BotApiChipToneSchema.optional(),
+  icon: BotApiChipIconSchema.optional(),
+  action: AppStarterChipActionSchema,
+});
+
+export const AppStarterChipsSchema = z
+  .array(AppStarterChipSchema)
+  .min(1)
+  .max(BOT_API_CHIPS_MAX_COUNT)
+  .superRefine((chips, ctx) => {
+    const seen = new Set<string>();
+    chips.forEach((chip, index) => {
+      if (seen.has(chip.id)) {
+        ctx.addIssue({ code: "custom", path: [index, "id"], message: "starter chip ids must be unique" });
+      }
+      seen.add(chip.id);
+    });
+  });
+
 export type BotApiAllowedUpdateKind = z.infer<typeof BotApiAllowedUpdateKindSchema>;
 export type BotApiChipTone = z.infer<typeof BotApiChipToneSchema>;
 export type BotApiChipIcon = z.infer<typeof BotApiChipIconSchema>;
@@ -158,3 +204,4 @@ export type BotApiSetChatChipInput = z.infer<typeof BotApiSetChatChipInputSchema
 export type BotApiSetChatChipsRequest = z.infer<typeof BotApiSetChatChipsRequestSchema>;
 export type BotApiSetChatChipsResult = z.infer<typeof BotApiSetChatChipsResultSchema>;
 export type BotApiCapabilitiesResult = z.infer<typeof BotApiCapabilitiesResultSchema>;
+export type AppStarterChip = z.infer<typeof AppStarterChipSchema>;

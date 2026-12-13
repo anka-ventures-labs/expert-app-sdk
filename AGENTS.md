@@ -17,12 +17,12 @@ inventory and any omitted or blocked destinations in the handoff.
    route plus held-back destinations (`S8`).
 3. Edit `atum/surface.json`, `atum/about.json`, `atum/manage.json`,
    `atum/panel.json`, `atum/launch.json`, and `atum/look/` to match the real routes.
-4. Implement the pages and Bot API webhook handler (using `createAtumBotClient`
-   from `@anka-ventures/expert-atum/bot-api`).
-5. Run `npm run atum:verify` until all L1 checks pass (and all L2 checks once
-   `@atum-platform/app-protocol >= 0.2.0` lands in Slice S2).
-6. Run `atum-app handoff` (available in Slice S2 once full L2 checks pass on a
-   clean repository).
+4. Implement the pages, launch/lifecycle handlers, and Bot API webhook handler
+   (using `createAtumBotClient` from `@anka-ventures/expert-atum/bot-api`).
+5. Run `npm run atum:verify` until all L2 checks (`S1`–`S10`, `H1`–`H8`) pass
+   with zero failures and zero unavailable checks.
+6. Commit cleanly and run `npm run atum:handoff` to emit the strict
+   `atum.app-submission/1` bundle under `atum/submission/`.
 
 - Keep packages independently installable. The core runtime must install and
   import without Atum. Keep protocol integration in the Atum adapter.

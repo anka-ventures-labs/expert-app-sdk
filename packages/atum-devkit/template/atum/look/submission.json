@@ -1,10 +1,72 @@
 {
-  "profile": "atum.look-pack-submission/1",
-  "ground_asset": "ground.svg",
-  "tokens": {
-    "surface_bg": "#0f172a",
-    "surface_fg": "#f8fafc",
-    "accent_bg": "#1d4ed8",
-    "accent_fg": "#ffffff"
-  }
+  "profile": "atum.look-pack/1",
+  "name": {
+    "en": "{{APP_NAME}}",
+    "vi": "{{APP_NAME}}"
+  },
+  "accent": {
+    "light": "#1d4ed8",
+    "dark": "#60a5fa"
+  },
+  "chat": {
+    "background": {
+      "light": {
+        "tone": "light",
+        "base": "#f8fafc",
+        "layers": [
+          {
+            "asset": {
+              "file": "ground.svg"
+            },
+            "fit": "cover",
+            "tile_px": null,
+            "position": "center",
+            "opacity": 0.12
+          }
+        ]
+      },
+      "dark": {
+        "tone": "dark",
+        "base": "#0f172a",
+        "layers": [
+          {
+            "asset": {
+              "file": "ground.svg"
+            },
+            "fit": "cover",
+            "tile_px": null,
+            "position": "center",
+            "opacity": 0.25
+          }
+        ]
+      }
+    },
+    "tokens": {
+      "colors": {
+        "foreground": "#0f172a",
+        "background": "#f8fafc",
+        "owner_bubble": "#1e3a8a",
+        "app_bubble": "#1e293b",
+        "bubble_foreground": "#f8fafc",
+        "border": "#cbd5e1"
+      },
+      "radii": {
+        "owner_bubble": "xl-tail-end",
+        "app_bubble": "xl-tail-start",
+        "composer": "pill"
+      },
+      "fonts": {
+        "ui": "be-vietnam-pro",
+        "body": "be-vietnam-pro"
+      },
+      "composer": {
+        "fill": "#ffffff",
+        "ink": "#0f172a",
+        "action": "#1d4ed8",
+        "action_ink": "#ffffff"
+      }
+    }
+  },
+  "start_card": null,
+  "regions": {}
 }

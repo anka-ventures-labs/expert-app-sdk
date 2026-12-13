@@ -1,0 +1,274 @@
+import { randomBytes } from "node:crypto";
+import type { IncomingMessage } from "node:http";
+import type { AppConfig } from "./config.ts";
+
+export interface LocalBinding {
+  readonly key: string;
+  readonly accountId: string;
+  readonly displayLabel: string;
+  readonly protectedMarker: string;
+  readonly pairwiseSubject?: string | undefined;
+  bindingRevision: number;
+  linkEpoch: number;
+  state: "linked" | "disconnected";
+  unlinkedAt?: string | undefined;
+}
+
+export interface ProvisionalSession {
+  readonly sessionId: string;
+  readonly launchId: string;
+  readonly bindingKey: string;
+  readonly routeId: string;
+  readonly expiresAtMs: number;
+}
+
+export interface ActiveSession {
+  readonly sessionId: string;
+  readonly launchId: string;
+  readonly bindingKey: string;
+  readonly routeId: string;
+  readonly expiresAtMs: number;
+  revoked: boolean;
+}
+
+export type RequestSessionState =
+  | { readonly kind: "guest" }
+  | { readonly kind: "expired" }
+  | { readonly kind: "disconnected"; readonly session: ActiveSession; readonly binding: LocalBinding }
+  | { readonly kind: "linked"; readonly session: ActiveSession; readonly binding: LocalBinding };
+
+export interface AppliedLifecycleRecord {
+  readonly eventId: string;
+  readonly operation: "claim.redeemed" | "link.unlinked";
+  readonly appVersionId: string;
+  readonly appliedAt: string;
+}
+
+export interface AppStore {
+  readonly bindings: Map<string, LocalBinding>;
+  readonly provisionalSessions: Map<string, ProvisionalSession>;
+  readonly activeSessions: Map<string, ActiveSession>;
+  readonly launchToSessionId: Map<string, string>;
+  readonly appliedLifecycleEvents: Map<string, AppliedLifecycleRecord>;
+  getBotBinding(botId: string, userId: number): LocalBinding | undefined;
+  getPairwiseBinding(issuer: string, pairwiseSubject: string): LocalBinding | undefined;
+  reserveProvisionalSession(params: {
+    launchId: string;
+    bindingKey: string;
+    routeId: string;
+    ttlMs?: number;
+  }): ProvisionalSession;
+  activateProvisionalSession(launchId: string): ActiveSession;
+  revokeProvisionalSession(launchId: string): void;
+  getActiveSessionByLaunchId(launchId: string): ActiveSession | undefined;
+  disconnectByPairwiseSubject(pairwiseSubject: string, linkEpoch: number, revokedAt: string): boolean;
+  readSessionFromRequest(req: IncomingMessage): RequestSessionState;
+}
+
+export const SESSION_COOKIE_NAME = "atum_session";
+
+export function botBindingKey(botId: string, userId: number): string {
+  return `bot_api:${botId}:${userId}`;
+}
+
+export function pairwiseBindingKey(issuer: string, pairwiseSubject: string): string {
+  return `pairwise:${issuer}:${pairwiseSubject}`;
+}
+
+function parseCookieHeader(header: string | undefined): Map<string, string> {
+  const cookies = new Map<string, string>();
+  if (!header) return cookies;
+  for (const part of header.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    const value = part.slice(idx + 1).trim();
+    if (key) cookies.set(key, value);
+  }
+  return cookies;
+}
+
+export function createAppStore(config: AppConfig): AppStore {
+  const bindings = new Map<string, LocalBinding>();
+  const provisionalSessions = new Map<string, ProvisionalSession>();
+  const activeSessions = new Map<string, ActiveSession>();
+  const launchToSessionId = new Map<string, string>();
+  const appliedLifecycleEvents = new Map<string, AppliedLifecycleRecord>();
+
+  for (const seed of config.seedBindings) {
+    if (seed.botId !== undefined && seed.userId !== undefined) {
+      const key = botBindingKey(seed.botId, seed.userId);
+      bindings.set(key, {
+        key,
+        accountId: seed.accountId,
+        displayLabel: seed.displayLabel,
+        protectedMarker: seed.protectedMarker,
+        pairwiseSubject: seed.pairwiseSubject,
+        bindingRevision: seed.bindingRevision,
+        linkEpoch: seed.linkEpoch ?? 1,
+        state: "linked",
+      });
+    }
+    if (seed.pairwiseSubject !== undefined) {
+      const pKey = pairwiseBindingKey(config.issuer, seed.pairwiseSubject);
+      bindings.set(pKey, {
+        key: pKey,
+        accountId: seed.accountId,
+        displayLabel: seed.displayLabel,
+        protectedMarker: seed.protectedMarker,
+        pairwiseSubject: seed.pairwiseSubject,
+        bindingRevision: seed.bindingRevision,
+        linkEpoch: seed.linkEpoch ?? 1,
+        state: "linked",
+      });
+    }
+  }
+
+  function getBotBinding(botId: string, userId: number): LocalBinding | undefined {
+    return bindings.get(botBindingKey(botId, userId));
+  }
+
+  function getPairwiseBinding(issuer: string, pairwiseSubject: string): LocalBinding | undefined {
+    return bindings.get(pairwiseBindingKey(issuer, pairwiseSubject));
+  }
+
+  function reserveProvisionalSession(params: {
+    launchId: string;
+    bindingKey: string;
+    routeId: string;
+    ttlMs?: number;
+  }): ProvisionalSession {
+    const existingSessionId = launchToSessionId.get(params.launchId);
+    const existingActive = existingSessionId ? activeSessions.get(existingSessionId) : undefined;
+    if (existingActive && !existingActive.revoked) {
+      const reused: ProvisionalSession = {
+        sessionId: existingActive.sessionId,
+        launchId: existingActive.launchId,
+        bindingKey: existingActive.bindingKey,
+        routeId: existingActive.routeId,
+        expiresAtMs: existingActive.expiresAtMs,
+      };
+      provisionalSessions.set(params.launchId, reused);
+      return reused;
+    }
+
+    const existingProvisional = provisionalSessions.get(params.launchId);
+    if (existingProvisional) {
+      return existingProvisional;
+    }
+
+    const session: ProvisionalSession = {
+      sessionId: `sess_${randomBytes(24).toString("base64url")}`,
+      launchId: params.launchId,
+      bindingKey: params.bindingKey,
+      routeId: params.routeId,
+      expiresAtMs: Date.now() + (params.ttlMs ?? 30 * 60 * 1000),
+    };
+    provisionalSessions.set(params.launchId, session);
+    return session;
+  }
+
+  function activateProvisionalSession(launchId: string): ActiveSession {
+    const provisional = provisionalSessions.get(launchId);
+    if (!provisional) {
+      throw new Error(`No provisional session reserved for launch ${launchId}`);
+    }
+    provisionalSessions.delete(launchId);
+    const existing = activeSessions.get(provisional.sessionId);
+    if (existing && !existing.revoked) {
+      return existing;
+    }
+    const active: ActiveSession = {
+      sessionId: provisional.sessionId,
+      launchId: provisional.launchId,
+      bindingKey: provisional.bindingKey,
+      routeId: provisional.routeId,
+      expiresAtMs: provisional.expiresAtMs,
+      revoked: false,
+    };
+    activeSessions.set(active.sessionId, active);
+    launchToSessionId.set(launchId, active.sessionId);
+    return active;
+  }
+
+  function revokeProvisionalSession(launchId: string): void {
+    const provisional = provisionalSessions.get(launchId);
+    if (provisional) {
+      provisionalSessions.delete(launchId);
+      const active = activeSessions.get(provisional.sessionId);
+      if (active) {
+        active.revoked = true;
+      }
+    }
+    const mappedId = launchToSessionId.get(launchId);
+    if (mappedId) {
+      const active = activeSessions.get(mappedId);
+      if (active) {
+        active.revoked = true;
+      }
+    }
+  }
+
+  function getActiveSessionByLaunchId(launchId: string): ActiveSession | undefined {
+    const id = launchToSessionId.get(launchId);
+    if (!id) return undefined;
+    const session = activeSessions.get(id);
+    if (!session || session.revoked || session.expiresAtMs <= Date.now()) return undefined;
+    return session;
+  }
+
+  function disconnectByPairwiseSubject(
+    pairwiseSubject: string,
+    linkEpoch: number,
+    revokedAt: string,
+  ): boolean {
+    let matched = false;
+    for (const binding of bindings.values()) {
+      if (binding.pairwiseSubject === pairwiseSubject) {
+        if (linkEpoch >= binding.linkEpoch) {
+          binding.linkEpoch = linkEpoch;
+          binding.state = "disconnected";
+          binding.unlinkedAt = revokedAt;
+          matched = true;
+        }
+      }
+    }
+    return matched;
+  }
+
+  function readSessionFromRequest(req: IncomingMessage): RequestSessionState {
+    const cookies = parseCookieHeader(req.headers.cookie);
+    const sessionId = cookies.get(SESSION_COOKIE_NAME);
+    if (!sessionId) {
+      return { kind: "guest" };
+    }
+    const session = activeSessions.get(sessionId);
+    if (!session || session.revoked || session.expiresAtMs <= Date.now()) {
+      return { kind: "expired" };
+    }
+    const binding = bindings.get(session.bindingKey);
+    if (!binding) {
+      return { kind: "expired" };
+    }
+    if (binding.state === "disconnected") {
+      return { kind: "disconnected", session, binding };
+    }
+    return { kind: "linked", session, binding };
+  }
+
+  return {
+    bindings,
+    provisionalSessions,
+    activeSessions,
+    launchToSessionId,
+    appliedLifecycleEvents,
+    getBotBinding,
+    getPairwiseBinding,
+    reserveProvisionalSession,
+    activateProvisionalSession,
+    revokeProvisionalSession,
+    getActiveSessionByLaunchId,
+    disconnectByPairwiseSubject,
+    readSessionFromRequest,
+  };
+}

@@ -2,13 +2,24 @@
 
 ## Unreleased
 
+- Complete **Slice S2** for `@atum-platform/app-protocol@0.2.0`,
+  `@anka-ventures/expert-atum/bot-api`, and `@anka-ventures/expert-atum-devkit`:
+  - Export reviewed `@atum-platform/app-protocol@0.2.0` (105 tests, `@noble/hashes@1.8.0` +
+    `zod@4.6.6`, signed launch v1/v2 & lifecycle v2 verifiers, surface/about/manage/panel/
+    look/submission/report schemas, and all 9 pinned vector files) into `release/app-protocol/`.
+  - Add `redeemLaunch` (preserving `503` pending-signature `retry_after` metadata before
+    generic failure handling) and `authorizeLaunch` to `createAtumBotClient` in
+    `@anka-ventures/expert-atum/bot-api`, verified against `vectors/app-launch-v2-exchange.json`.
+  - Upgrade `@anka-ventures/expert-atum-devkit` and its starter template to full L2:
+    open v1/v2 launch (strict 6-step order), lifecycle v2, and protected/reviewed/manage
+    pages; full static (`S1`–`S10`, `S11` `platform_side`) and runtime (`H1`–`H8`) checks
+    against dual-transport loopback mock platform; strict `AppConformanceReportSchema`
+    reports; `atum-app verify --attest` (`atum.app-conformance-evidence/1`); and
+    `atum-app handoff` emitting verified `atum/submission/` bundles.
+
 - Add `@anka-ventures/expert-atum-devkit` (`packages/atum-devkit`, bin `atum-app`)
-  for Slice S1 (**partial: static checks, webhook and unauthenticated behaviour only**):
-  `init`, `verify` (L1 checks + explicit `unavailable: needs app-protocol >= 0.2.0`
-  for L2), `handoff` (explicitly blocked in S1), `doctor` (including `--use-registry`
-  with hash-verified owned-file cleanup), plain `node:http` starter template under
-  `dist/template/`, and standalone 3-archive pre-npm bootstrap script
-  `scripts/build-devkit-bootstrap.mjs`.
+  for Slice S1 (initial scaffold, L1 verification, `doctor --use-registry`, and
+  standalone 3-archive pre-npm bootstrap script `scripts/build-devkit-bootstrap.mjs`).
 
 - Add an isolated release path for `@atum-platform/app-protocol` 0.1.0 in
   `release/app-protocol`. It checks the packed archive against the reviewed

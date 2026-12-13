@@ -3,20 +3,19 @@ import { parseArgs } from "node:util";
 import { runDoctor } from "./doctor.js";
 import { runHandoff } from "./handoff.js";
 import { runInit } from "./init.js";
-import { S1_PARTIAL_NOTICE } from "./protocol.js";
 import { formatVerifySummary, runVerify } from "./verify.js";
 
 function printHelp(): void {
   process.stdout.write(
     [
-      `atum-app — Atum app starter and conformance CLI (Slice S1)`,
-      `Notice: ${S1_PARTIAL_NOTICE}`,
+      "atum-app — Atum app starter, local L2 conformance harness, and handoff CLI",
       "",
       "Usage:",
       "  atum-app init [dir] --bootstrap-dir <dir> [--slug <slug>] [--name <name>] [--origin <https-origin>] [--port <port>] [--skip-lock] [--force]",
       "  atum-app init [dir] --bootstrap-manifest <file> [...]",
-      "  atum-app verify [--dir <app-dir>] [--url <http-base>] [--origin <https-origin>]",
-      "  atum-app handoff                 (blocked in S1; requires app-protocol >= 0.2.0)",
+      "  atum-app verify [--dir <app-dir>] [--url <http-base>] [--origin <https-origin>] [--no-report]",
+      "  atum-app verify --attest --deployed-revision <sha-or-digest> [--runner <id>] [--out <file>] [--dir <app-dir>] [--url <http-base>]",
+      "  atum-app handoff [--dir <app-dir>] [--out <bundle-dir>]",
       "  atum-app doctor [--dir <app-dir>] [--use-registry [--registry <url>] [--protocol-version <ver>] [--adapter-version <ver>] [--devkit-version <ver>] [--min-adapter-version <ver>]]",
       "",
     ].join("\n"),
@@ -75,6 +74,10 @@ async function main(): Promise<void> {
         url: { type: "string" },
         origin: { type: "string" },
         "no-report": { type: "boolean", default: false },
+        attest: { type: "boolean", default: false },
+        "deployed-revision": { type: "string" },
+        runner: { type: "string" },
+        out: { type: "string" },
       },
     });
     const result = await runVerify({
@@ -82,16 +85,47 @@ async function main(): Promise<void> {
       url: values.url,
       origin: values.origin,
       writeReport: !values["no-report"],
+      attest: values.attest,
+      deployedRevision: values["deployed-revision"],
+      runnerIdentity: values.runner,
+      attestOut: values.out,
     });
-    process.stdout.write(formatVerifySummary(result.report, result.reportPath));
+    process.stdout.write(
+      formatVerifySummary(result.report, result.reportPath, result.evidencePath, result.evidenceSha256),
+    );
     process.exitCode = result.exitCode;
     return;
   }
 
   if (command === "handoff") {
-    const result = runHandoff();
-    process.stderr.write(`${result.message}\n`);
-    process.exitCode = 1;
+    const { values } = parseArgs({
+      args: rest,
+      allowPositionals: false,
+      options: {
+        dir: { type: "string" },
+        out: { type: "string" },
+      },
+    });
+    const result = runHandoff({
+      appDir: values.dir ?? process.cwd(),
+      outDir: values.out,
+    });
+    if (!result.ok) {
+      process.stderr.write(`${result.message}\n`);
+      process.exitCode = 1;
+      return;
+    }
+    process.stdout.write(
+      [
+        `Handoff bundle written to ${result.bundleDir}`,
+        `Submission digest: ${result.submissionDigest}`,
+        `Report SHA-256: ${result.reportSha256}`,
+        `App revision: ${result.appRevision} (clean)`,
+        `Protocol: @atum-platform/app-protocol@${result.protocolVersion} (mode: ${result.protocolMode})`,
+        "",
+      ].join("\n"),
+    );
+    process.exitCode = 0;
     return;
   }
 

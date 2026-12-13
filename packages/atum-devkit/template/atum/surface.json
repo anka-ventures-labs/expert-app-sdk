@@ -1,108 +1,90 @@
 {
   "declared_origin": "{{APP_ORIGIN}}",
-  "routes": [
+  "panel_menu": [
     {
       "id": "chat",
-      "path": "/chat",
-      "label": {
-        "en": "Chat",
-        "vi": "Trò chuyện"
-      },
+      "label_vi": "Trò chuyện",
+      "label_en": "Chat",
       "icon": "chat-circle",
-      "placements": [
-        "panel_menu"
-      ],
-      "requires_session": false,
-      "ios_reviewed": true
+      "path": "/chat"
     },
     {
       "id": "library",
-      "path": "/library",
-      "label": {
-        "en": "Library",
-        "vi": "Thư viện"
-      },
+      "label_vi": "Thư viện",
+      "label_en": "Library",
       "icon": "book-open-text",
-      "placements": [
-        "panel_menu",
-        "composer_actions"
-      ],
-      "requires_session": true,
-      "ios_reviewed": false,
-      "variants": {
-        "ios_reviewed": "library-reader"
+      "path": "/library",
+      "ios_route": {
+        "id": "library-reader",
+        "path": "/reader/library"
       }
     },
     {
-      "id": "library-reader",
-      "path": "/reader/library",
-      "label": {
-        "en": "Library Reader",
-        "vi": "Đọc thư viện"
-      },
-      "icon": "book-open",
-      "placements": [],
-      "requires_session": true,
-      "ios_reviewed": true,
-      "reader_for": "library"
-    },
-    {
       "id": "account",
-      "path": "/account",
-      "label": {
-        "en": "Account",
-        "vi": "Tài khoản"
-      },
+      "label_vi": "Tài khoản",
+      "label_en": "Account",
       "icon": "user-circle",
-      "placements": [
-        "panel_menu"
-      ],
-      "requires_session": true,
-      "ios_reviewed": true
+      "path": "/account"
     },
     {
       "id": "settings",
-      "path": "/settings",
-      "label": {
-        "en": "Settings",
-        "vi": "Cài đặt"
-      },
+      "label_vi": "Cài đặt",
+      "label_en": "Settings",
       "icon": "gear",
-      "placements": [
-        "panel_menu"
-      ],
-      "requires_session": true,
-      "ios_reviewed": true
+      "path": "/settings"
     }
   ],
   "composer_actions": [
     {
-      "route_id": "library",
-      "label": {
-        "en": "Open library",
-        "vi": "Mở thư viện"
-      },
-      "icon": "book-open-text"
+      "id": "library",
+      "label_vi": "Thư viện",
+      "label_en": "Library",
+      "icon": "book-open-text",
+      "path": "/library",
+      "ios_route": {
+        "id": "library-reader",
+        "path": "/reader/library"
+      }
     }
+  ],
+  "chat_chips": true,
+  "ios_non_commerce_route_ids": [
+    "chat",
+    "library-reader",
+    "account",
+    "settings"
   ],
   "starter_chips": [
     {
-      "id": "starter-overview",
+      "id": "starter_overview",
       "label": {
-        "en": "What can {{APP_NAME}} help with?",
-        "vi": "{{APP_NAME}} có thể giúp gì?"
+        "vi": "Hỏi {{APP_NAME}}",
+        "en": "Ask {{APP_NAME}}"
       },
-      "prompt": "Give me a quick overview of what you can help with.",
-      "icon": "sparkle"
+      "icon": "sparkle",
+      "action": {
+        "kind": "reply",
+        "text": {
+          "vi": "Hãy giới thiệu nhanh bạn có thể giúp gì.",
+          "en": "Give me a quick overview of what you can help with."
+        }
+      }
     },
     {
-      "id": "starter-library",
+      "id": "starter_library",
       "label": {
-        "en": "Summarize my library",
-        "vi": "Tóm tắt thư viện của tôi"
+        "vi": "Mở thư viện",
+        "en": "Open library"
       },
-      "prompt": "Summarize the recent notes in my library.",
-      "icon": "book-open-text"
+      "icon": "book-open-text",
+      "action": {
+        "kind": "route",
+        "route_id": "library-reader"
+      }
     }
-  ]
+  ],
+  "manage": {
+    "account_route_id": "account",
+    "settings_route_id": "settings"
+  }
 }

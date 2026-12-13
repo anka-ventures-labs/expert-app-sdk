@@ -1,39 +1,463 @@
+import { createPublicKey, randomUUID, verify, type KeyObject } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { AppLaunchCodeSchema } from "@atum-platform/app-protocol";
+import { createAtumBotClient } from "@anka-ventures/expert-atum/bot-api";
+import {
+  APP_LAUNCH_PROFILE,
+  APP_LAUNCH_V2_PROFILE,
+  AppLaunchCodeSchema,
+  AppLaunchEnvelopeWireSchema,
+  AppLaunchV2WireSchema,
+  AppRouteIdSchema,
+  appLaunchSigningInput,
+  appLaunchV2SigningInput,
+  decodeAppLaunchPayloadBytes,
+  parseAppLaunchEnvelope,
+  parseAppLaunchV2Envelope,
+  parsePreservedJsonFrame,
+} from "@atum-platform/app-protocol";
+import type { AppConfig } from "./config.ts";
+import { SESSION_COOKIE_NAME, type ActiveSession, type AppStore } from "./store.ts";
 
-/**
- * S1 protected launch handler — intentionally CLOSED until @atum-platform/app-protocol >= 0.2.0
- * ships launch verifiers in Slice S2. Never mints a session cookie or fakes verification.
- */
-export function handleLaunch(req: IncomingMessage, res: ServerResponse): void {
-  const url = new URL(req.url ?? "/", "http://127.0.0.1");
-  const code = url.searchParams.get("code");
+const BOT_API_PRODUCTION_ORIGIN = "https://api.atumplatform.com";
 
-  if (!code || !AppLaunchCodeSchema.safeParse(code).success) {
-    res.writeHead(400, {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
-    });
-    res.end(
-      JSON.stringify({
-        ok: false,
-        error: "invalid_launch_code",
-        message: "Missing or malformed launch code.",
+export type LaunchExecutionStep =
+  | "redeem"
+  | "verify_bytes"
+  | "parse_payload"
+  | "check_binding"
+  | "reserve_provisional"
+  | "authorize"
+  | "activate_cookie"
+  | "revoke_provisional";
+
+export interface LaunchObserver {
+  onStep(step: LaunchExecutionStep): void;
+}
+
+export interface LaunchRuntimeOptions {
+  readonly fetch?: typeof fetch | undefined;
+  readonly observer?: LaunchObserver | undefined;
+  readonly now?: (() => Date) | undefined;
+  readonly retryDelayMs?: ((retryAfterSeconds: number) => number) | undefined;
+}
+
+export interface LaunchOutcome {
+  readonly ok: boolean;
+  readonly status: number;
+  readonly error?: string | undefined;
+  readonly redirectTo?: string | undefined;
+  readonly session?: ActiveSession | undefined;
+}
+
+export interface LaunchRuntime {
+  executeLaunch(params: { code: string; routeId?: string | undefined }): Promise<LaunchOutcome>;
+  handle(req: IncomingMessage, res: ServerResponse): Promise<void>;
+}
+
+function createTransportFetch(
+  loopbackOrigin: string | undefined,
+  baseFetch: typeof fetch = fetch,
+): typeof fetch {
+  if (!loopbackOrigin) return baseFetch;
+  const target = new URL(loopbackOrigin);
+  return (input, init) => {
+    const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const parsed = new URL(rawUrl);
+    if (parsed.origin === BOT_API_PRODUCTION_ORIGIN) {
+      parsed.protocol = target.protocol;
+      parsed.host = target.host;
+    }
+    return baseFetch(parsed, init);
+  };
+}
+
+function buildKeyRing(rawMap: ReadonlyMap<string, string>): ReadonlyMap<string, KeyObject> {
+  const keys = new Map<string, KeyObject>();
+  for (const [keyId, pubBase64Url] of rawMap.entries()) {
+    keys.set(
+      keyId,
+      createPublicKey({
+        key: Buffer.concat([
+          Buffer.from("302a300506032b6570032100", "hex"),
+          Buffer.from(pubBase64Url, "base64url"),
+        ]),
+        format: "der",
+        type: "spki",
       }),
     );
-    return;
   }
+  return keys;
+}
 
-  res.writeHead(503, {
+function writeJsonRefusal(res: ServerResponse, status: number, error: string, message: string): void {
+  res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
   });
-  res.end(
-    JSON.stringify({
-      ok: false,
-      error: "launch_verification_unavailable",
-      message:
-        "Protected launch verification is closed in S1 until @atum-platform/app-protocol >= 0.2.0 ships in S2.",
-    }),
-  );
+  res.end(JSON.stringify({ ok: false, error, message }));
+}
+
+export function createLaunchRuntime(
+  config: AppConfig,
+  store: AppStore,
+  options: LaunchRuntimeOptions = {},
+): LaunchRuntime {
+  const launchKeyRing = buildKeyRing(config.launchKeys);
+  const transportFetch = createTransportFetch(config.botApiTransportUrl, options.fetch ?? fetch);
+  const botClient = createAtumBotClient({
+    token: config.botToken,
+    fetch: transportFetch,
+  });
+  const inFlightByLaunchId = new Map<string, Promise<LaunchOutcome>>();
+  const allowedSessionRoutes = new Set(config.sessionRouteIds);
+
+  const observe = (step: LaunchExecutionStep): void => {
+    options.observer?.onStep(step);
+  };
+
+  const verifyLaunchSignature = (signingInput: Uint8Array, signature: string, keyId: string): boolean => {
+    const publicKey = launchKeyRing.get(keyId);
+    if (!publicKey) return false;
+    try {
+      return verify(null, signingInput, publicKey, Buffer.from(signature, "base64url"));
+    } catch {
+      return false;
+    }
+  };
+
+  async function redeemV2(code: string, routeId?: string): Promise<unknown | null> {
+    const idempotencyKey = randomUUID();
+    const maxAttempts = 4;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      observe("redeem");
+      const result = await botClient.redeemLaunch({
+        code,
+        idempotency_key: idempotencyKey,
+        app_version_id: config.appVersionId,
+        audience: config.appOrigin,
+        ...(routeId !== undefined ? { route_id: routeId } : {}),
+      });
+      if (result.status === "pending" && result.code === 503) {
+        if (attempt === maxAttempts) return null;
+        const delayMs = options.retryDelayMs
+          ? options.retryDelayMs(result.retryAfterSeconds ?? 1)
+          : Math.min((result.retryAfterSeconds ?? 1) * 50, 250);
+        await new Promise((r) => setTimeout(r, delayMs));
+        continue;
+      }
+      if (result.status === "accepted" && result.value.outcome === "redeemed") {
+        return result.value.wire;
+      }
+      return null;
+    }
+    return null;
+  }
+
+  async function redeemV1(code: string): Promise<unknown | null> {
+    if (!config.launchV1TransportUrl || !config.launchV1BearerToken) return null;
+    const idempotencyKey = randomUUID();
+    const baseFetch = options.fetch ?? fetch;
+    const url = `${config.launchV1TransportUrl.replace(/\/+$/u, "")}/api/platform/apps/launch/redeem`;
+    const maxAttempts = 4;
+    for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      observe("redeem");
+      let response: Response;
+      try {
+        response = await baseFetch(url, {
+          method: "POST",
+          redirect: "error",
+          cache: "no-store",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${config.launchV1BearerToken}`,
+          },
+          body: JSON.stringify({
+            profile: "atum.app-launch-redeem/1",
+            code,
+            idempotency_key: idempotencyKey,
+          }),
+        });
+      } catch {
+        return null;
+      }
+      if (response.status === 503) {
+        if (attempt === maxAttempts) return null;
+        const retryHeader = Number.parseInt(response.headers.get("retry-after") ?? "1", 10);
+        const delayMs = options.retryDelayMs
+          ? options.retryDelayMs(Number.isFinite(retryHeader) && retryHeader > 0 ? retryHeader : 1)
+          : 50;
+        await new Promise((r) => setTimeout(r, delayMs));
+        continue;
+      }
+      if (response.status !== 200) return null;
+      try {
+        return await response.json();
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  async function authorizeV1(launchId: string): Promise<boolean> {
+    if (!config.launchV1TransportUrl || !config.launchV1BearerToken) return false;
+    const baseFetch = options.fetch ?? fetch;
+    const url = `${config.launchV1TransportUrl.replace(/\/+$/u, "")}/api/platform/apps/launch/session`;
+    try {
+      const response = await baseFetch(url, {
+        method: "POST",
+        redirect: "error",
+        cache: "no-store",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${config.launchV1BearerToken}`,
+        },
+        body: JSON.stringify({
+          profile: "atum.app-launch-session/1",
+          launch_id: launchId,
+        }),
+      });
+      if (response.status !== 200) return false;
+      const body = (await response.json()) as { profile?: unknown; authorized?: unknown };
+      return body.profile === "atum.app-launch-session/1" && body.authorized === true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function executeLaunch(params: {
+    code: string;
+    routeId?: string | undefined;
+  }): Promise<LaunchOutcome> {
+    if (!AppLaunchCodeSchema.safeParse(params.code).success) {
+      return { ok: false, status: 400, error: "invalid_launch_code" };
+    }
+    if (params.routeId !== undefined && !AppRouteIdSchema.safeParse(params.routeId).success) {
+      return { ok: false, status: 400, error: "invalid_route_id" };
+    }
+
+    // Step 1: Redeem launch code through the declared profile's real transport.
+    const wire =
+      config.launchProfile === APP_LAUNCH_V2_PROFILE
+        ? await redeemV2(params.code, params.routeId)
+        : await redeemV1(params.code);
+    if (!wire) {
+      return { ok: false, status: 401, error: "launch_redeem_failed" };
+    }
+
+    // Step 2: Verify original signed bytes BEFORE any JSON parsing of the payload.
+    let verifiedLaunchId: string;
+    let verifiedRouteId: string;
+    let bindingKey: string;
+    let verifiedBindingRevision: number | null = null;
+    let verifiedLinkEpoch: number | null = null;
+    const now = options.now ? options.now() : new Date();
+
+    if (config.launchProfile === APP_LAUNCH_V2_PROFILE) {
+      const wireCheck = AppLaunchV2WireSchema.safeParse(wire);
+      if (!wireCheck.success) {
+        return { ok: false, status: 401, error: "invalid_launch_wire" };
+      }
+      let rawBytes: Uint8Array;
+      try {
+        rawBytes = decodeAppLaunchPayloadBytes(wireCheck.data.payload_base64url);
+      } catch {
+        return { ok: false, status: 401, error: "invalid_launch_payload_encoding" };
+      }
+      observe("verify_bytes");
+      if (!verifyLaunchSignature(appLaunchV2SigningInput(rawBytes), wireCheck.data.signature, wireCheck.data.key_id)) {
+        return { ok: false, status: 401, error: "launch_signature_invalid" };
+      }
+
+      observe("parse_payload");
+      let candidateRouteId: string;
+      try {
+        const frame = parsePreservedJsonFrame(rawBytes) as { launch?: { route_id?: unknown } };
+        candidateRouteId = AppRouteIdSchema.parse(frame?.launch?.route_id);
+      } catch {
+        return { ok: false, status: 401, error: "invalid_launch_payload" };
+      }
+      if (!allowedSessionRoutes.has(candidateRouteId)) {
+        return { ok: false, status: 403, error: "launch_route_not_allowed" };
+      }
+      if (params.routeId !== undefined && candidateRouteId !== params.routeId) {
+        return { ok: false, status: 403, error: "launch_route_mismatch" };
+      }
+
+      try {
+        const parsed = parseAppLaunchV2Envelope(wireCheck.data, {
+          issuer: config.issuer,
+          audience: config.appOrigin,
+          appId: config.appId,
+          appVersionId: config.appVersionId,
+          botId: config.botId,
+          routeId: candidateRouteId,
+          now,
+          verify: verifyLaunchSignature,
+        });
+        verifiedLaunchId = parsed.launch_id;
+        verifiedRouteId = parsed.payload.launch.route_id;
+        observe("check_binding");
+        const localBinding = store.getBotBinding(parsed.payload.subject.bot_id, parsed.payload.subject.user_id);
+        if (!localBinding) {
+          return { ok: false, status: 403, error: "local_binding_absent" };
+        }
+        verifiedBindingRevision = parsed.payload.subject.binding_revision;
+        if (localBinding.bindingRevision !== verifiedBindingRevision) {
+          return { ok: false, status: 403, error: "binding_revision_stale" };
+        }
+        if (localBinding.state !== "linked") {
+          return { ok: false, status: 403, error: "local_binding_disconnected" };
+        }
+        bindingKey = localBinding.key;
+      } catch {
+        return { ok: false, status: 401, error: "launch_envelope_invalid" };
+      }
+    } else {
+      const wireCheck = AppLaunchEnvelopeWireSchema.safeParse(wire);
+      if (!wireCheck.success) {
+        return { ok: false, status: 401, error: "invalid_launch_wire" };
+      }
+      let rawBytes: Uint8Array;
+      try {
+        rawBytes = decodeAppLaunchPayloadBytes(wireCheck.data.payload_base64url);
+      } catch {
+        return { ok: false, status: 401, error: "invalid_launch_payload_encoding" };
+      }
+      observe("verify_bytes");
+      if (!verifyLaunchSignature(appLaunchSigningInput(rawBytes), wireCheck.data.signature, wireCheck.data.key_id)) {
+        return { ok: false, status: 401, error: "launch_signature_invalid" };
+      }
+
+      observe("parse_payload");
+      let candidateRouteId: string;
+      try {
+        const frame = parsePreservedJsonFrame(rawBytes) as { launch?: { route_id?: unknown } };
+        candidateRouteId = AppRouteIdSchema.parse(frame?.launch?.route_id);
+      } catch {
+        return { ok: false, status: 401, error: "invalid_launch_payload" };
+      }
+      if (!allowedSessionRoutes.has(candidateRouteId)) {
+        return { ok: false, status: 403, error: "launch_route_not_allowed" };
+      }
+      if (params.routeId !== undefined && candidateRouteId !== params.routeId) {
+        return { ok: false, status: 403, error: "launch_route_mismatch" };
+      }
+
+      try {
+        const parsed = parseAppLaunchEnvelope(wireCheck.data, {
+          issuer: config.issuer,
+          audience: config.appOrigin,
+          appId: config.appId,
+          appVersionId: config.appVersionId,
+          routeId: candidateRouteId,
+          now,
+          verify: verifyLaunchSignature,
+        });
+        verifiedLaunchId = parsed.launch_id;
+        verifiedRouteId = parsed.payload.launch.route_id;
+        observe("check_binding");
+        const localBinding = store.getPairwiseBinding(parsed.payload.issuer, parsed.payload.subject.pairwise_subject);
+        if (!localBinding) {
+          return { ok: false, status: 403, error: "local_binding_absent" };
+        }
+        if (parsed.payload.subject.link_state === "linked") {
+          verifiedLinkEpoch = parsed.payload.subject.link_epoch;
+          if (verifiedLinkEpoch < localBinding.linkEpoch) {
+            return { ok: false, status: 403, error: "link_epoch_stale" };
+          }
+        }
+        if (localBinding.state !== "linked") {
+          return { ok: false, status: 403, error: "local_binding_disconnected" };
+        }
+        bindingKey = localBinding.key;
+      } catch {
+        return { ok: false, status: 401, error: "launch_envelope_invalid" };
+      }
+    }
+
+    const redirectTo = config.routePaths.get(verifiedRouteId);
+    if (!redirectTo) {
+      return { ok: false, status: 403, error: "launch_route_unknown" };
+    }
+
+    // Coalesce concurrent replays for the same launch_id so at most one session is ever created.
+    const inFlight = inFlightByLaunchId.get(verifiedLaunchId);
+    if (inFlight) {
+      return await inFlight;
+    }
+
+    const finalizePromise = (async (): Promise<LaunchOutcome> => {
+      // Step 4: Reserve provisional session BEFORE calling authorizeLaunch.
+      observe("reserve_provisional");
+      store.reserveProvisionalSession({
+        launchId: verifiedLaunchId,
+        bindingKey,
+        routeId: verifiedRouteId,
+      });
+
+      // Step 5: Call authorizeLaunch (v2) or /api/platform/apps/launch/session (v1).
+      observe("authorize");
+      let authorized = false;
+      if (config.launchProfile === APP_LAUNCH_V2_PROFILE) {
+        const authRes = await botClient.authorizeLaunch(verifiedLaunchId);
+        authorized = authRes.status === "accepted" && authRes.value === true;
+      } else {
+        authorized = await authorizeV1(verifiedLaunchId);
+      }
+
+      // Step 6: Activate cookie ONLY on true; on false or error, revoke provisional session and discard cookies.
+      if (!authorized) {
+        observe("revoke_provisional");
+        store.revokeProvisionalSession(verifiedLaunchId);
+        return { ok: false, status: 403, error: "launch_not_authorized" };
+      }
+
+      observe("activate_cookie");
+      const active = store.activateProvisionalSession(verifiedLaunchId);
+      return {
+        ok: true,
+        status: 302,
+        redirectTo,
+        session: active,
+      };
+    })();
+
+    inFlightByLaunchId.set(verifiedLaunchId, finalizePromise);
+    try {
+      return await finalizePromise;
+    } finally {
+      inFlightByLaunchId.delete(verifiedLaunchId);
+    }
+  }
+
+  async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (req.method !== "GET" && req.method !== "POST") {
+      writeJsonRefusal(res, 405, "method_not_allowed", "Launch endpoint accepts GET or POST.");
+      return;
+    }
+    const url = new URL(req.url ?? "/", "http://127.0.0.1");
+    const code = url.searchParams.get("code") ?? "";
+    const routeId = url.searchParams.get("route_id") ?? undefined;
+
+    const outcome = await executeLaunch({ code, routeId });
+    if (!outcome.ok || !outcome.session || !outcome.redirectTo) {
+      writeJsonRefusal(
+        res,
+        outcome.status,
+        outcome.error ?? "launch_refused",
+        "Launch verification failed.",
+      );
+      return;
+    }
+
+    res.writeHead(302, {
+      Location: outcome.redirectTo,
+      "Set-Cookie": `${SESSION_COOKIE_NAME}=${outcome.session.sessionId}; Path=/; HttpOnly; SameSite=Lax`,
+      "Cache-Control": "no-store",
+    });
+    res.end();
+  }
+
+  return { executeLaunch, handle };
 }

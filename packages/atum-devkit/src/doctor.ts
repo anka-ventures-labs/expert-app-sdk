@@ -509,7 +509,7 @@ function runDoctorUseRegistry(options: DoctorOptions): DoctorRegistryResult {
   }
 
   const targetProtocolSpec =
-    options.protocolVersion ?? ownedByName.get(PROTOCOL_PACKAGE_NAME) ?? "0.1.0";
+    options.protocolVersion ?? ownedByName.get(PROTOCOL_PACKAGE_NAME) ?? "0.2.0";
   const targetAdapterSpec =
     options.adapterVersion ?? ownedByName.get(ADAPTER_PACKAGE_NAME) ?? "0.1.0";
   const targetDevkitSpec =
@@ -742,7 +742,7 @@ function runDoctorUseRegistry(options: DoctorOptions): DoctorRegistryResult {
   return {
     ok: true,
     mode: "use-registry",
-    notice: S1_PARTIAL_NOTICE,
+    notice: "full L2 conformance ready",
     installed: verified,
     removedOwnedFiles,
     preservedModifiedFiles,
@@ -871,10 +871,11 @@ export function runDoctor(options: DoctorOptions): DoctorCheckResult | DoctorReg
     }
   }
 
+  const isL2 = protocolInfo ? compareSemver(protocolInfo.version, "0.2.0") >= 0 : false;
   return {
     ok: issues.length === 0,
     mode: "check",
-    notice: S1_PARTIAL_NOTICE,
+    notice: isL2 ? "full L2 conformance ready" : S1_PARTIAL_NOTICE,
     protocol: protocolInfo,
     adapter: adapter ? { version: adapter.version, appLocal: adapter.appLocal } : null,
     devkit: devkit ? { version: devkit.version, appLocal: devkit.appLocal } : null,

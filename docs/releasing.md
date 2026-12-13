@@ -34,7 +34,7 @@ the SDK lockfile against the public registry. Check that GitHub CI passed for
 the release commit.
 
 Run these commands from the release checkout in an interactive terminal. The
-verifier exports the same nine tarballs it checked and their `SHA256SUMS` file.
+verifier exports the same ten tarballs it checked and their `SHA256SUMS` file.
 Keep that directory for the entire release, including any retry.
 
 ```sh

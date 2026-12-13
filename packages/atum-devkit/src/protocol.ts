@@ -10,9 +10,26 @@ export const S1_PARTIAL_NOTICE =
   "partial: static checks, webhook and unauthenticated behaviour only";
 export const NEEDS_PROTOCOL_020_REASON = "needs app-protocol >= 0.2.0";
 
+export interface ZodLikeError {
+  readonly issues?: readonly { readonly path: readonly (string | number)[]; readonly message: string }[];
+  toString(): string;
+}
+
 export interface ZodLikeSchema<T = unknown> {
   parse(value: unknown): T;
-  safeParse(value: unknown): { success: true; data: T } | { success: false; error: unknown };
+  safeParse(value: unknown): { success: true; data: T } | { success: false; error: ZodLikeError };
+}
+
+export interface ProtocolRouteDescriptor {
+  readonly id: string;
+  readonly placements: readonly ("menu" | "composer")[];
+  readonly session: "required" | "none";
+}
+
+export interface LookPackProblem {
+  readonly reason: string;
+  readonly path: string;
+  readonly detail?: string;
 }
 
 export interface LoadedAppProtocolApi {
@@ -25,6 +42,56 @@ export interface LoadedAppProtocolApi {
   readonly BotApiMethodRequestSchemas: Readonly<Record<string, ZodLikeSchema<unknown>>>;
   readonly BotApiMethodResponseSchemas: Readonly<Record<string, ZodLikeSchema<unknown>>>;
   readonly BotApiIdempotencyKeySchema: ZodLikeSchema<string>;
+
+  // 0.2.0 (L2) exports — present when supportsL2 === true:
+  readonly APP_SUBMISSION_PROFILE?: string;
+  readonly APP_CONFORMANCE_REPORT_PROFILE?: string;
+  readonly APP_LAUNCH_PROFILE?: string;
+  readonly APP_LAUNCH_V2_PROFILE?: string;
+  readonly APP_LAUNCH_SIGNING_DOMAIN?: string;
+  readonly APP_LAUNCH_V2_SIGNING_DOMAIN?: string;
+  readonly APP_LIFECYCLE_V2_PROFILE?: string;
+  readonly APP_LIFECYCLE_V2_SIGNING_DOMAIN?: string;
+  readonly AppSurfaceDeclarationSchema?: ZodLikeSchema<unknown>;
+  readonly appSurfaceGlyphIssues?: (surface: unknown) => readonly { path: string; name: string; issue: string }[];
+  readonly projectAppSurfaceRoutes?: (
+    surface: unknown,
+    options?: { reviewed?: boolean; sessionRouteIds?: readonly string[] },
+  ) => ProtocolRouteDescriptor[];
+  readonly IOS_COMMERCE_ROUTE_IDS?: ReadonlySet<string>;
+  readonly isIosCommerceRoute?: (idOrSegment: string) => boolean;
+  readonly hasIosCommerceSegment?: (path: string) => boolean;
+  readonly AppAboutSchema?: ZodLikeSchema<unknown>;
+  readonly AppPublicUrlSchema?: ZodLikeSchema<string>;
+  readonly isAppPublicUrl?: (value: string) => boolean;
+  readonly AppManageSchema?: ZodLikeSchema<unknown>;
+  readonly appManageSchemaForRoutes?: (routes: readonly ProtocolRouteDescriptor[], openRouteId?: string | null) => ZodLikeSchema<unknown>;
+  readonly AppPanelSchema?: ZodLikeSchema<unknown>;
+  readonly appPanelSchemaForRoutes?: (routes: readonly ProtocolRouteDescriptor[], openRouteId?: string | null) => ZodLikeSchema<unknown>;
+  readonly AppSubmissionSchema?: ZodLikeSchema<unknown>;
+  readonly AppSubmissionLaunchSchema?: ZodLikeSchema<unknown>;
+  readonly AppConformanceReportSchema?: ZodLikeSchema<unknown>;
+  readonly appSubmissionDigest?: (submission: unknown) => string;
+  readonly LookPackSubmissionSchema?: ZodLikeSchema<unknown>;
+  readonly validateLookPackSubmission?: (
+    value: unknown,
+    options?: {
+      assets?: Readonly<Record<string, { bytes: Uint8Array; width?: number; height?: number; animated?: boolean }>>;
+      groundWorst?: { light?: string; dark?: string };
+    },
+  ) => { success: true; data: unknown } | { success: false; problems: readonly LookPackProblem[] };
+  readonly sanitizeLookPackSvg?: (
+    input: Uint8Array | string,
+  ) => { success: true; bytes: Uint8Array; sha256: string; width: number; height: number; pathCommands: number } | { success: false; detail: string };
+  readonly lookPackCanonicalJson?: (value: unknown) => string;
+  readonly appLaunchSigningInput?: (payloadBytes: Uint8Array | string) => Uint8Array;
+  readonly appLaunchV2SigningInput?: (payloadBytes: Uint8Array | string) => Uint8Array;
+  readonly parseAppLaunchEnvelope?: (input: unknown, expected: unknown) => unknown;
+  readonly parseAppLaunchV2Envelope?: (input: unknown, expected: unknown) => unknown;
+  readonly lifecycleSigningInput?: (payloadBytes: Uint8Array | string) => Uint8Array;
+  readonly lifecycleV2SigningInput?: (payloadBytes: Uint8Array | string) => Uint8Array;
+  readonly parseLifecycleEnvelope?: (input: unknown, expected: unknown) => unknown;
+  readonly parseLifecycleV2Envelope?: (input: unknown, expected: unknown) => unknown;
 }
 
 export interface BotApiWireVectors {
@@ -33,6 +100,13 @@ export interface BotApiWireVectors {
   readonly token: string;
   readonly updates: Readonly<Record<string, { readonly source: string; readonly update: Record<string, unknown> }>>;
   readonly cases: readonly Record<string, unknown>[];
+}
+
+export interface LoadedVectorFile {
+  readonly path: string; // e.g. "vectors/bot-api-wire-1.json"
+  readonly sha256: string;
+  readonly bytes: number;
+  readonly data: unknown;
 }
 
 export interface ResolvedProtocolInfo {
@@ -44,6 +118,8 @@ export interface ResolvedProtocolInfo {
   readonly botApiVectorsPath: string;
   readonly botApiVectorsSha256: string;
   readonly botApiVectors: BotApiWireVectors;
+  readonly vectorFiles: readonly LoadedVectorFile[];
+  readonly vectorsByName: Readonly<Record<string, LoadedVectorFile>>;
   readonly supportsL2: boolean;
 }
 
@@ -65,6 +141,34 @@ export function isPathInside(childPath: string, parentDir: string): boolean {
   const resolvedParent = existsSync(parentDir) ? realpathSync(parentDir) : resolve(parentDir);
   return resolvedChild === resolvedParent || resolvedChild.startsWith(`${resolvedParent}${sep}`);
 }
+
+const REQUIRED_L2_EXPORTS: readonly (keyof LoadedAppProtocolApi)[] = [
+  "AppSurfaceDeclarationSchema",
+  "appSurfaceGlyphIssues",
+  "projectAppSurfaceRoutes",
+  "IOS_COMMERCE_ROUTE_IDS",
+  "isIosCommerceRoute",
+  "hasIosCommerceSegment",
+  "AppAboutSchema",
+  "AppPublicUrlSchema",
+  "AppManageSchema",
+  "appManageSchemaForRoutes",
+  "AppPanelSchema",
+  "appPanelSchemaForRoutes",
+  "AppSubmissionSchema",
+  "AppSubmissionLaunchSchema",
+  "AppConformanceReportSchema",
+  "appSubmissionDigest",
+  "LookPackSubmissionSchema",
+  "validateLookPackSubmission",
+  "sanitizeLookPackSvg",
+  "appLaunchSigningInput",
+  "appLaunchV2SigningInput",
+  "parseAppLaunchEnvelope",
+  "parseAppLaunchV2Envelope",
+  "lifecycleV2SigningInput",
+  "parseLifecycleV2Envelope",
+];
 
 /**
  * The ONLY module that resolves `@atum-platform/app-protocol`.
@@ -125,10 +229,60 @@ export function resolveAppProtocol(appDir: string): ResolvedProtocolInfo {
     );
   }
 
+  const supportsL2 = compareSemver(manifest.version, "0.2.0") >= 0;
+  if (supportsL2) {
+    const missing = REQUIRED_L2_EXPORTS.filter((key) => api[key] === undefined);
+    if (missing.length > 0) {
+      throw new Error(
+        `${PROTOCOL_PACKAGE_NAME}@${manifest.version} at ${packageJsonPath} is missing required L2 exports: ${missing.join(", ")}`,
+      );
+    }
+  }
+
   const botApiVectorsPath = req.resolve(`${PROTOCOL_PACKAGE_NAME}/vectors/bot-api-wire-1.json`);
   const vectorBytes = readFileSync(botApiVectorsPath);
   const botApiVectorsSha256 = createHash("sha256").update(vectorBytes).digest("hex");
   const botApiVectors = JSON.parse(vectorBytes.toString("utf8")) as BotApiWireVectors;
+
+  const vectorFiles: LoadedVectorFile[] = [];
+  const vectorsByName: Record<string, LoadedVectorFile> = {};
+
+  if (supportsL2) {
+    const vectorManifestPath = req.resolve(`${PROTOCOL_PACKAGE_NAME}/vectors/manifest.json`);
+    const manifestBytes = readFileSync(vectorManifestPath);
+    const vectorManifest = JSON.parse(manifestBytes.toString("utf8")) as {
+      files?: Record<string, { sha256: string; bytes: number }>;
+    };
+    const names = Object.keys(vectorManifest.files ?? {}).sort();
+    for (const fileName of names) {
+      const pin = vectorManifest.files![fileName]!;
+      const resolvedFile = req.resolve(`${PROTOCOL_PACKAGE_NAME}/vectors/${fileName}`);
+      const raw = readFileSync(resolvedFile);
+      const digest = createHash("sha256").update(raw).digest("hex");
+      if (raw.byteLength !== pin.bytes || digest !== pin.sha256) {
+        throw new Error(
+          `Installed ${PROTOCOL_PACKAGE_NAME} vector integrity mismatch for vectors/${fileName}`,
+        );
+      }
+      const entry: LoadedVectorFile = {
+        path: `vectors/${fileName}`,
+        sha256: digest,
+        bytes: raw.byteLength,
+        data: JSON.parse(raw.toString("utf8")),
+      };
+      vectorFiles.push(entry);
+      vectorsByName[fileName] = entry;
+    }
+  } else {
+    const entry: LoadedVectorFile = {
+      path: "vectors/bot-api-wire-1.json",
+      sha256: botApiVectorsSha256,
+      bytes: vectorBytes.byteLength,
+      data: botApiVectors,
+    };
+    vectorFiles.push(entry);
+    vectorsByName["bot-api-wire-1.json"] = entry;
+  }
 
   return {
     name: manifest.name,
@@ -139,7 +293,9 @@ export function resolveAppProtocol(appDir: string): ResolvedProtocolInfo {
     botApiVectorsPath,
     botApiVectorsSha256,
     botApiVectors,
-    supportsL2: compareSemver(manifest.version, "0.2.0") >= 0,
+    vectorFiles,
+    vectorsByName,
+    supportsL2,
   };
 }
 

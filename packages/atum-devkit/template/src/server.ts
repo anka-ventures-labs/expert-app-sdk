@@ -3,9 +3,10 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig, type AppConfig } from "./atum/config.ts";
-import { handleLaunch } from "./atum/launch.ts";
-import { handleLifecycle } from "./atum/lifecycle.ts";
-import { createWebhookRuntime } from "./atum/webhook.ts";
+import { createLaunchRuntime, type LaunchRuntime, type LaunchRuntimeOptions } from "./atum/launch.ts";
+import { createLifecycleRuntime, type LifecycleRuntime } from "./atum/lifecycle.ts";
+import { createAppStore, type AppStore } from "./atum/store.ts";
+import { createWebhookRuntime, type WebhookRuntime } from "./atum/webhook.ts";
 import { handleAccountPage } from "./pages/account.ts";
 import { handleChatPage } from "./pages/chat.ts";
 import { handleLibraryPage } from "./pages/library.ts";
@@ -15,10 +16,20 @@ import { handleSettingsPage } from "./pages/settings.ts";
 export interface AppServerHandle {
   readonly server: Server;
   readonly config: AppConfig;
+  readonly store: AppStore;
+  readonly launch: LaunchRuntime;
+  readonly lifecycle: LifecycleRuntime;
+  readonly webhook: WebhookRuntime;
   close(): Promise<void>;
 }
 
-export function createAppServer(config: AppConfig = loadConfig()): AppServerHandle {
+export function createAppServer(
+  config: AppConfig = loadConfig(),
+  launchOptions: LaunchRuntimeOptions = {},
+): AppServerHandle {
+  const store = createAppStore(config);
+  const launch = createLaunchRuntime(config, store, launchOptions);
+  const lifecycle = createLifecycleRuntime(config, store);
   const webhook = createWebhookRuntime(config);
 
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -31,13 +42,13 @@ export function createAppServer(config: AppConfig = loadConfig()): AppServerHand
       return;
     }
 
-    if (pathname === "/atum/launch") {
-      handleLaunch(req, res);
+    if (pathname === config.launchPath) {
+      void launch.handle(req, res);
       return;
     }
 
     if (pathname === "/atum/lifecycle") {
-      handleLifecycle(req, res);
+      void lifecycle.handle(req, res);
       return;
     }
 
@@ -52,22 +63,22 @@ export function createAppServer(config: AppConfig = loadConfig()): AppServerHand
     }
 
     if (pathname === "/library") {
-      handleLibraryPage(req, res);
+      handleLibraryPage(req, res, store);
       return;
     }
 
     if (pathname === "/reader/library") {
-      handleLibraryReaderPage(req, res);
+      handleLibraryReaderPage(req, res, store);
       return;
     }
 
     if (pathname === "/account") {
-      handleAccountPage(req, res);
+      handleAccountPage(req, res, store);
       return;
     }
 
     if (pathname === "/settings") {
-      handleSettingsPage(req, res);
+      handleSettingsPage(req, res, store);
       return;
     }
 
@@ -86,7 +97,7 @@ export function createAppServer(config: AppConfig = loadConfig()): AppServerHand
     });
   }
 
-  return { server, config, close };
+  return { server, config, store, launch, lifecycle, webhook, close };
 }
 
 const isEntrypoint =

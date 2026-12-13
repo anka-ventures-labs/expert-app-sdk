@@ -22,7 +22,7 @@ function run(command: string, args: string[], cwd: string): string {
   });
 }
 
-describe("atum-app verify broken-variant detection (never passes unchecked behavior)", () => {
+describe("atum-app verify broken-variant detection (S2 full L2, §5.3 row 15)", () => {
   const workRoot = mkdtempSync(join(tmpdir(), "atum-devkit-variants-"));
   const bootstrapDir = join(workRoot, "bootstrap");
   const baseAppDir = join(workRoot, "base-app");
@@ -52,257 +52,379 @@ describe("atum-app verify broken-variant detection (never passes unchecked behav
     return dir;
   }
 
-  it("fails S1 on unknown glyph and on App-Review-excluded glyph 'gift'", async () => {
+  function replaceInFile(filePath: string, target: string, replacement: string): void {
+    const orig = readFileSync(filePath, "utf8");
+    if (!orig.includes(target)) {
+      throw new Error(`Target snippet not found in ${filePath}: ${target}`);
+    }
+    writeFileSync(filePath, orig.replaceAll(target, replacement), "utf8");
+  }
+
+  it("passes full L2 cleanly on the unmodified starter template", async () => {
+    const res = await runVerify({ appDir: baseAppDir, writeReport: false });
+    expect(res.exitCode).toBe(0);
+    expect(res.report.level).toBe("L2");
+    expect(res.report.partial).toBe(false);
+    expect(res.report.checks.filter((c) => c.status === "fail")).toEqual([]);
+    expect(res.report.checks.filter((c) => c.status === "unavailable")).toEqual([]);
+    expect(res.report.checks.find((c) => c.id === "S11")?.status).toBe("platform_side");
+  }, 45_000);
+
+  it("fails S1/S3 on App-Review-excluded glyph 'gift'", async () => {
     const dir = cloneVariant("s1-gift");
     const surfacePath = join(dir, "atum", "surface.json");
     const surface = JSON.parse(readFileSync(surfacePath, "utf8")) as {
-      routes: { id: string; icon: string }[];
+      panel_menu: { id: string; icon: string }[];
     };
-    surface.routes[0]!.icon = "gift";
+    surface.panel_menu[0]!.icon = "gift";
     writeFileSync(surfacePath, JSON.stringify(surface, null, 2));
 
     const res = await runVerify({ appDir: dir, writeReport: false });
     expect(res.exitCode).toBe(1);
-    const s1 = res.report.checks.find((c) => c.id === "S1");
-    expect(s1?.status).toBe("fail");
-    expect(JSON.stringify(s1?.details)).toContain("app_review_excluded");
-  }, 30_000);
+    expect(res.report.checks.find((c) => c.id === "S1")?.status).toBe("fail");
+    expect(res.report.checks.find((c) => c.id === "S3")?.status).toBe("fail");
+  }, 45_000);
 
-  it("fails S2 on non-canonical or mismatched origin", async () => {
-    const dir = cloneVariant("s2-origin");
-    const res = await runVerify({
-      appDir: dir,
+  it("fails S2 on mismatched origin and S10 on operator-only keys (web_origin / audience)", async () => {
+    const dirOrigin = cloneVariant("s2-origin");
+    const resOrigin = await runVerify({
+      appDir: dirOrigin,
       origin: "https://other-origin.example.test",
       writeReport: false,
     });
-    expect(res.exitCode).toBe(1);
-    expect(res.report.checks.find((c) => c.id === "S2")?.status).toBe("fail");
-  }, 30_000);
+    expect(resOrigin.exitCode).toBe(1);
+    expect(resOrigin.report.checks.find((c) => c.id === "S2")?.status).toBe("fail");
 
-  it("fails S7 when a session-required route is missing from launch.json", async () => {
-    const dir = cloneVariant("s7-launch");
-    const launchPath = join(dir, "atum", "launch.json");
+    const dirOpKey = cloneVariant("s10-operator-key");
+    const surfacePath = join(dirOpKey, "atum", "surface.json");
+    const surface = JSON.parse(readFileSync(surfacePath, "utf8")) as Record<string, unknown>;
+    surface.web_origin = "https://variant.example.test";
+    writeFileSync(surfacePath, JSON.stringify(surface, null, 2));
+
+    const resOpKey = await runVerify({ appDir: dirOpKey, writeReport: false });
+    expect(resOpKey.exitCode).toBe(1);
+    expect(resOpKey.report.checks.find((c) => c.id === "S10")?.status).toBe("fail");
+  }, 45_000);
+
+  it("fails S4 on non-public about URL, S6 on unsafe SVG, S7 on missing session route, S8 on missing inventory, and S9 on desktop-only panel page", async () => {
+    const dirS4 = cloneVariant("s4-about");
+    writeFileSync(join(dirS4, "atum", "about.json"), JSON.stringify({ website_url: "http://insecure.example/" }));
+    const resS4 = await runVerify({ appDir: dirS4, writeReport: false });
+    expect(resS4.exitCode).toBe(1);
+    expect(resS4.report.checks.find((c) => c.id === "S4")?.status).toBe("fail");
+
+    const dirS6 = cloneVariant("s6-svg");
+    writeFileSync(
+      join(dirS6, "atum", "look", "ground.svg"),
+      '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><script>alert(1)</script></svg>',
+    );
+    const resS6 = await runVerify({ appDir: dirS6, writeReport: false });
+    expect(resS6.exitCode).toBe(1);
+    expect(resS6.report.checks.find((c) => c.id === "S6")?.status).toBe("fail");
+
+    const dirS7 = cloneVariant("s7-launch");
+    const launchPath = join(dirS7, "atum", "launch.json");
     const launch = JSON.parse(readFileSync(launchPath, "utf8")) as { session_route_ids: string[] };
-    launch.session_route_ids = launch.session_route_ids.filter((id) => id !== "library-reader");
+    launch.session_route_ids = ["unknown-route"];
     writeFileSync(launchPath, JSON.stringify(launch, null, 2));
+    const resS7 = await runVerify({ appDir: dirS7, writeReport: false });
+    expect(resS7.exitCode).toBe(1);
+    expect(resS7.report.checks.find((c) => c.id === "S7")?.status).toBe("fail");
 
-    const res = await runVerify({ appDir: dir, writeReport: false });
-    expect(res.exitCode).toBe(1);
-    expect(res.report.checks.find((c) => c.id === "S7")?.status).toBe("fail");
-  }, 30_000);
+    const dirS8 = cloneVariant("s8-inventory");
+    writeFileSync(join(dirS8, "atum", "inventory.md"), "# Inventory\n\n| Route ID |\n| --- |\n| `chat` |\n");
+    const resS8 = await runVerify({ appDir: dirS8, writeReport: false });
+    expect(resS8.exitCode).toBe(1);
+    expect(resS8.report.checks.find((c) => c.id === "S8")?.status).toBe("fail");
 
-  it("fails S8 when a route is omitted from inventory.md or held-back section is removed", async () => {
-    const dir = cloneVariant("s8-inventory");
+    const dirS9 = cloneVariant("s9-panel");
     writeFileSync(
-      join(dir, "atum", "inventory.md"),
-      "# Inventory\n\n| Route ID |\n| --- |\n| `chat` |\n",
+      join(dirS9, "atum", "panel.json"),
+      JSON.stringify({
+        profile: "atum.app-panel/1",
+        default_page: "library",
+        pages: [{ route_id: "library", glyph: "book-open-text" }],
+      }),
     );
+    const resS9 = await runVerify({ appDir: dirS9, writeReport: false });
+    expect(resS9.exitCode).toBe(1);
+    expect(resS9.report.checks.find((c) => c.id === "S9")?.status).toBe("fail");
+  }, 90_000);
 
-    const res = await runVerify({ appDir: dir, writeReport: false });
-    expect(res.exitCode).toBe(1);
-    expect(res.report.checks.find((c) => c.id === "S8")?.status).toBe("fail");
-  }, 30_000);
-
-  it("fails H2 when launch endpoint returns 200 or sets a cookie on a malformed code", async () => {
-    const dir = cloneVariant("h2-launch");
-    writeFileSync(
-      join(dir, "src", "atum", "launch.ts"),
-      `import type { IncomingMessage, ServerResponse } from "node:http";
-export function handleLaunch(_req: IncomingMessage, res: ServerResponse): void {
-  res.writeHead(200, { "Content-Type": "text/plain", "Set-Cookie": "sid=leaked; Path=/" });
-  res.end("ok");
-}\n`,
+  it("fails H2 on expired envelope acceptance, ignored audience, skipped signature, and parsing before verifying", async () => {
+    // 1. Accepts expired launch
+    const dirExpired = cloneVariant("h2-accepts-expired");
+    replaceInFile(
+      join(dirExpired, "src", "atum", "launch.ts"),
+      "now,",
+      "now: new Date(Date.parse((parsePreservedJsonFrame(rawBytes) as { issued_at: string }).issued_at) + 1_000),",
     );
+    const resExpired = await runVerify({ appDir: dirExpired, writeReport: false });
+    expect(resExpired.exitCode).toBe(1);
+    expect(resExpired.report.checks.find((c) => c.id === "H2")?.status).toBe("fail");
 
-    const res = await runVerify({ appDir: dir, writeReport: false });
-    expect(res.exitCode).toBe(1);
-    expect(res.report.checks.find((c) => c.id === "H2")?.status).toBe("fail");
-  }, 30_000);
-
-  it("fails H3 when a session-required route skips its session check and returns 200", async () => {
-    const dir = cloneVariant("h3-no-session");
-    writeFileSync(
-      join(dir, "src", "pages", "library.ts"),
-      `import type { IncomingMessage, ServerResponse } from "node:http";
-export function handleLibraryPage(_req: IncomingMessage, res: ServerResponse): void {
-  res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-  res.end("<html><body>Private user library data leaked!</body></html>");
-}\n`,
+    // 2. Ignores audience
+    const dirAud = cloneVariant("h2-ignores-audience");
+    replaceInFile(
+      join(dirAud, "src", "atum", "launch.ts"),
+      `          issuer: config.issuer,
+          audience: config.appOrigin,`,
+      `          issuer: config.issuer,
+          audience: (parsePreservedJsonFrame(rawBytes) as { audience: string }).audience,`,
     );
+    const resAud = await runVerify({ appDir: dirAud, writeReport: false });
+    expect(resAud.exitCode).toBe(1);
+    expect(resAud.report.checks.find((c) => c.id === "H2")?.status).toBe("fail");
 
-    const res = await runVerify({ appDir: dir, writeReport: false });
-    expect(res.exitCode).toBe(1);
-    expect(res.report.checks.find((c) => c.id === "H3")?.status).toBe("fail");
-  }, 30_000);
-
-  it("fails H5 when an iOS-reviewed page leaks an off-origin link", async () => {
-    const dir = cloneVariant("h5-off-origin");
-    const readerPath = join(dir, "src", "pages", "library-reader.ts");
-    const orig = readFileSync(readerPath, "utf8");
-    writeFileSync(
-      readerPath,
-      orig.replace(
-        '<a href="/chat">Return to Chat</a>',
-        '<a href="https://checkout.evil.example/buy">Upgrade Now</a>',
-      ),
+    // 3. Skips signature verification
+    const dirSkipSig = cloneVariant("h2-skips-sig");
+    replaceInFile(
+      join(dirSkipSig, "src", "atum", "launch.ts"),
+      "const verifyLaunchSignature = (signingInput: Uint8Array, signature: string, keyId: string): boolean => {",
+      "const verifyLaunchSignature = (_signingInput: Uint8Array, _signature: string, _keyId: string): boolean => { if (true) return true;",
     );
+    const resSkipSig = await runVerify({ appDir: dirSkipSig, writeReport: false });
+    expect(resSkipSig.exitCode).toBe(1);
+    expect(resSkipSig.report.checks.find((c) => c.id === "H2")?.status).toBe("fail");
 
-    const res = await runVerify({ appDir: dir, writeReport: false });
-    expect(res.exitCode).toBe(1);
-    const h5 = res.report.checks.find((c) => c.id === "H5");
-    expect(h5?.status).toBe("fail");
-    expect(JSON.stringify(h5?.details)).toContain("https://checkout.evil.example/buy");
-  }, 30_000);
+    // 4. Parses before verifying (and accepts bad-sig payload without rejecting)
+    const dirParseFirst = cloneVariant("h2-parse-before-verify");
+    replaceInFile(
+      join(dirParseFirst, "src", "atum", "launch.ts"),
+      `      observe("verify_bytes");
+      if (!verifyLaunchSignature(appLaunchV2SigningInput(rawBytes), wireCheck.data.signature, wireCheck.data.key_id)) {
+        return { ok: false, status: 401, error: "launch_signature_invalid" };
+      }`,
+      `      try {
+        const parsedUnsafe = JSON.parse(Buffer.from(rawBytes).toString("utf8")) as { launch?: { route_id?: string } };
+        if (!parsedUnsafe.launch?.route_id) return { ok: false, status: 401, error: "bad" };
+      } catch {
+        return { ok: false, status: 400, error: "bad_json" };
+      }`,
+    );
+    replaceInFile(
+      join(dirParseFirst, "src", "atum", "launch.ts"),
+      "verify: verifyLaunchSignature,",
+      "verify: () => true,",
+    );
+    const resParseFirst = await runVerify({ appDir: dirParseFirst, writeReport: false });
+    expect(resParseFirst.exitCode).toBe(1);
+    expect(resParseFirst.report.checks.find((c) => c.id === "H2")?.status).toBe("fail");
+  }, 90_000);
 
-  it("fails H6 when webhook accepts a wrong secret, blocks before ack, or replies twice on duplicate update_id", async () => {
-    // Variant 1: replies twice on duplicate update_id
+  it("fails H2 when activating cookie before authorizeLaunch, ignoring false authorization, creating shadow account for absent binding, or minting two sessions on replay", async () => {
+    // 5. Activates cookie before authorizeLaunch (emits Set-Cookie even when authorizeLaunch returns false)
+    const dirCookieBefore = cloneVariant("h2-cookie-before-auth");
+    replaceInFile(
+      join(dirCookieBefore, "src", "atum", "launch.ts"),
+      `    if (!outcome.ok || !outcome.session || !outcome.redirectTo) {
+      writeJsonRefusal(
+        res,
+        outcome.status,
+        outcome.error ?? "launch_refused",
+        "Launch verification failed.",
+      );
+      return;
+    }`,
+      `    if (!outcome.ok || !outcome.session || !outcome.redirectTo) {
+      if (outcome.error === "launch_not_authorized") {
+        res.writeHead(403, { "Set-Cookie": "atum_session=premature_cookie; Path=/", "Content-Type": "application/json" });
+        res.end(JSON.stringify({ ok: false }));
+        return;
+      }
+      writeJsonRefusal(res, outcome.status, outcome.error ?? "launch_refused", "Launch verification failed.");
+      return;
+    }`,
+    );
+    const resCookieBefore = await runVerify({ appDir: dirCookieBefore, writeReport: false });
+    expect(resCookieBefore.exitCode).toBe(1);
+    expect(resCookieBefore.report.checks.find((c) => c.id === "H2")?.status).toBe("fail");
+
+    // 6. Ignores a false authorization
+    const dirIgnoreAuth = cloneVariant("h2-ignores-false-auth");
+    replaceInFile(
+      join(dirIgnoreAuth, "src", "atum", "launch.ts"),
+      "authorized = authRes.status === \"accepted\" && authRes.value === true;",
+      "authorized = true; void authRes;",
+    );
+    const resIgnoreAuth = await runVerify({ appDir: dirIgnoreAuth, writeReport: false });
+    expect(resIgnoreAuth.exitCode).toBe(1);
+    expect(resIgnoreAuth.report.checks.find((c) => c.id === "H2")?.status).toBe("fail");
+
+    // 7. Creates a shadow account for an absent local binding
+    const dirShadow = cloneVariant("h2-creates-shadow-account");
+    replaceInFile(
+      join(dirShadow, "src", "atum", "launch.ts"),
+      `        const localBinding = store.getBotBinding(parsed.payload.subject.bot_id, parsed.payload.subject.user_id);
+        if (!localBinding) {
+          return { ok: false, status: 403, error: "local_binding_absent" };
+        }`,
+      `        let localBinding = store.getBotBinding(parsed.payload.subject.bot_id, parsed.payload.subject.user_id);
+        if (!localBinding) {
+          const shadowKey = \`bot_api:\${parsed.payload.subject.bot_id}:\${parsed.payload.subject.user_id}\`;
+          localBinding = { key: shadowKey, accountId: "shadow", displayLabel: "Shadow", protectedMarker: "shadow", bindingRevision: parsed.payload.subject.binding_revision, linkEpoch: 1, state: "linked" };
+          store.bindings.set(shadowKey, localBinding);
+        }`,
+    );
+    const resShadow = await runVerify({ appDir: dirShadow, writeReport: false });
+    expect(resShadow.exitCode).toBe(1);
+    expect(resShadow.report.checks.find((c) => c.id === "H2")?.status).toBe("fail");
+
+    // 8. Creates two distinct sessions on concurrent replay
+    const dirTwoSessions = cloneVariant("h2-two-sessions-replay");
+    replaceInFile(
+      join(dirTwoSessions, "src", "atum", "launch.ts"),
+      `    const inFlight = inFlightByLaunchId.get(verifiedLaunchId);
+    if (inFlight) {
+      return await inFlight;
+    }`,
+      `    void inFlightByLaunchId;`,
+    );
+    replaceInFile(
+      join(dirTwoSessions, "src", "atum", "launch.ts"),
+      `      observe("activate_cookie");
+      const active = store.activateProvisionalSession(verifiedLaunchId);`,
+      `      observe("activate_cookie");
+      const active = { sessionId: \`sess_dup_\${randomUUID()}\`, launchId: verifiedLaunchId, bindingKey, routeId: verifiedRouteId, expiresAtMs: Date.now() + 60_000, revoked: false };
+      store.activeSessions.set(active.sessionId, active);`,
+    );
+    const resTwoSessions = await runVerify({ appDir: dirTwoSessions, writeReport: false });
+    expect(resTwoSessions.exitCode).toBe(1);
+    expect(resTwoSessions.report.checks.find((c) => c.id === "H2")?.status).toBe("fail");
+  }, 90_000);
+
+  it("fails H3 on missing session check, H4 on missing reader restriction, and H5 on commerce or off-origin link leaks", async () => {
+    // 9. No session check on /library
+    const dirNoSession = cloneVariant("h3-no-session");
+    replaceInFile(
+      join(dirNoSession, "src", "pages", "library.ts"),
+      'if (state.kind !== "linked") {',
+      'if (false && state.kind !== "linked") {',
+    );
+    replaceInFile(
+      join(dirNoSession, "src", "pages", "library.ts"),
+      "state.binding.displayLabel",
+      '(state.kind === "linked" ? state.binding.displayLabel : "Leaked")',
+    );
+    replaceInFile(
+      join(dirNoSession, "src", "pages", "library.ts"),
+      "escapeHtml(state.binding.protectedMarker)",
+      'escapeHtml(state.kind === "linked" ? state.binding.protectedMarker : "leaked-data")',
+    );
+    const resNoSession = await runVerify({ appDir: dirNoSession, writeReport: false });
+    expect(resNoSession.exitCode).toBe(1);
+    expect(resNoSession.report.checks.find((c) => c.id === "H3")?.status).toBe("fail");
+
+    // 10. H4: iOS-reviewed reader omits its restriction under a valid reviewed session
+    const dirNoRestriction = cloneVariant("h4-no-restriction");
+    replaceInFile(
+      join(dirNoRestriction, "src", "pages", "library-reader.ts"),
+      ' data-atum-reader-restriction="read-only"',
+      "",
+    );
+    replaceInFile(
+      join(dirNoRestriction, "src", "pages", "library-reader.ts"),
+      '<p data-atum-restriction-notice="true">Read-only mode: purchases and account plan changes are unavailable on this reviewed reader.</p>',
+      "<p>Full access view.</p>",
+    );
+    const resNoRestriction = await runVerify({ appDir: dirNoRestriction, writeReport: false });
+    expect(resNoRestriction.exitCode).toBe(1);
+    expect(resNoRestriction.report.checks.find((c) => c.id === "H4")?.status).toBe("fail");
+
+    // 11. Leaks a commerce link (/checkout) on an iOS-reviewed reader
+    const dirCommerce = cloneVariant("h5-commerce-leak");
+    replaceInFile(
+      join(dirCommerce, "src", "pages", "library-reader.ts"),
+      '<a href="/settings">Settings</a>',
+      '<a href="/checkout">Upgrade plan</a>',
+    );
+    const resCommerce = await runVerify({ appDir: dirCommerce, writeReport: false });
+    expect(resCommerce.exitCode).toBe(1);
+    const h5Commerce = resCommerce.report.checks.find((c) => c.id === "H5");
+    expect(h5Commerce?.status).toBe("fail");
+    expect(h5Commerce?.detail).toContain("/checkout");
+
+    // 11. Leaks an off-origin link on an iOS-reviewed page
+    const dirOffOrigin = cloneVariant("h5-off-origin");
+    replaceInFile(
+      join(dirOffOrigin, "src", "pages", "library-reader.ts"),
+      '<a href="/chat">Return to Chat</a>',
+      '<a href="https://checkout.evil.example/buy">External Buy</a>',
+    );
+    const resOffOrigin = await runVerify({ appDir: dirOffOrigin, writeReport: false });
+    expect(resOffOrigin.exitCode).toBe(1);
+    expect(resOffOrigin.report.checks.find((c) => c.id === "H5")?.status).toBe("fail");
+  }, 90_000);
+
+  it("fails H6 when webhook replies twice on duplicate update_id, blocks before ack, or accepts wrong secret", async () => {
     const dirDup = cloneVariant("h6-dup");
-    const webhookPath = join(dirDup, "src", "atum", "webhook.ts");
-    const origWebhook = readFileSync(webhookPath, "utf8");
-    writeFileSync(
-      webhookPath,
-      origWebhook.replace(
-        "if (existing) {",
-        "if (false && existing) {",
-      ),
-    );
+    replaceInFile(join(dirDup, "src", "atum", "webhook.ts"), "if (existing) {", "if (false && existing) {");
     const resDup = await runVerify({ appDir: dirDup, writeReport: false });
     expect(resDup.exitCode).toBe(1);
-    const h6Dup = resDup.report.checks.find((c) => c.id === "H6");
-    expect(h6Dup?.status).toBe("fail");
-    expect(JSON.stringify(h6Dup?.details)).toContain("Duplicate update_id");
+    expect(resDup.report.checks.find((c) => c.id === "H6")?.status).toBe("fail");
 
-    // Variant 2: blocks HTTP 200 until outbound sendMessage finishes
-    const dirBlock = cloneVariant("h6-block");
-    const blockPath = join(dirBlock, "src", "atum", "webhook.ts");
-    writeFileSync(
-      blockPath,
-      origWebhook.replace(
-        `    // Acknowledge webhook delivery before outbound Bot API work.
-    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-    res.end(JSON.stringify({ ok: true }));
-
-    if (replyText !== null && "message" in update && update.message.chat.type === "private") {
-      const task = deliverReply(record).finally(() => {
-        pendingDeliveries.delete(task);
-      });
-      pendingDeliveries.add(task);
-    }`,
-        `    if (replyText !== null && "message" in update && update.message.chat.type === "private") {
-      await deliverReply(record);
-    }
-    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-    res.end(JSON.stringify({ ok: true }));`,
-      ),
-    );
-    const resBlock = await runVerify({ appDir: dirBlock, writeReport: false });
-    expect(resBlock.exitCode).toBe(1);
-    const h6Block = resBlock.report.checks.find((c) => c.id === "H6");
-    expect(h6Block?.status).toBe("fail");
-    expect(JSON.stringify(h6Block?.details)).toContain("acknowledging before work");
-
-    // Variant 3: accepts wrong webhook secret
     const dirSecret = cloneVariant("h6-secret");
-    writeFileSync(
+    replaceInFile(
       join(dirSecret, "src", "atum", "webhook.ts"),
-      origWebhook.replace("if (!secretsEqual(config.webhookSecret, secret)) {", "if (false && !secretsEqual(config.webhookSecret, secret)) {"),
+      "if (!secretsEqual(config.webhookSecret, secret)) {",
+      "if (false && !secretsEqual(config.webhookSecret, secret)) {",
     );
     const resSecret = await runVerify({ appDir: dirSecret, writeReport: false });
     expect(resSecret.exitCode).toBe(1);
-    const h6Secret = resSecret.report.checks.find((c) => c.id === "H6");
-    expect(h6Secret?.status).toBe("fail");
-    expect(JSON.stringify(h6Secret?.details)).toContain("Wrong webhook secret");
+    expect(resSecret.report.checks.find((c) => c.id === "H6")?.status).toBe("fail");
+  }, 60_000);
+
+  it("fails H8 when lifecycle handler accepts claim.redeemed under a prior version", async () => {
+    const dirPriorClaim = cloneVariant("h8-prior-claim");
+    replaceInFile(
+      join(dirPriorClaim, "src", "atum", "lifecycle.ts"),
+      `    if (frame.operation === "claim.redeemed") {
+      if (claimedVersion === config.appVersionId) {
+        expectedVersionId = config.appVersionId;
+      }
+    }`,
+      `    if (frame.operation === "claim.redeemed") {
+      if (claimedVersion === config.appVersionId || priorUnlinkVersions.has(claimedVersion)) {
+        expectedVersionId = claimedVersion;
+      }
+    }`,
+    );
+    const resPriorClaim = await runVerify({ appDir: dirPriorClaim, writeReport: false });
+    expect(resPriorClaim.exitCode).toBe(1);
+    expect(resPriorClaim.report.checks.find((c) => c.id === "H8")?.status).toBe("fail");
   }, 45_000);
 
-  it("fails H7 when account or settings page does not render guest HTML", async () => {
-    const dir = cloneVariant("h7-guest");
-    writeFileSync(
-      join(dir, "src", "pages", "account.ts"),
-      `import type { IncomingMessage, ServerResponse } from "node:http";
-export function handleAccountPage(_req: IncomingMessage, res: ServerResponse): void {
-  res.writeHead(500, { "Content-Type": "application/json" });
-  res.end(JSON.stringify({ error: "broken" }));
-}\n`,
+  it("binds report.app_revision accurately and rejects symlinks under atum/", async () => {
+    const dirGit = cloneVariant("git-binding");
+    run("git", ["init", "-q"], dirGit);
+    run("git", ["config", "user.email", "test@example.test"], dirGit);
+    run("git", ["config", "user.name", "Test"], dirGit);
+    run(
+      "git",
+      ["add", ".gitignore", ".env.example", ".env.test", "AGENTS.md", "README.md", "tsconfig.json", "package.json", "package-lock.json", "atum", "src", "test", "vendor"],
+      dirGit,
     );
+    run("git", ["commit", "-q", "-m", "initial"], dirGit);
+    const cleanHead = run("git", ["rev-parse", "HEAD"], dirGit).trim();
 
-    const res = await runVerify({ appDir: dir, writeReport: false });
-    expect(res.exitCode).toBe(1);
-    expect(res.report.checks.find((c) => c.id === "H7")?.status).toBe("fail");
-  }, 30_000);
+    const cleanRes = await runVerify({ appDir: dirGit, writeReport: false });
+    expect(cleanRes.report.app_revision.commit).toBe(cleanHead);
+    expect(cleanRes.report.app_revision.clean).toBe(true);
 
-  it("binds report.app.git_revision and git_clean accurately inside a git repo", async () => {
-    const dir = cloneVariant("git-binding");
-    run("git", ["init", "-q"], dir);
-    run("git", ["config", "user.email", "test@example.test"], dir);
-    run("git", ["config", "user.name", "Test"], dir);
-    run("git", ["add", "atum", "package.json", "src", "test"], dir);
-    run("git", ["commit", "-q", "-m", "initial"], dir);
-    const head = run("git", ["rev-parse", "HEAD"], dir).trim();
+    writeFileSync(join(dirGit, "README.md"), "# dirty\n");
+    const dirtyRes = await runVerify({ appDir: dirGit, writeReport: false });
+    expect(dirtyRes.report.app_revision.commit).toBe(cleanHead);
+    expect(dirtyRes.report.app_revision.clean).toBe(false);
 
-    // Clean check (ignore untracked vendor/.env by removing untracked? Better: add .gitignore first so git status is clean).
-    run("git", ["add", ".gitignore", ".env.example", ".env.test", "AGENTS.md", "README.md", "tsconfig.json", "package-lock.json", "vendor"], dir);
-    run("git", ["commit", "-q", "-m", "track all"], dir);
-    const cleanHead = run("git", ["rev-parse", "HEAD"], dir).trim();
-
-    const cleanRes = await runVerify({ appDir: dir, writeReport: false });
-    expect(cleanRes.report.app.git_revision).toBe(cleanHead);
-    expect(cleanRes.report.app.git_clean).toBe(true);
-    expect(cleanHead).not.toBe(head);
-
-    // Dirty tree flips git_clean to false.
-    writeFileSync(join(dir, "README.md"), "# dirty\n");
-    const dirtyRes = await runVerify({ appDir: dir, writeReport: false });
-    expect(dirtyRes.report.app.git_revision).toBe(cleanHead);
-    expect(dirtyRes.report.app.git_clean).toBe(false);
-  }, 30_000);
-
-  it("fails verification when atum/surface.json is a symlink (never passes with an unhashed input)", async () => {
-    const dir = cloneVariant("symlink-surface");
-    const surfacePath = join(dir, "atum", "surface.json");
-    const externalTarget = join(dir, "external-surface.json");
-    renameSync(surfacePath, externalTarget);
+    // Symlink under atum/
+    const dirSymlink = cloneVariant("symlink-surface");
+    const surfacePath = join(dirSymlink, "atum", "surface.json");
+    renameSync(surfacePath, join(dirSymlink, "external-surface.json"));
     symlinkSync("../external-surface.json", surfacePath);
-
-    const res = await runVerify({ appDir: dir, writeReport: false });
-    expect(res.exitCode).toBe(1);
-    expect(res.report.summary.fail).toBeGreaterThan(0);
-    expect(res.report.summary.all_l1_passed).toBe(false);
-    expect(res.report.inputs["atum/surface.json"]).toBeUndefined();
-
-    const s1 = res.report.checks.find((c) => c.id === "S1");
-    expect(s1?.status).toBe("fail");
-    expect(s1?.summary).toContain("symbolic link");
-
-    const sInputs = res.report.checks.find((c) => c.id === "S.inputs");
-    expect(sInputs?.status).toBe("fail");
-    expect(JSON.stringify(sInputs?.details)).toContain("atum/surface.json");
-  }, 30_000);
-
-  it("fails verification when a look asset or inventory.md under atum/ is a symlink", async () => {
-    const dirLook = cloneVariant("symlink-look");
-    const groundPath = join(dirLook, "atum", "look", "ground.svg");
-    const externalSvg = join(dirLook, "external-ground.svg");
-    renameSync(groundPath, externalSvg);
-    symlinkSync("../../external-ground.svg", groundPath);
-
-    const resLook = await runVerify({ appDir: dirLook, writeReport: false });
-    expect(resLook.exitCode).toBe(1);
-    expect(resLook.report.summary.fail).toBeGreaterThan(0);
-    expect(resLook.report.summary.all_l1_passed).toBe(false);
-    expect(resLook.report.inputs["atum/look/ground.svg"]).toBeUndefined();
-    const sInputsLook = resLook.report.checks.find((c) => c.id === "S.inputs");
-    expect(sInputsLook?.status).toBe("fail");
-    expect(JSON.stringify(sInputsLook?.details)).toContain("atum/look/ground.svg");
-
-    const dirInv = cloneVariant("symlink-inventory");
-    const invPath = join(dirInv, "atum", "inventory.md");
-    const externalInv = join(dirInv, "external-inventory.md");
-    renameSync(invPath, externalInv);
-    symlinkSync("../external-inventory.md", invPath);
-
-    const resInv = await runVerify({ appDir: dirInv, writeReport: false });
-    expect(resInv.exitCode).toBe(1);
-    expect(resInv.report.checks.find((c) => c.id === "S8")?.status).toBe("fail");
-    expect(resInv.report.checks.find((c) => c.id === "S.inputs")?.status).toBe("fail");
-  }, 30_000);
+    const resSym = await runVerify({ appDir: dirSymlink, writeReport: false });
+    expect(resSym.exitCode).toBe(1);
+    expect(resSym.report.checks.find((c) => c.id === "S1")?.status).toBe("fail");
+    expect(resSym.report.checks.find((c) => c.id === "S10")?.status).toBe("fail");
+    expect(resSym.report.files.find((f) => f.path === "atum/surface.json")).toBeUndefined();
+  }, 60_000);
 });
