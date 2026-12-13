@@ -4,10 +4,13 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for verification commands and
 [architecture](docs/app-platform-architecture.md) for package boundaries.
 
 For every new or updated Atum integration, first follow
-[Discover the app’s pages and actions](docs/atum-app-integration.md#discover-the-apps-pages-and-actions).
-Trace the app’s real pages and buttons, record what belongs in Atum and why,
-and test the resulting menu, composer actions and chat controls. Include the
-inventory and any omitted or blocked destinations in the handoff.
+[Discover the app’s pages and actions](docs/atum-app-integration.md#discover-the-apps-pages-and-actions)
+and [Account, settings and about](docs/atum-app-integration.md#account-settings-and-about).
+Trace the app’s real pages, buttons, account, settings and about surfaces,
+record what belongs in Atum and why, and test the resulting menu, composer
+actions, chat controls and management surfaces. Include the inventory, covering
+account, settings, about and any omitted or blocked destinations, in the
+handoff.
 
 ## New Atum app in one pass
 
