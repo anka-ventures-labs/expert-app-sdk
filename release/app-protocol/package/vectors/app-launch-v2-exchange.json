@@ -1,0 +1,208 @@
+{
+  "version": "atum.app-launch-v2-exchange/1",
+  "capture_provenance": {
+    "producer": "apps/shell/src/lib/bot-api/handlers.ts#handleBotMethod + apps/shell/src/lib/bot-api/panel.ts#botPanelMethod + apps/execution-request-authority/src/authority.ts#createLaunchSigningAuthority + postgresql@17 (0001..0637)",
+    "capture_command": "UPDATE_APP_LAUNCH_V2_EXCHANGE=1 bash scripts/test-app-launch-v2-exchange-native.sh"
+  },
+  "fixture_key": {
+    "key_id": "launch-key",
+    "private_key_seed_base64url": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+    "public_key_base64url": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw"
+  },
+  "expected": {
+    "issuer": "https://atum.example",
+    "audience": "https://app.example",
+    "app_id": "00000000-0000-4000-8000-000000000002",
+    "app_version_id": "40000000-0000-4000-8000-000000000010",
+    "bot_id": "00000000-0000-4000-8000-000000000002",
+    "route_id": "library"
+  },
+  "launches": {
+    "primary": {
+      "launch_id": "3cc26fce-d137-431a-8d22-356e47e55250",
+      "issued_at": "2026-12-13T08:52:36.120Z",
+      "expires_at": "2026-12-13T08:53:36.120Z",
+      "now": "2026-12-13T08:53:06.120Z",
+      "payload_utf8": "{\"embed\": {\"chrome\": \"host\", \"profile\": \"atum.panel/1\"}, \"app_id\": \"00000000-0000-4000-8000-000000000002\", \"issuer\": \"https://atum.example\", \"key_id\": \"launch-key\", \"launch\": {\"route_id\": \"library\", \"launch_id\": \"3cc26fce-d137-431a-8d22-356e47e55250\"}, \"profile\": \"atum.app-launch/2\", \"purpose\": \"app_launch\", \"subject\": {\"kind\": \"bot_api\", \"bot_id\": \"00000000-0000-4000-8000-000000000002\", \"user_id\": 1303270313484364, \"binding_revision\": 0}, \"surface\": \"panel\", \"audience\": \"https://app.example\", \"issued_at\": \"2026-12-13T08:52:36.120Z\", \"operation\": \"session.create\", \"expires_at\": \"2026-12-13T08:53:36.120Z\", \"app_version_id\": \"40000000-0000-4000-8000-000000000010\", \"protocol_version\": 0}"
+    },
+    "with_route": {
+      "launch_id": "b232384b-b37b-452b-8517-4236c8155557",
+      "issued_at": "2026-12-13T08:52:36.190Z",
+      "expires_at": "2026-12-13T08:53:36.190Z",
+      "now": "2026-12-13T08:53:06.190Z",
+      "payload_utf8": "{\"embed\": {\"chrome\": \"host\", \"profile\": \"atum.panel/1\"}, \"app_id\": \"00000000-0000-4000-8000-000000000002\", \"issuer\": \"https://atum.example\", \"key_id\": \"launch-key\", \"launch\": {\"route_id\": \"library\", \"launch_id\": \"b232384b-b37b-452b-8517-4236c8155557\"}, \"profile\": \"atum.app-launch/2\", \"purpose\": \"app_launch\", \"subject\": {\"kind\": \"bot_api\", \"bot_id\": \"00000000-0000-4000-8000-000000000002\", \"user_id\": 1303270313484364, \"binding_revision\": 0}, \"surface\": \"panel\", \"audience\": \"https://app.example\", \"issued_at\": \"2026-12-13T08:52:36.190Z\", \"operation\": \"session.create\", \"expires_at\": \"2026-12-13T08:53:36.190Z\", \"app_version_id\": \"40000000-0000-4000-8000-000000000010\", \"protocol_version\": 0}"
+    }
+  },
+  "redeem": {
+    "launch": "primary",
+    "request": {
+      "http_method": "POST",
+      "method": "redeemLaunch",
+      "raw_body_utf8": "{\"profile\":\"atum.app-launch-redeem/2\",\"code\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"idempotency_key\":\"40000000-0000-4000-8000-000000000001\",\"app_version_id\":\"40000000-0000-4000-8000-000000000010\",\"audience\":\"https://app.example\"}",
+      "request_digest_sha256": "cae5d85fea7a0a6585707b8081741584f75482347def050067d7577187945dbf",
+      "body": {
+        "profile": "atum.app-launch-redeem/2",
+        "code": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "idempotency_key": "40000000-0000-4000-8000-000000000001",
+        "app_version_id": "40000000-0000-4000-8000-000000000010",
+        "audience": "https://app.example"
+      }
+    },
+    "response": {
+      "status": 200,
+      "raw_body_utf8": "{\"ok\":true,\"result\":{\"outcome\":\"redeemed\",\"replay\":false,\"wire\":{\"profile\":\"atum.app-launch/2\",\"launch_id\":\"3cc26fce-d137-431a-8d22-356e47e55250\",\"key_id\":\"launch-key\",\"signature\":\"m3-NdMl8n2eu430MHA696IHhQf15pykg_Lt7T88EjnDLD4HwCXTmnSFvHYmWJwkXDrKMFMqbi00y1EX0fCOWCA\",\"payload_base64url\":\"eyJlbWJlZCI6IHsiY2hyb21lIjogImhvc3QiLCAicHJvZmlsZSI6ICJhdHVtLnBhbmVsLzEifSwgImFwcF9pZCI6ICIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDIiLCAiaXNzdWVyIjogImh0dHBzOi8vYXR1bS5leGFtcGxlIiwgImtleV9pZCI6ICJsYXVuY2gta2V5IiwgImxhdW5jaCI6IHsicm91dGVfaWQiOiAibGlicmFyeSIsICJsYXVuY2hfaWQiOiAiM2NjMjZmY2UtZDEzNy00MzFhLThkMjItMzU2ZTQ3ZTU1MjUwIn0sICJwcm9maWxlIjogImF0dW0uYXBwLWxhdW5jaC8yIiwgInB1cnBvc2UiOiAiYXBwX2xhdW5jaCIsICJzdWJqZWN0IjogeyJraW5kIjogImJvdF9hcGkiLCAiYm90X2lkIjogIjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMiIsICJ1c2VyX2lkIjogMTMwMzI3MDMxMzQ4NDM2NCwgImJpbmRpbmdfcmV2aXNpb24iOiAwfSwgInN1cmZhY2UiOiAicGFuZWwiLCAiYXVkaWVuY2UiOiAiaHR0cHM6Ly9hcHAuZXhhbXBsZSIsICJpc3N1ZWRfYXQiOiAiMjAyNi0xMi0xM1QwODo1MjozNi4xMjBaIiwgIm9wZXJhdGlvbiI6ICJzZXNzaW9uLmNyZWF0ZSIsICJleHBpcmVzX2F0IjogIjIwMjYtMTItMTNUMDg6NTM6MzYuMTIwWiIsICJhcHBfdmVyc2lvbl9pZCI6ICI0MDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMTAiLCAicHJvdG9jb2xfdmVyc2lvbiI6IDB9\"}}}",
+      "body": {
+        "ok": true,
+        "result": {
+          "outcome": "redeemed",
+          "replay": false,
+          "wire": {
+            "profile": "atum.app-launch/2",
+            "launch_id": "3cc26fce-d137-431a-8d22-356e47e55250",
+            "key_id": "launch-key",
+            "signature": "m3-NdMl8n2eu430MHA696IHhQf15pykg_Lt7T88EjnDLD4HwCXTmnSFvHYmWJwkXDrKMFMqbi00y1EX0fCOWCA",
+            "payload_base64url": "eyJlbWJlZCI6IHsiY2hyb21lIjogImhvc3QiLCAicHJvZmlsZSI6ICJhdHVtLnBhbmVsLzEifSwgImFwcF9pZCI6ICIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDIiLCAiaXNzdWVyIjogImh0dHBzOi8vYXR1bS5leGFtcGxlIiwgImtleV9pZCI6ICJsYXVuY2gta2V5IiwgImxhdW5jaCI6IHsicm91dGVfaWQiOiAibGlicmFyeSIsICJsYXVuY2hfaWQiOiAiM2NjMjZmY2UtZDEzNy00MzFhLThkMjItMzU2ZTQ3ZTU1MjUwIn0sICJwcm9maWxlIjogImF0dW0uYXBwLWxhdW5jaC8yIiwgInB1cnBvc2UiOiAiYXBwX2xhdW5jaCIsICJzdWJqZWN0IjogeyJraW5kIjogImJvdF9hcGkiLCAiYm90X2lkIjogIjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMiIsICJ1c2VyX2lkIjogMTMwMzI3MDMxMzQ4NDM2NCwgImJpbmRpbmdfcmV2aXNpb24iOiAwfSwgInN1cmZhY2UiOiAicGFuZWwiLCAiYXVkaWVuY2UiOiAiaHR0cHM6Ly9hcHAuZXhhbXBsZSIsICJpc3N1ZWRfYXQiOiAiMjAyNi0xMi0xM1QwODo1MjozNi4xMjBaIiwgIm9wZXJhdGlvbiI6ICJzZXNzaW9uLmNyZWF0ZSIsICJleHBpcmVzX2F0IjogIjIwMjYtMTItMTNUMDg6NTM6MzYuMTIwWiIsICJhcHBfdmVyc2lvbl9pZCI6ICI0MDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMTAiLCAicHJvdG9jb2xfdmVyc2lvbiI6IDB9"
+          }
+        }
+      }
+    }
+  },
+  "redeem_replay": {
+    "launch": "primary",
+    "request": {
+      "http_method": "POST",
+      "method": "redeemLaunch",
+      "raw_body_utf8": "{\"profile\":\"atum.app-launch-redeem/2\",\"code\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"idempotency_key\":\"40000000-0000-4000-8000-000000000001\",\"app_version_id\":\"40000000-0000-4000-8000-000000000010\",\"audience\":\"https://app.example\"}",
+      "request_digest_sha256": "cae5d85fea7a0a6585707b8081741584f75482347def050067d7577187945dbf",
+      "body": {
+        "profile": "atum.app-launch-redeem/2",
+        "code": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "idempotency_key": "40000000-0000-4000-8000-000000000001",
+        "app_version_id": "40000000-0000-4000-8000-000000000010",
+        "audience": "https://app.example"
+      }
+    },
+    "response": {
+      "status": 200,
+      "raw_body_utf8": "{\"ok\":true,\"result\":{\"outcome\":\"redeemed\",\"replay\":true,\"wire\":{\"profile\":\"atum.app-launch/2\",\"launch_id\":\"3cc26fce-d137-431a-8d22-356e47e55250\",\"key_id\":\"launch-key\",\"signature\":\"m3-NdMl8n2eu430MHA696IHhQf15pykg_Lt7T88EjnDLD4HwCXTmnSFvHYmWJwkXDrKMFMqbi00y1EX0fCOWCA\",\"payload_base64url\":\"eyJlbWJlZCI6IHsiY2hyb21lIjogImhvc3QiLCAicHJvZmlsZSI6ICJhdHVtLnBhbmVsLzEifSwgImFwcF9pZCI6ICIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDIiLCAiaXNzdWVyIjogImh0dHBzOi8vYXR1bS5leGFtcGxlIiwgImtleV9pZCI6ICJsYXVuY2gta2V5IiwgImxhdW5jaCI6IHsicm91dGVfaWQiOiAibGlicmFyeSIsICJsYXVuY2hfaWQiOiAiM2NjMjZmY2UtZDEzNy00MzFhLThkMjItMzU2ZTQ3ZTU1MjUwIn0sICJwcm9maWxlIjogImF0dW0uYXBwLWxhdW5jaC8yIiwgInB1cnBvc2UiOiAiYXBwX2xhdW5jaCIsICJzdWJqZWN0IjogeyJraW5kIjogImJvdF9hcGkiLCAiYm90X2lkIjogIjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMiIsICJ1c2VyX2lkIjogMTMwMzI3MDMxMzQ4NDM2NCwgImJpbmRpbmdfcmV2aXNpb24iOiAwfSwgInN1cmZhY2UiOiAicGFuZWwiLCAiYXVkaWVuY2UiOiAiaHR0cHM6Ly9hcHAuZXhhbXBsZSIsICJpc3N1ZWRfYXQiOiAiMjAyNi0xMi0xM1QwODo1MjozNi4xMjBaIiwgIm9wZXJhdGlvbiI6ICJzZXNzaW9uLmNyZWF0ZSIsICJleHBpcmVzX2F0IjogIjIwMjYtMTItMTNUMDg6NTM6MzYuMTIwWiIsICJhcHBfdmVyc2lvbl9pZCI6ICI0MDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMTAiLCAicHJvdG9jb2xfdmVyc2lvbiI6IDB9\"}}}",
+      "body": {
+        "ok": true,
+        "result": {
+          "outcome": "redeemed",
+          "replay": true,
+          "wire": {
+            "profile": "atum.app-launch/2",
+            "launch_id": "3cc26fce-d137-431a-8d22-356e47e55250",
+            "key_id": "launch-key",
+            "signature": "m3-NdMl8n2eu430MHA696IHhQf15pykg_Lt7T88EjnDLD4HwCXTmnSFvHYmWJwkXDrKMFMqbi00y1EX0fCOWCA",
+            "payload_base64url": "eyJlbWJlZCI6IHsiY2hyb21lIjogImhvc3QiLCAicHJvZmlsZSI6ICJhdHVtLnBhbmVsLzEifSwgImFwcF9pZCI6ICIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDIiLCAiaXNzdWVyIjogImh0dHBzOi8vYXR1bS5leGFtcGxlIiwgImtleV9pZCI6ICJsYXVuY2gta2V5IiwgImxhdW5jaCI6IHsicm91dGVfaWQiOiAibGlicmFyeSIsICJsYXVuY2hfaWQiOiAiM2NjMjZmY2UtZDEzNy00MzFhLThkMjItMzU2ZTQ3ZTU1MjUwIn0sICJwcm9maWxlIjogImF0dW0uYXBwLWxhdW5jaC8yIiwgInB1cnBvc2UiOiAiYXBwX2xhdW5jaCIsICJzdWJqZWN0IjogeyJraW5kIjogImJvdF9hcGkiLCAiYm90X2lkIjogIjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMiIsICJ1c2VyX2lkIjogMTMwMzI3MDMxMzQ4NDM2NCwgImJpbmRpbmdfcmV2aXNpb24iOiAwfSwgInN1cmZhY2UiOiAicGFuZWwiLCAiYXVkaWVuY2UiOiAiaHR0cHM6Ly9hcHAuZXhhbXBsZSIsICJpc3N1ZWRfYXQiOiAiMjAyNi0xMi0xM1QwODo1MjozNi4xMjBaIiwgIm9wZXJhdGlvbiI6ICJzZXNzaW9uLmNyZWF0ZSIsICJleHBpcmVzX2F0IjogIjIwMjYtMTItMTNUMDg6NTM6MzYuMTIwWiIsICJhcHBfdmVyc2lvbl9pZCI6ICI0MDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMTAiLCAicHJvdG9jb2xfdmVyc2lvbiI6IDB9"
+          }
+        }
+      }
+    }
+  },
+  "redeem_changed_request": {
+    "launch": "primary",
+    "request": {
+      "http_method": "POST",
+      "method": "redeemLaunch",
+      "raw_body_utf8": "{\"profile\":\"atum.app-launch-redeem/2\",\"code\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"idempotency_key\":\"40000000-0000-4000-8000-000000000001\",\"app_version_id\":\"40000000-0000-4000-8000-000000000010\",\"audience\":\"https://app.example\",\"route_id\":\"library\"}",
+      "request_digest_sha256": "c5de81adca28acec7d1d88e7db09d12c79bc0d3257f5aca434167d1155f79e5e",
+      "body": {
+        "profile": "atum.app-launch-redeem/2",
+        "code": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+        "idempotency_key": "40000000-0000-4000-8000-000000000001",
+        "app_version_id": "40000000-0000-4000-8000-000000000010",
+        "audience": "https://app.example",
+        "route_id": "library"
+      }
+    },
+    "response": {
+      "status": 200,
+      "raw_body_utf8": "{\"ok\":true,\"result\":{\"outcome\":\"invalid\"}}",
+      "body": {
+        "ok": true,
+        "result": {
+          "outcome": "invalid"
+        }
+      }
+    }
+  },
+  "redeem_with_route": {
+    "launch": "with_route",
+    "request": {
+      "http_method": "POST",
+      "method": "redeemLaunch",
+      "raw_body_utf8": "{\"profile\":\"atum.app-launch-redeem/2\",\"code\":\"BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\",\"idempotency_key\":\"40000000-0000-4000-8000-000000000002\",\"app_version_id\":\"40000000-0000-4000-8000-000000000010\",\"audience\":\"https://app.example\",\"route_id\":\"library\"}",
+      "request_digest_sha256": "6f49a4c256ee1a2f94d677bf98cec030d24de6c3b8ab0b62b90e4c28da0947e9",
+      "body": {
+        "profile": "atum.app-launch-redeem/2",
+        "code": "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
+        "idempotency_key": "40000000-0000-4000-8000-000000000002",
+        "app_version_id": "40000000-0000-4000-8000-000000000010",
+        "audience": "https://app.example",
+        "route_id": "library"
+      }
+    },
+    "response": {
+      "status": 200,
+      "raw_body_utf8": "{\"ok\":true,\"result\":{\"outcome\":\"redeemed\",\"replay\":false,\"wire\":{\"profile\":\"atum.app-launch/2\",\"launch_id\":\"b232384b-b37b-452b-8517-4236c8155557\",\"key_id\":\"launch-key\",\"signature\":\"0LlDJ5t0yPvTYmqmWQKWLi4AgTidPnkOtnpryR4yu4z9KxawpVh34iAPGO1IodYbHN1qq7k8lv0OOaWteb6SCg\",\"payload_base64url\":\"eyJlbWJlZCI6IHsiY2hyb21lIjogImhvc3QiLCAicHJvZmlsZSI6ICJhdHVtLnBhbmVsLzEifSwgImFwcF9pZCI6ICIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDIiLCAiaXNzdWVyIjogImh0dHBzOi8vYXR1bS5leGFtcGxlIiwgImtleV9pZCI6ICJsYXVuY2gta2V5IiwgImxhdW5jaCI6IHsicm91dGVfaWQiOiAibGlicmFyeSIsICJsYXVuY2hfaWQiOiAiYjIzMjM4NGItYjM3Yi00NTJiLTg1MTctNDIzNmM4MTU1NTU3In0sICJwcm9maWxlIjogImF0dW0uYXBwLWxhdW5jaC8yIiwgInB1cnBvc2UiOiAiYXBwX2xhdW5jaCIsICJzdWJqZWN0IjogeyJraW5kIjogImJvdF9hcGkiLCAiYm90X2lkIjogIjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMiIsICJ1c2VyX2lkIjogMTMwMzI3MDMxMzQ4NDM2NCwgImJpbmRpbmdfcmV2aXNpb24iOiAwfSwgInN1cmZhY2UiOiAicGFuZWwiLCAiYXVkaWVuY2UiOiAiaHR0cHM6Ly9hcHAuZXhhbXBsZSIsICJpc3N1ZWRfYXQiOiAiMjAyNi0xMi0xM1QwODo1MjozNi4xOTBaIiwgIm9wZXJhdGlvbiI6ICJzZXNzaW9uLmNyZWF0ZSIsICJleHBpcmVzX2F0IjogIjIwMjYtMTItMTNUMDg6NTM6MzYuMTkwWiIsICJhcHBfdmVyc2lvbl9pZCI6ICI0MDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMTAiLCAicHJvdG9jb2xfdmVyc2lvbiI6IDB9\"}}}",
+      "body": {
+        "ok": true,
+        "result": {
+          "outcome": "redeemed",
+          "replay": false,
+          "wire": {
+            "profile": "atum.app-launch/2",
+            "launch_id": "b232384b-b37b-452b-8517-4236c8155557",
+            "key_id": "launch-key",
+            "signature": "0LlDJ5t0yPvTYmqmWQKWLi4AgTidPnkOtnpryR4yu4z9KxawpVh34iAPGO1IodYbHN1qq7k8lv0OOaWteb6SCg",
+            "payload_base64url": "eyJlbWJlZCI6IHsiY2hyb21lIjogImhvc3QiLCAicHJvZmlsZSI6ICJhdHVtLnBhbmVsLzEifSwgImFwcF9pZCI6ICIwMDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDIiLCAiaXNzdWVyIjogImh0dHBzOi8vYXR1bS5leGFtcGxlIiwgImtleV9pZCI6ICJsYXVuY2gta2V5IiwgImxhdW5jaCI6IHsicm91dGVfaWQiOiAibGlicmFyeSIsICJsYXVuY2hfaWQiOiAiYjIzMjM4NGItYjM3Yi00NTJiLTg1MTctNDIzNmM4MTU1NTU3In0sICJwcm9maWxlIjogImF0dW0uYXBwLWxhdW5jaC8yIiwgInB1cnBvc2UiOiAiYXBwX2xhdW5jaCIsICJzdWJqZWN0IjogeyJraW5kIjogImJvdF9hcGkiLCAiYm90X2lkIjogIjAwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMiIsICJ1c2VyX2lkIjogMTMwMzI3MDMxMzQ4NDM2NCwgImJpbmRpbmdfcmV2aXNpb24iOiAwfSwgInN1cmZhY2UiOiAicGFuZWwiLCAiYXVkaWVuY2UiOiAiaHR0cHM6Ly9hcHAuZXhhbXBsZSIsICJpc3N1ZWRfYXQiOiAiMjAyNi0xMi0xM1QwODo1MjozNi4xOTBaIiwgIm9wZXJhdGlvbiI6ICJzZXNzaW9uLmNyZWF0ZSIsICJleHBpcmVzX2F0IjogIjIwMjYtMTItMTNUMDg6NTM6MzYuMTkwWiIsICJhcHBfdmVyc2lvbl9pZCI6ICI0MDAwMDAwMC0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMTAiLCAicHJvdG9jb2xfdmVyc2lvbiI6IDB9"
+          }
+        }
+      }
+    }
+  },
+  "authorize_true": {
+    "launch": "primary",
+    "authority_state": "consent_current",
+    "request": {
+      "http_method": "POST",
+      "method": "authorizeLaunch",
+      "raw_body_utf8": "{\"launch_id\":\"3cc26fce-d137-431a-8d22-356e47e55250\"}",
+      "request_digest_sha256": "d531e84445a47f86c741f66420582aef9bb534f5ba9d22f4f8111f61e2ec3a01",
+      "body": {
+        "launch_id": "3cc26fce-d137-431a-8d22-356e47e55250"
+      }
+    },
+    "response": {
+      "status": 200,
+      "raw_body_utf8": "{\"ok\":true,\"result\":true}",
+      "body": {
+        "ok": true,
+        "result": true
+      }
+    }
+  },
+  "authorize_false": {
+    "launch": "primary",
+    "authority_state": "consent_revoked",
+    "request": {
+      "http_method": "POST",
+      "method": "authorizeLaunch",
+      "raw_body_utf8": "{\"launch_id\":\"3cc26fce-d137-431a-8d22-356e47e55250\"}",
+      "request_digest_sha256": "d531e84445a47f86c741f66420582aef9bb534f5ba9d22f4f8111f61e2ec3a01",
+      "body": {
+        "launch_id": "3cc26fce-d137-431a-8d22-356e47e55250"
+      }
+    },
+    "response": {
+      "status": 200,
+      "raw_body_utf8": "{\"ok\":true,\"result\":false}",
+      "body": {
+        "ok": true,
+        "result": false
+      }
+    }
+  }
+}

@@ -1,0 +1,84 @@
+{
+  "profile": "atum.app-lifecycle/2",
+  "protocol_release": "0.7.12",
+  "predecessor": {
+    "profile": "atum.app-lifecycle/1",
+    "sha256": "f2829a22606f3ee5f2f77c5cd19f553360265bf0eb4ca5b974695def55a078d6"
+  },
+  "encoding": "UTF-8",
+  "signing": {
+    "algorithm": "Ed25519",
+    "domain": "atum.app-lifecycle.v2\u0000",
+    "input": "domain ASCII bytes followed by exact decoded payload bytes"
+  },
+  "operations": ["claim.redeemed", "link.unlinked"],
+  "wire": {
+    "required_keys": ["profile", "event_id", "key_id", "signature", "payload_base64url"],
+    "verification_order": [
+      "strictly parse the five-key outer wire",
+      "decode canonical unpadded base64url",
+      "resolve key_id and verify Ed25519 over domain plus exact decoded bytes",
+      "strictly scan UTF-8 JSON",
+      "validate the signed payload and its operation-discriminated event",
+      "bind event.type to payload.operation",
+      "bind outer echoes to signed fields",
+      "bind issuer audience app version and time window",
+      "compare link_epoch with the locally applied epoch",
+      "record event_id replay and apply or discard the effect in one transaction"
+    ]
+  },
+  "bounds": {
+    "decoded_payload_utf8_bytes": [1, 16384],
+    "key_id_visible_ascii_bytes": [1, 128],
+    "signature_base64url_chars": 86,
+    "maximum_ttl_seconds": 600,
+    "issued_at_future_skew_seconds": 120,
+    "link_epoch": [1, 2147483647]
+  },
+  "invariants": {
+    "LD-1": "PostgreSQL-authored signed bytes are the sole authority; consumers never normalize or reserialize them",
+    "LD-2": "signature verification precedes any JSON scan parse projection or payload logging",
+    "LD-3": "a valid bearer with an absent or invalid signature is rejected and never downgraded",
+    "LD-4": "outer profile key_id and event_id equal their signed counterparts",
+    "LD-5": "issuer audience app_id and app_version_id mismatches are hard rejections",
+    "LD-6": "replay is keyed by event.event_id and recorded atomically with the authorized effect",
+    "LD-7": "pairwise_subject is exactly ps_ plus 43 unpadded base64url characters",
+    "LD-8": "every authoritative link transition mints a fresh link_epoch strictly greater than the prior transition; a receiver applies an event only when link_epoch strictly exceeds the locally applied epoch, while an equal replay or lower epoch is acknowledged and discarded",
+    "LD-9": "link.unlinked never authorizes app-side data deletion; data_disposition is fixed to app_retains",
+    "LD-10": "pairwise_subject and installation_id remain stable across unlink and relink; link_id is absent from the wire",
+    "LD-11": "link.unlinked carries the freshly minted successor epoch rather than echoing the epoch it revokes; the canonical sequence is redeem 1, unlink 2, relink 3"
+  },
+  "fixture_key": {
+    "key_id": "fixture-lifecycle-key-1",
+    "private_key_seed_base64url": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "public_key_base64url": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg"
+  },
+  "fixtures": [
+    {
+      "operation": "claim.redeemed",
+      "event_id": "44444444-4444-4444-8444-444444444444",
+      "payload_base64url": "eyJhcHBfaWQiOiI1NTU1NTU1NS01NTU1LTQ1NTUtODU1NS01NTU1NTU1NTU1NTUiLCJhcHBfdmVyc2lvbl9pZCI6IjY2NjY2NjY2LTY2NjYtNDY2Ni04NjY2LTY2NjY2NjY2NjY2NiIsImF1ZGllbmNlIjoiaHR0cHM6Ly9tb29uLmV4YW1wbGUiLCJldmVudCI6eyJhcHBfaWQiOiI1NTU1NTU1NS01NTU1LTQ1NTUtODU1NS01NTU1NTU1NTU1NTUiLCJhcHBfdmVyc2lvbl9pZCI6IjY2NjY2NjY2LTY2NjYtNDY2Ni04NjY2LTY2NjY2NjY2NjY2NiIsImRhdGEiOnsiY2xhaW1faWQiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJleHRlcm5hbF9hY2NvdW50X3JlZl9oYXNoIjoiZDhtMWpmVjhvbERQN2hkejR2dzZLbjVUczB3VGZDN0lMNzZfcnRsQTZrSSIsImluc3RhbGxhdGlvbl9pZCI6IjMzMzMzMzMzLTMzMzMtNDMzMy04MzMzLTMzMzMzMzMzMzMzMyIsImxpbmtfZXBvY2giOjEsInBhaXJ3aXNlX3N1YmplY3QiOiJwc19BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBIn0sImV2ZW50X2lkIjoiNDQ0NDQ0NDQtNDQ0NC00NDQ0LTg0NDQtNDQ0NDQ0NDQ0NDQ0Iiwib2NjdXJyZWRfYXQiOiIyMDI2LTA4LTIwVDA1OjAwOjAwLjAwMFoiLCJwcm9maWxlIjoiYXR1bS5jbGFpbXMvMSIsInR5cGUiOiJjbGFpbS5yZWRlZW1lZCJ9LCJleHBpcmVzX2F0IjoiMjAyNi0wOC0yMFQwNTowNTowMC4wMDBaIiwiaXNzdWVkX2F0IjoiMjAyNi0wOC0yMFQwNTowMDowMC4wMDBaIiwiaXNzdWVyIjoiaHR0cHM6Ly9hdHVtLmV4YW1wbGUiLCJrZXlfaWQiOiJmaXh0dXJlLWxpZmVjeWNsZS1rZXktMSIsIm9wZXJhdGlvbiI6ImNsYWltLnJlZGVlbWVkIiwicHJvZmlsZSI6ImF0dW0uYXBwLWxpZmVjeWNsZS8yIiwicHJvdG9jb2xfdmVyc2lvbiI6MCwicHVycG9zZSI6ImFwcF9saWZlY3ljbGUifQ",
+      "signature_base64url": "OUuc5QDiAekrQ5eXApqqPFaFTTpd1lQuffETz_lDjms2w076JdrRPHhe4FoIwRW-a1CrNl3Ru3el5vVlyzs2Ag"
+    },
+    {
+      "operation": "link.unlinked",
+      "event_id": "77777777-7777-4777-8777-777777777777",
+      "payload_base64url": "eyJhcHBfaWQiOiI1NTU1NTU1NS01NTU1LTQ1NTUtODU1NS01NTU1NTU1NTU1NTUiLCJhcHBfdmVyc2lvbl9pZCI6IjY2NjY2NjY2LTY2NjYtNDY2Ni04NjY2LTY2NjY2NjY2NjY2NiIsImF1ZGllbmNlIjoiaHR0cHM6Ly9tb29uLmV4YW1wbGUiLCJldmVudCI6eyJhcHBfaWQiOiI1NTU1NTU1NS01NTU1LTQ1NTUtODU1NS01NTU1NTU1NTU1NTUiLCJhcHBfdmVyc2lvbl9pZCI6IjY2NjY2NjY2LTY2NjYtNDY2Ni04NjY2LTY2NjY2NjY2NjY2NiIsImRhdGEiOnsiYXNzZXJ0aW9uc19yZXZva2VkX2F0IjoiMjAyNi0wOC0yMFQwNTowMjowMC4wMDBaIiwiZGF0YV9kaXNwb3NpdGlvbiI6ImFwcF9yZXRhaW5zIiwiZXh0ZXJuYWxfYWNjb3VudF9yZWZfaGFzaCI6ImQ4bTFqZlY4b2xEUDdoZHo0dnc2S241VHMwd1RmQzdJTDc2X3J0bEE2a0kiLCJpbnN0YWxsYXRpb25faWQiOiIzMzMzMzMzMy0zMzMzLTQzMzMtODMzMy0zMzMzMzMzMzMzMzMiLCJsaW5rX2Vwb2NoIjoyLCJwYWlyd2lzZV9zdWJqZWN0IjoicHNfQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQSIsInJlYXNvbiI6Im1lbWJlcl9kaXNjb25uZWN0ZWQifSwiZXZlbnRfaWQiOiI3Nzc3Nzc3Ny03Nzc3LTQ3NzctODc3Ny03Nzc3Nzc3Nzc3NzciLCJvY2N1cnJlZF9hdCI6IjIwMjYtMDgtMjBUMDU6MDI6MDAuMDAwWiIsInByb2ZpbGUiOiJhdHVtLmxpbmsvMSIsInR5cGUiOiJsaW5rLnVubGlua2VkIn0sImV4cGlyZXNfYXQiOiIyMDI2LTA4LTIwVDA1OjA1OjAwLjAwMFoiLCJpc3N1ZWRfYXQiOiIyMDI2LTA4LTIwVDA1OjAwOjAwLjAwMFoiLCJpc3N1ZXIiOiJodHRwczovL2F0dW0uZXhhbXBsZSIsImtleV9pZCI6ImZpeHR1cmUtbGlmZWN5Y2xlLWtleS0xIiwib3BlcmF0aW9uIjoibGluay51bmxpbmtlZCIsInByb2ZpbGUiOiJhdHVtLmFwcC1saWZlY3ljbGUvMiIsInByb3RvY29sX3ZlcnNpb24iOjAsInB1cnBvc2UiOiJhcHBfbGlmZWN5Y2xlIn0",
+      "signature_base64url": "af2BAn75HSizTm8GvL6JYSojuRVArT6Ufy2p8NbGj9RzKqRD-Kgaddxe1laah1j_Q8pWZ_04lhYf2hnO9hDDBg"
+    }
+  ],
+  "mandatory_negative_vectors": [
+    "altered signature", "unknown key_id", "wrong audience", "wrong issuer",
+    "expired envelope", "issued_at beyond skew", "TTL over 600 seconds",
+    "wrong profile", "operation outside the set", "event.type does not equal operation",
+    "wrong app_id", "wrong app_version_id", "padded base64url",
+    "non-alphabet base64url", "wrong signature length", "duplicate signed JSON key",
+    "invalid UTF-8", "BOM", "trailing JSON data", "outer event_id mismatch",
+    "outer key_id mismatch", "legacy UUID pairwise subject",
+    "Unicode normalization byte change", "signature from a different signing domain",
+    "missing link_epoch", "link_epoch zero", "link_epoch negative",
+    "link_epoch non-integer", "v1 payload presented under v2 profile",
+    "v2 payload presented under v1 profile", "link_id present on the wire",
+    "link.unlinked data_disposition other than app_retains"
+  ]
+}

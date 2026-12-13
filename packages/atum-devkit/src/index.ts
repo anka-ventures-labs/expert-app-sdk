@@ -1,4 +1,5 @@
 export * from "./bootstrap.js";
+export * from "./checks/html.js";
 export * from "./checks/http.js";
 export * from "./checks/static.js";
 export * from "./doctor.js";
@@ -8,4 +9,6 @@ export * from "./inputs.js";
 export * from "./mock-atum.js";
 export * from "./protocol.js";
 export * from "./report.js";
+export * from "./safe-io.js";
+export * from "./submission.js";
 export * from "./verify.js";

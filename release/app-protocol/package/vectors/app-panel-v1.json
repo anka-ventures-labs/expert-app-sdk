@@ -1,0 +1,199 @@
+{
+  "version": "atum.app-panel.vectors/1",
+  "profile": "atum.app-panel/1",
+  "spec_pins": {
+    "fixtures/valid.json": "f1dbffa60d0c57d76d6f25283f0c7adbdb15f3ccb245466c166c5b5fc3d87f6c",
+    "fixtures/unknown-route.json": "d40b2e9a0c213b681e2b93313672c43fd0307c54f79e949b4caab6472908fe53",
+    "fixtures/composer-only-route.json": "07db735a9c3b461dd3161e1ce85b717c23668888fa49d026ee83d93311f878b3",
+    "fixtures/duplicate.json": "7b281e27f2b274efd1aba4d92368a7a0cecff1c5ed5eb17defe6bbe167656bbd",
+    "fixtures/default-not-in-pages.json": "d61c7066903dc84dbc5bb7898e8c6f7fb3b86fffce1e784b69df55590e71b68d",
+    "fixtures/bad-glyph.json": "409e313fdb5b26fceb1608cbf625956378b0379574dcffd1c7ba6ea2ef59b684"
+  },
+  "open_route_id": "chat",
+  "routes": [
+    {
+      "id": "library",
+      "placements": [
+        "menu"
+      ],
+      "session": "none"
+    },
+    {
+      "id": "readings",
+      "placements": [
+        "menu"
+      ],
+      "session": "none"
+    },
+    {
+      "id": "top-up",
+      "placements": [
+        "composer"
+      ],
+      "session": "none"
+    },
+    {
+      "id": "chat",
+      "placements": [
+        "menu"
+      ],
+      "session": "none"
+    }
+  ],
+  "cases": [
+    {
+      "name": "valid",
+      "source": "spec/app-panel/v1/fixtures/valid.json",
+      "sha256": "f1dbffa60d0c57d76d6f25283f0c7adbdb15f3ccb245466c166c5b5fc3d87f6c",
+      "schema_valid": true,
+      "routes_valid": true,
+      "value": {
+        "profile": "atum.app-panel/1",
+        "default_page": "library",
+        "pages": [
+          {
+            "route_id": "library",
+            "glyph": "article"
+          },
+          {
+            "route_id": "readings",
+            "glyph": "yin-yang",
+            "tag": {
+              "vi": "Beta",
+              "en": "Beta"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "unknown-route",
+      "source": "spec/app-panel/v1/fixtures/unknown-route.json",
+      "sha256": "d40b2e9a0c213b681e2b93313672c43fd0307c54f79e949b4caab6472908fe53",
+      "schema_valid": true,
+      "routes_valid": false,
+      "value": {
+        "profile": "atum.app-panel/1",
+        "default_page": "readings",
+        "pages": [
+          {
+            "route_id": "missing",
+            "glyph": "article"
+          },
+          {
+            "route_id": "readings",
+            "glyph": "yin-yang",
+            "tag": {
+              "vi": "Beta",
+              "en": "Beta"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "composer-only-route",
+      "source": "spec/app-panel/v1/fixtures/composer-only-route.json",
+      "sha256": "07db735a9c3b461dd3161e1ce85b717c23668888fa49d026ee83d93311f878b3",
+      "schema_valid": true,
+      "routes_valid": false,
+      "value": {
+        "profile": "atum.app-panel/1",
+        "default_page": "readings",
+        "pages": [
+          {
+            "route_id": "top-up",
+            "glyph": "article"
+          },
+          {
+            "route_id": "readings",
+            "glyph": "yin-yang",
+            "tag": {
+              "vi": "Beta",
+              "en": "Beta"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "duplicate",
+      "source": "spec/app-panel/v1/fixtures/duplicate.json",
+      "sha256": "7b281e27f2b274efd1aba4d92368a7a0cecff1c5ed5eb17defe6bbe167656bbd",
+      "schema_valid": false,
+      "routes_valid": false,
+      "value": {
+        "profile": "atum.app-panel/1",
+        "default_page": "library",
+        "pages": [
+          {
+            "route_id": "library",
+            "glyph": "article"
+          },
+          {
+            "route_id": "readings",
+            "glyph": "yin-yang",
+            "tag": {
+              "vi": "Beta",
+              "en": "Beta"
+            }
+          },
+          {
+            "route_id": "library",
+            "glyph": "article"
+          }
+        ]
+      }
+    },
+    {
+      "name": "default-not-in-pages",
+      "source": "spec/app-panel/v1/fixtures/default-not-in-pages.json",
+      "sha256": "d61c7066903dc84dbc5bb7898e8c6f7fb3b86fffce1e784b69df55590e71b68d",
+      "schema_valid": false,
+      "routes_valid": false,
+      "value": {
+        "profile": "atum.app-panel/1",
+        "default_page": "missing",
+        "pages": [
+          {
+            "route_id": "library",
+            "glyph": "article"
+          },
+          {
+            "route_id": "readings",
+            "glyph": "yin-yang",
+            "tag": {
+              "vi": "Beta",
+              "en": "Beta"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "bad-glyph",
+      "source": "spec/app-panel/v1/fixtures/bad-glyph.json",
+      "sha256": "409e313fdb5b26fceb1608cbf625956378b0379574dcffd1c7ba6ea2ef59b684",
+      "schema_valid": false,
+      "routes_valid": false,
+      "value": {
+        "profile": "atum.app-panel/1",
+        "default_page": "library",
+        "pages": [
+          {
+            "route_id": "library",
+            "glyph": "moon-custom"
+          },
+          {
+            "route_id": "readings",
+            "glyph": "yin-yang",
+            "tag": {
+              "vi": "Beta",
+              "en": "Beta"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

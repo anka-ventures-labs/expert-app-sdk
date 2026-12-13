@@ -9,13 +9,20 @@ export interface AtumInputViolation {
   readonly detail: string;
 }
 
+export interface AtumInputFileEntry {
+  readonly path: string;
+  readonly sha256: string;
+  readonly bytes: number;
+}
+
 export interface AtumInputInspection {
+  readonly files: readonly AtumInputFileEntry[];
   readonly hashes: Readonly<Record<string, string>>;
   readonly violations: readonly AtumInputViolation[];
 }
 
 export type SafeAtumFileResult =
-  | { readonly ok: true; readonly content: string; readonly sha256: string }
+  | { readonly ok: true; readonly bytes: Buffer; readonly content: string; readonly sha256: string }
   | { readonly ok: false; readonly error: string; readonly violation?: AtumInputViolation };
 
 function lstatOrNull(targetPath: string) {
@@ -47,10 +54,11 @@ export function inspectAtumInputs(appDir: string): AtumInputInspection {
   const atumStat = lstatOrNull(atumDir);
 
   if (!atumStat) {
-    return { hashes: {}, violations: [] };
+    return { files: [], hashes: {}, violations: [] };
   }
   if (atumStat.isSymbolicLink()) {
     return {
+      files: [],
       hashes: {},
       violations: [
         {
@@ -63,6 +71,7 @@ export function inspectAtumInputs(appDir: string): AtumInputInspection {
   }
   if (!atumStat.isDirectory()) {
     return {
+      files: [],
       hashes: {},
       violations: [
         {
@@ -75,7 +84,7 @@ export function inspectAtumInputs(appDir: string): AtumInputInspection {
   }
 
   const atumRealDir = realpathSync(atumDir);
-  const entries: [string, string][] = [];
+  const files: AtumInputFileEntry[] = [];
   const violations: AtumInputViolation[] = [];
 
   function walk(dir: string): void {
@@ -123,8 +132,12 @@ export function inspectAtumInputs(appDir: string): AtumInputInspection {
           });
           continue;
         }
-        const bytes = readFileSync(fullPath);
-        entries.push([rel, sha256Hex(bytes)]);
+        const rawBytes = readFileSync(fullPath);
+        files.push({
+          path: rel,
+          sha256: sha256Hex(rawBytes),
+          bytes: rawBytes.byteLength,
+        });
         continue;
       }
 
@@ -137,11 +150,12 @@ export function inspectAtumInputs(appDir: string): AtumInputInspection {
   }
 
   walk(atumDir);
-  entries.sort(([a], [b]) => a.localeCompare(b));
+  files.sort((a, b) => a.path.localeCompare(b.path));
   violations.sort((a, b) => a.path.localeCompare(b.path));
 
   return {
-    hashes: Object.fromEntries(entries),
+    files,
+    hashes: Object.fromEntries(files.map((f) => [f.path, f.sha256])),
     violations,
   };
 }
@@ -248,6 +262,7 @@ export function readSafeAtumFile(appDir: string, relInsideAtum: string): SafeAtu
   const bytes = readFileSync(fullPath);
   return {
     ok: true,
+    bytes,
     content: bytes.toString("utf8"),
     sha256: sha256Hex(bytes),
   };

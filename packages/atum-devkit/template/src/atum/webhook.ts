@@ -150,16 +150,26 @@ export function createWebhookRuntime(config: AppConfig): WebhookRuntime {
     // Persist the reply record before acknowledging or sending.
     processedUpdates.set(update.update_id, record);
 
-    // Acknowledge webhook delivery before outbound Bot API work.
-    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-    res.end(JSON.stringify({ ok: true }));
-
-    if (replyText !== null && "message" in update && update.message.chat.type === "private") {
-      const task = deliverReply(record).finally(() => {
-        pendingDeliveries.delete(task);
+    const shouldReply =
+      replyText !== null && "message" in update && update.message.chat.type === "private";
+    let releaseTracked!: () => void;
+    let trackedDelivery: Promise<void> | null = null;
+    if (shouldReply) {
+      trackedDelivery = new Promise<void>((resolveDone) => {
+        releaseTracked = resolveDone;
       });
-      pendingDeliveries.add(task);
+      pendingDeliveries.add(trackedDelivery);
     }
+
+    // Acknowledge webhook delivery and flush the HTTP response BEFORE starting outbound Bot API work.
+    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ ok: true }), () => {
+      if (!shouldReply) return;
+      void deliverReply(record).finally(() => {
+        if (trackedDelivery) pendingDeliveries.delete(trackedDelivery);
+        releaseTracked();
+      });
+    });
   }
 
   return { processedUpdates, pendingDeliveries, handle };

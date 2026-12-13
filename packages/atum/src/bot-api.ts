@@ -56,6 +56,92 @@ export interface AtumChipSnapshot {
   chips: readonly AtumChatChip[];
 }
 
+export interface AtumLaunchV2Wire {
+  readonly profile: "atum.app-launch/2";
+  readonly launch_id: string;
+  readonly key_id: string;
+  readonly signature: string;
+  readonly payload_base64url: string;
+}
+
+export interface AtumLaunchRedeemRequest {
+  readonly code: string;
+  readonly idempotency_key: string;
+  readonly app_version_id: string;
+  readonly audience: string;
+  readonly route_id?: string | undefined;
+}
+
+export type AtumLaunchRedeemValue =
+  | { readonly outcome: "redeemed"; readonly replay: boolean; readonly wire: AtumLaunchV2Wire }
+  | { readonly outcome: "invalid" };
+
+export interface AtumBotRequestOptions {
+  readonly timeoutMs?: number | undefined;
+  readonly signal?: AbortSignal | undefined;
+}
+
+export type AtumLaunchRedeemResult =
+  | Result<AtumLaunchRedeemValue>
+  | { readonly status: "pending"; readonly code: 503; readonly retryAfterSeconds?: number; readonly description?: string };
+
+const UUID_RE =
+  /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/iu;
+const LAUNCH_CODE_RE = /^[A-Za-z0-9_-]{43,86}$/u;
+const ROUTE_ID_RE = /^[a-z][a-z0-9_-]{0,63}$/u;
+const KEY_ID_RE = /^[!-~]{1,128}$/u;
+const SIGNATURE_RE = /^[A-Za-z0-9_-]{86}$/u;
+const PAYLOAD_B64URL_RE = /^[A-Za-z0-9_-]{2,5462}$/u;
+const LAUNCH_ORIGIN_RE =
+  /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?(?::([1-9][0-9]{0,4}))?\/?$/u;
+
+function isCanonicalHttpsOrigin(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > 2_048) return false;
+  const match = LAUNCH_ORIGIN_RE.exec(value);
+  if (!match) return false;
+  if (match[1] !== undefined) {
+    const port = Number(match[1]);
+    if (port < 1 || port > 65_535 || port === 443) return false;
+  }
+  try {
+    const u = new URL(value);
+    return u.protocol === "https:" && u.pathname === "/" && u.search === "" && u.hash === ""
+      && (value === u.origin || value === `${u.origin}/`);
+  } catch {
+    return false;
+  }
+}
+
+function isLaunchV2Wire(value: unknown): value is AtumLaunchV2Wire {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj);
+  if (keys.length !== 5) return false;
+  return obj.profile === "atum.app-launch/2"
+    && typeof obj.launch_id === "string" && UUID_RE.test(obj.launch_id)
+    && typeof obj.key_id === "string" && KEY_ID_RE.test(obj.key_id)
+    && typeof obj.signature === "string" && SIGNATURE_RE.test(obj.signature)
+    && typeof obj.payload_base64url === "string" && PAYLOAD_B64URL_RE.test(obj.payload_base64url);
+}
+
+function parseRetryAfterHeader(raw: string | null): number | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  // RFC 9110 delay-seconds: non-negative integer (0 and leading zeros allowed), bounded to 86400s.
+  if (/^[0-9]+$/u.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return Number.isSafeInteger(seconds) && seconds >= 0 && seconds <= 86400 ? seconds : undefined;
+  }
+  // RFC 9110 HTTP-date fallback (IMF-fixdate / obsolete RFC 850 / asctime; rejects bare numbers like "-2").
+  if (!/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:,|[a-z]*,|\s)/iu.test(trimmed)) {
+    return undefined;
+  }
+  const parsedMs = Date.parse(trimmed);
+  if (!Number.isFinite(parsedMs)) return undefined;
+  const deltaSeconds = Math.max(0, Math.ceil((parsedMs - Date.now()) / 1000));
+  return deltaSeconds <= 86400 ? deltaSeconds : undefined;
+}
+
 function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? value as Record<string, unknown> : {};
@@ -99,31 +185,51 @@ export function createAtumBotClient(options: { token: string; fetch?: typeof fet
   const base = "https://api.atumplatform.com/bot" + options.token + "/";
   const transport = options.fetch ?? fetch;
 
-  async function post(method: string, body: object, key?: string) {
+  async function post(method: string, body: object, key?: string, requestOptions?: AtumBotRequestOptions) {
+    if (requestOptions?.signal?.aborted) {
+      return { http: 0, data: record(null), retryAfterHeader: undefined };
+    }
+    const rawTimeout = requestOptions?.timeoutMs;
+    if (rawTimeout !== undefined && (!Number.isFinite(rawTimeout) || rawTimeout <= 0)) {
+      return { http: 0, data: record(null), retryAfterHeader: undefined };
+    }
+    const timeoutMs = rawTimeout !== undefined ? Math.max(1, Math.floor(rawTimeout)) : 5000;
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    const signal = requestOptions?.signal
+      ? AbortSignal.any([requestOptions.signal, timeoutSignal])
+      : timeoutSignal;
     const encoded = JSON.stringify(body);
     try {
       const response = await transport(base + method, {
-        method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(5000),
+        method: "POST", redirect: "error", cache: "no-store", signal,
         headers: { "Content-Type": "application/json", ...(key && { "X-Atum-Idempotency-Key": key }) },
         body: encoded,
       });
-      return { http: response.status, data: record(await response.json()) };
+      const retryAfterHeader = parseRetryAfterHeader(response.headers.get("retry-after"));
+      let data: Record<string, unknown>;
+      try {
+        data = record(await response.json());
+      } catch {
+        data = record(null);
+      }
+      return { http: response.status, data, retryAfterHeader };
     } catch {
-      return { http: 0, data: record(null) };
+      return { http: 0, data: record(null), retryAfterHeader: undefined };
     }
   }
 
   type Envelope = Awaited<ReturnType<typeof post>>;
   function success({ http, data }: Envelope) {
-    return http === 200 && data.ok === true;
+    return http === 200 && data.ok === true && Object.keys(data).length === 2 && "result" in data;
   }
 
-  function failure({ http, data }: Envelope): Failure {
+  function failure({ http, data, retryAfterHeader }: Envelope): Failure {
     if (http >= 400 && http < 500 && ![408, 409, 425].includes(http)
       && data.ok === false && data.error_code === http && typeof data.description === "string") {
       const retry = record(data.parameters).retry_after;
+      const retryAfterSeconds = revision(retry) && retry <= 86400 ? retry : retryAfterHeader;
       return { status: "rejected", code: http,
-        ...(revision(retry) && retry > 0 && retry <= 86400 && { retryAfterSeconds: retry }) };
+        ...(retryAfterSeconds !== undefined && { retryAfterSeconds }) };
     }
     return { status: "unknown" };
   }
@@ -188,6 +294,83 @@ export function createAtumBotClient(options: { token: string; fetch?: typeof fet
     return failure(response);
   }
 
+  /** Redeem a v2 panel launch code. Preserves 503 pending-signature retry metadata before generic failure handling. */
+  async function redeemLaunch(
+    request: AtumLaunchRedeemRequest,
+    requestOptions?: AtumBotRequestOptions,
+  ): Promise<AtumLaunchRedeemResult> {
+    if (typeof request.code !== "string" || !LAUNCH_CODE_RE.test(request.code)) {
+      throw new TypeError("Invalid launch code");
+    }
+    if (typeof request.idempotency_key !== "string" || !UUID_RE.test(request.idempotency_key)) {
+      throw new TypeError("Invalid launch idempotency_key");
+    }
+    if (typeof request.app_version_id !== "string" || !UUID_RE.test(request.app_version_id)) {
+      throw new TypeError("Invalid app_version_id");
+    }
+    if (!isCanonicalHttpsOrigin(request.audience)) {
+      throw new TypeError("Invalid canonical HTTPS launch audience");
+    }
+    if (request.route_id !== undefined && (typeof request.route_id !== "string" || !ROUTE_ID_RE.test(request.route_id))) {
+      throw new TypeError("Invalid launch route_id");
+    }
+
+    const payload = {
+      profile: "atum.app-launch-redeem/2" as const,
+      code: request.code,
+      idempotency_key: request.idempotency_key,
+      app_version_id: request.app_version_id,
+      audience: request.audience,
+      ...(request.route_id !== undefined ? { route_id: request.route_id } : {}),
+    };
+    const response = await post("redeemLaunch", payload, undefined, requestOptions);
+
+    // Handle 503 pending-signature explicitly BEFORE generic failure() discards retry metadata.
+    if (response.http === 503) {
+      const bodyRetry = record(response.data.parameters).retry_after;
+      const retryAfterSeconds = revision(bodyRetry) && bodyRetry <= 86400
+        ? bodyRetry
+        : response.retryAfterHeader;
+      return {
+        status: "pending",
+        code: 503,
+        ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+        ...(typeof response.data.description === "string" && response.data.description.length > 0
+          ? { description: response.data.description }
+          : {}),
+      };
+    }
+
+    if (success(response)) {
+      const result = record(response.data.result);
+      const keys = Object.keys(result);
+      if (result.outcome === "invalid" && keys.length === 1) {
+        return { status: "accepted", value: { outcome: "invalid" } };
+      }
+      if (result.outcome === "redeemed" && keys.length === 3
+        && typeof result.replay === "boolean" && isLaunchV2Wire(result.wire)) {
+        return { status: "accepted", value: { outcome: "redeemed", replay: result.replay, wire: result.wire } };
+      }
+    }
+
+    return failure(response);
+  }
+
+  /** Confirm launch authorization after reserving a provisional session. */
+  async function authorizeLaunch(
+    launchId: string,
+    requestOptions?: AtumBotRequestOptions,
+  ): Promise<Result<boolean>> {
+    if (typeof launchId !== "string" || !UUID_RE.test(launchId)) {
+      throw new TypeError("Invalid launch_id");
+    }
+    const response = await post("authorizeLaunch", { launch_id: launchId }, undefined, requestOptions);
+    if (success(response) && typeof response.data.result === "boolean") {
+      return { status: "accepted", value: response.data.result };
+    }
+    return failure(response);
+  }
+
   /** Start after claiming the turn. Await stop before the final authorization check and send. */
   function startTyping(chatId: number) {
     privateChat(chatId);
@@ -202,5 +385,5 @@ export function createAtumBotClient(options: { token: string; fetch?: typeof fet
     return { async stop() { clearInterval(timer); await pending; } };
   }
 
-  return { getCapabilities, sendMessage, sendPhoto, setChatChips, startTyping };
+  return { getCapabilities, sendMessage, sendPhoto, setChatChips, redeemLaunch, authorizeLaunch, startTyping };
 }

@@ -1,4 +1,11 @@
-import { generateKeyPairSync, type KeyObject } from "node:crypto";
+import {
+  createHash,
+  generateKeyPairSync,
+  randomBytes,
+  randomUUID,
+  sign,
+  type KeyObject,
+} from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { ResolvedProtocolInfo } from "./protocol.js";
 
@@ -10,25 +17,187 @@ export interface RecordedBotApiCall {
   readonly schemaValid: boolean;
   readonly schemaError?: string | undefined;
   readonly receivedAt: number;
+  readonly receivedAtHr: bigint;
+  readonly outboundStartNs: bigint;
+  status?: number | undefined;
+  responseBody?: unknown;
   responseSentAt?: number | undefined;
+  responseSentAtHr?: bigint | undefined;
+  code?: string | undefined;
+  launchId?: string | undefined;
+  authorized?: boolean | undefined;
 }
 
-interface GateHandle {
-  readonly arrived: Promise<void>;
+export interface GateHandle {
+  readonly arrived: Promise<{
+    readonly method: string;
+    readonly receivedAtHr: bigint;
+    readonly outboundStartNs: bigint;
+  }>;
+  isReleased(): boolean;
   release(): void;
 }
+
+export type AuthorizeBehavior = "state" | "true" | "false" | "503";
+
+export interface MutableBotBindingAuthority {
+  linked: boolean;
+  bindingRevision: number;
+  consentCurrent: boolean;
+}
+
+export interface IssueV2LaunchSpec {
+  readonly appId: string;
+  readonly appVersionId: string;
+  readonly botId: string;
+  readonly userId: number;
+  readonly bindingRevision: number;
+  readonly routeId: string;
+  readonly audience: string;
+  readonly issuer?: string | undefined;
+  readonly launchId?: string | undefined;
+  readonly issuedAt?: Date | undefined;
+  readonly expiresAt?: Date | undefined;
+  readonly pendingSignatureCount?: number | undefined;
+  readonly retryAfterSeconds?: number | undefined;
+  readonly consentActive?: boolean | undefined;
+  readonly botAccessActive?: boolean | undefined;
+  readonly eligible?: boolean | undefined;
+  readonly authorizeBehavior?: AuthorizeBehavior | undefined;
+  readonly withdrawConsentAfterRedeem?: boolean | undefined;
+  readonly onAfterRedeem?: ((launchId: string) => void) | undefined;
+  readonly keyChoice?: "launch" | "lifecycle" | "unknown" | undefined;
+  readonly keyIdOverride?: string | undefined;
+  readonly customWire?: Record<string, unknown> | undefined;
+  readonly skipPlatformChecks?: boolean | undefined;
+}
+
+export interface IssueV1LaunchSpec {
+  readonly appId: string;
+  readonly appVersionId: string;
+  readonly pairwiseSubject: string;
+  readonly installationId: string;
+  readonly linkEpoch?: number | undefined;
+  readonly linkState?: "linked" | "shadow" | undefined;
+  readonly routeId: string;
+  readonly audience: string;
+  readonly issuer?: string | undefined;
+  readonly launchId?: string | undefined;
+  readonly issuedAt?: Date | undefined;
+  readonly expiresAt?: Date | undefined;
+  readonly pendingSignatureCount?: number | undefined;
+  readonly retryAfterSeconds?: number | undefined;
+  readonly authorizeBehavior?: AuthorizeBehavior | undefined;
+  readonly keyChoice?: "launch" | "lifecycle" | "unknown" | undefined;
+  readonly customWire?: Record<string, unknown> | undefined;
+}
+
+export interface IssuedLaunchHandle {
+  readonly code: string;
+  readonly launchId: string;
+  readonly wire: Record<string, unknown>;
+}
+
+export interface LifecycleV2SignSpec {
+  readonly operation: "claim.redeemed" | "link.unlinked";
+  readonly appId: string;
+  readonly appVersionId: string;
+  readonly audience: string;
+  readonly issuer?: string | undefined;
+  readonly eventId?: string | undefined;
+  readonly pairwiseSubject: string;
+  readonly installationId?: string | undefined;
+  readonly externalAccountRefHash?: string | undefined;
+  readonly linkEpoch?: number | undefined;
+  readonly keyChoice?: "lifecycle" | "launch" | "unknown" | undefined;
+  readonly tamperPayload?: boolean | undefined;
+  readonly tamperSignature?: boolean | undefined;
+}
+
+interface StoredLaunchRecord {
+  readonly version: "v1" | "v2";
+  readonly code: string;
+  readonly launchId: string;
+  readonly wire: Record<string, unknown>;
+  readonly expectedAudience: string;
+  readonly appVersionId: string;
+  readonly routeId: string;
+  readonly botId: string | null;
+  readonly userId: number | null;
+  readonly subjectBindingRevision: number | null;
+  readonly expiresAtMs: number;
+  readonly skipPlatformChecks: boolean;
+  pendingSignatureCount: number;
+  readonly retryAfterSeconds: number;
+  consentActive: boolean;
+  botAccessActive: boolean;
+  eligible: boolean;
+  authorizeBehavior: AuthorizeBehavior;
+  readonly withdrawConsentAfterRedeem: boolean;
+  readonly onAfterRedeem?: ((launchId: string) => void) | undefined;
+  firstRedeemIdempotencyKey: string | null;
+  firstRedeemDigest: string | null;
+}
+
+export const OUTBOUND_REPLY_METHODS = new Set([
+  "sendMessage",
+  "sendPhoto",
+  "setChatChips",
+  "sendChatAction",
+  "editMessageText",
+  "answerCallbackQuery",
+]);
 
 export interface MockAtumPlatform {
   readonly origin: string;
   readonly port: number;
   readonly issuer: string;
   readonly botToken: string;
+  readonly launchV1BearerToken: string;
+  readonly launchKeyId: string;
+  readonly launchPublicKey: KeyObject;
+  readonly launchPrivateKey: KeyObject;
+  readonly launchPublicKeyBase64Url: string;
+  readonly lifecycleKeyId: string;
+  readonly lifecyclePublicKey: KeyObject;
+  readonly lifecyclePrivateKey: KeyObject;
+  readonly lifecyclePublicKeyBase64Url: string;
+  readonly unknownPrivateKey: KeyObject;
   readonly publicKey: KeyObject;
   readonly privateKey: KeyObject;
   readonly calls: RecordedBotApiCall[];
+  readonly issuedCodes: ReadonlySet<string>;
+  readonly issuedLaunchIds: ReadonlySet<string>;
+  setActiveVersionId(versionId: string | null): void;
+  setBotAccessActive(active: boolean): void;
+  setEligible(eligible: boolean): void;
+  setUserBinding(botId: string, userId: number, state: MutableBotBindingAuthority): void;
+  setUserConsent(botId: string, userId: number, current: boolean): void;
+  setUserBindingRevision(botId: string, userId: number, revision: number): void;
+  setUserLinked(botId: string, userId: number, linked: boolean): void;
+  issueV2Launch(spec: IssueV2LaunchSpec): IssuedLaunchHandle;
+  issueV1Launch(spec: IssueV1LaunchSpec): IssuedLaunchHandle;
+  setLaunchConsent(launchId: string, active: boolean): void;
+  setLaunchAuthorizeBehavior(launchId: string, behavior: AuthorizeBehavior): void;
+  signLifecycleV2(spec: LifecycleV2SignSpec): Record<string, unknown>;
+  holdNextOutboundReply(predicate?: (method: string, body: unknown) => boolean): GateHandle;
   holdNextSendMessage(): GateHandle;
   waitForCallCount(method: string, count: number, timeoutMs?: number): Promise<void>;
+  waitForMatchingCall(
+    predicate: (call: RecordedBotApiCall) => boolean,
+    description: string,
+    timeoutMs?: number,
+  ): Promise<RecordedBotApiCall>;
   close(): Promise<void>;
+}
+
+function ed25519PublicKeyToBase64Url(publicKey: KeyObject): string {
+  const der = publicKey.export({ format: "der", type: "spki" }) as Buffer;
+  return der.subarray(der.length - 32).toString("base64url");
+}
+
+function requestDigest(body: unknown): string {
+  return createHash("sha256").update(JSON.stringify(body)).digest("hex");
 }
 
 async function readJsonBody(req: IncomingMessage): Promise<unknown> {
@@ -43,18 +212,107 @@ async function readJsonBody(req: IncomingMessage): Promise<unknown> {
 export async function startMockAtumPlatform(options: {
   readonly protocol: ResolvedProtocolInfo;
   readonly botToken: string;
+  readonly launchV1BearerToken?: string | undefined;
+  readonly issuer?: string | undefined;
+  readonly activeVersionId?: string | undefined;
 }): Promise<MockAtumPlatform> {
-  // Per-run ephemeral key pair — never derived from slug or app id (§4.4).
-  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  // Separate per-run ephemeral Ed25519 key pairs & per-run unique key IDs (§4.4).
+  const launchPair = generateKeyPairSync("ed25519");
+  const lifecyclePair = generateKeyPairSync("ed25519");
+  const unknownPair = generateKeyPairSync("ed25519");
+  const runNonce = randomBytes(6).toString("hex");
+  const launchKeyId = `devkit-launch-${runNonce}`;
+  const lifecycleKeyId = `devkit-lifecycle-${runNonce}`;
+  const issuer = options.issuer ?? "https://platform.devkit.atum.test";
+  const launchV1BearerToken =
+    options.launchV1BearerToken ?? "atum_v1_synthetic_launch_bearer_0001";
+
   const calls: RecordedBotApiCall[] = [];
+  const launchesByCode = new Map<string, StoredLaunchRecord>();
+  const launchesById = new Map<string, StoredLaunchRecord>();
+  const issuedCodes = new Set<string>();
+  const issuedLaunchIds = new Set<string>();
   const prefix = `/bot${options.botToken}/`;
   let nextMessageId = 1001;
   let callWaiters: (() => void)[] = [];
 
+  // Mutable platform authority state mirroring 0630_bot_panel_current_consent.sql:
+  // re-evaluated on issue, redeem/replay, and authorizeLaunch.
+  let authorityActiveVersionId: string | null = options.activeVersionId ?? null;
+  let authorityBotAccessActive = true;
+  let authorityEligible = true;
+  const userBindings = new Map<string, MutableBotBindingAuthority>();
+
+  function bindingMapKey(botId: string, userId: number): string {
+    return `${botId}:${userId}`;
+  }
+
+  function ensureUserBinding(botId: string, userId: number, initialRevision: number): MutableBotBindingAuthority {
+    const key = bindingMapKey(botId, userId);
+    let existing = userBindings.get(key);
+    if (!existing) {
+      existing = { linked: true, bindingRevision: initialRevision, consentCurrent: true };
+      userBindings.set(key, existing);
+    }
+    return existing;
+  }
+
+  function setActiveVersionId(versionId: string | null): void {
+    authorityActiveVersionId = versionId;
+  }
+
+  function setBotAccessActive(active: boolean): void {
+    authorityBotAccessActive = active;
+  }
+
+  function setEligible(eligible: boolean): void {
+    authorityEligible = eligible;
+  }
+
+  function setUserBinding(botId: string, userId: number, state: MutableBotBindingAuthority): void {
+    userBindings.set(bindingMapKey(botId, userId), { ...state });
+  }
+
+  function setUserConsent(botId: string, userId: number, current: boolean): void {
+    const key = bindingMapKey(botId, userId);
+    const existing = userBindings.get(key);
+    if (existing) {
+      existing.consentCurrent = current;
+    } else {
+      userBindings.set(key, { linked: true, bindingRevision: 0, consentCurrent: current });
+    }
+  }
+
+  function setUserBindingRevision(botId: string, userId: number, revision: number): void {
+    const key = bindingMapKey(botId, userId);
+    const existing = userBindings.get(key);
+    if (existing) {
+      existing.bindingRevision = revision;
+    } else {
+      userBindings.set(key, { linked: true, bindingRevision: revision, consentCurrent: true });
+    }
+  }
+
+  function setUserLinked(botId: string, userId: number, linked: boolean): void {
+    const key = bindingMapKey(botId, userId);
+    const existing = userBindings.get(key);
+    if (existing) {
+      existing.linked = linked;
+    } else {
+      userBindings.set(key, { linked, bindingRevision: 0, consentCurrent: true });
+    }
+  }
+
   let activeGate: {
-    resolveArrived: () => void;
+    predicate?: ((method: string, body: unknown) => boolean) | undefined;
+    resolveArrived: (info: {
+      readonly method: string;
+      readonly receivedAtHr: bigint;
+      readonly outboundStartNs: bigint;
+    }) => void;
     releasePromise: Promise<void>;
     release: () => void;
+    released: boolean;
   } | null = null;
 
   function notifyWaiters(): void {
@@ -63,29 +321,439 @@ export async function startMockAtumPlatform(options: {
     for (const wake of pending) wake();
   }
 
-  function holdNextSendMessage(): GateHandle {
-    let resolveArrived!: () => void;
-    const arrived = new Promise<void>((r) => {
+  function signingInput(domain: string, payloadBytes: Buffer): Uint8Array {
+    const domainBytes = Buffer.from(domain, "utf8");
+    return Buffer.concat([domainBytes, payloadBytes]);
+  }
+
+  function pickKey(choice: "launch" | "lifecycle" | "unknown"): { privateKey: KeyObject; defaultKeyId: string } {
+    if (choice === "lifecycle") return { privateKey: lifecyclePair.privateKey, defaultKeyId: lifecycleKeyId };
+    if (choice === "unknown") return { privateKey: unknownPair.privateKey, defaultKeyId: "unknown-key" };
+    return { privateKey: launchPair.privateKey, defaultKeyId: launchKeyId };
+  }
+
+  function evaluateMutableAuthority(rec: StoredLaunchRecord): boolean {
+    if (Date.now() >= rec.expiresAtMs) return false;
+    if (!rec.consentActive || !rec.botAccessActive || !rec.eligible) return false;
+    if (!authorityBotAccessActive || !authorityEligible) return false;
+    if (authorityActiveVersionId !== null && authorityActiveVersionId !== rec.appVersionId) {
+      return false;
+    }
+    if (rec.version === "v2" && rec.botId !== null && rec.userId !== null && rec.subjectBindingRevision !== null) {
+      const binding = userBindings.get(bindingMapKey(rec.botId, rec.userId));
+      if (!binding) return false;
+      if (!binding.linked || !binding.consentCurrent) return false;
+      if (binding.bindingRevision !== rec.subjectBindingRevision) return false;
+    }
+    return true;
+  }
+
+  function issueV2Launch(spec: IssueV2LaunchSpec): IssuedLaunchHandle {
+    const code = randomBytes(32).toString("base64url");
+    const launchId = spec.launchId ?? randomUUID();
+    const issuedAt = spec.issuedAt ?? new Date();
+    const expiresAt = spec.expiresAt ?? new Date(issuedAt.getTime() + 60_000);
+
+    if (!spec.skipPlatformChecks) {
+      if (authorityActiveVersionId === null) {
+        authorityActiveVersionId = spec.appVersionId;
+      }
+      ensureUserBinding(spec.botId, spec.userId, spec.bindingRevision);
+    }
+
+    let wire: Record<string, unknown>;
+    if (spec.customWire) {
+      wire = spec.customWire;
+    } else {
+      const picked = pickKey(spec.keyChoice ?? "launch");
+      const keyId = spec.keyIdOverride ?? picked.defaultKeyId;
+      const payload = {
+        profile: "atum.app-launch/2",
+        issuer: spec.issuer ?? issuer,
+        audience: spec.audience,
+        purpose: "app_launch",
+        operation: "session.create",
+        app_id: spec.appId,
+        app_version_id: spec.appVersionId,
+        protocol_version: 0,
+        key_id: keyId,
+        issued_at: issuedAt.toISOString(),
+        expires_at: expiresAt.toISOString(),
+        launch: { launch_id: launchId, route_id: spec.routeId },
+        subject: {
+          kind: "bot_api",
+          bot_id: spec.botId,
+          user_id: spec.userId,
+          binding_revision: spec.bindingRevision,
+        },
+        surface: "panel",
+        embed: { profile: "atum.panel/1", chrome: "host" },
+      };
+      const payloadBytes = Buffer.from(JSON.stringify(payload), "utf8");
+      const input = options.protocol.api.appLaunchV2SigningInput
+        ? options.protocol.api.appLaunchV2SigningInput(payloadBytes)
+        : signingInput("atum.app-launch.v2\0", payloadBytes);
+      const sig = sign(null, input, picked.privateKey).toString("base64url");
+      wire = {
+        profile: "atum.app-launch/2",
+        launch_id: launchId,
+        key_id: keyId,
+        signature: sig,
+        payload_base64url: payloadBytes.toString("base64url"),
+      };
+    }
+
+    const stored: StoredLaunchRecord = {
+      version: "v2",
+      code,
+      launchId,
+      wire,
+      expectedAudience: spec.audience,
+      appVersionId: spec.appVersionId,
+      routeId: spec.routeId,
+      botId: spec.botId,
+      userId: spec.userId,
+      subjectBindingRevision: spec.bindingRevision,
+      expiresAtMs: expiresAt.getTime(),
+      skipPlatformChecks: spec.skipPlatformChecks ?? false,
+      pendingSignatureCount: spec.pendingSignatureCount ?? 0,
+      retryAfterSeconds: spec.retryAfterSeconds ?? 1,
+      consentActive: spec.consentActive ?? true,
+      botAccessActive: spec.botAccessActive ?? true,
+      eligible: spec.eligible ?? true,
+      authorizeBehavior: spec.authorizeBehavior ?? "state",
+      withdrawConsentAfterRedeem: spec.withdrawConsentAfterRedeem ?? false,
+      onAfterRedeem: spec.onAfterRedeem,
+      firstRedeemIdempotencyKey: null,
+      firstRedeemDigest: null,
+    };
+    launchesByCode.set(code, stored);
+    launchesById.set(launchId, stored);
+    issuedCodes.add(code);
+    issuedLaunchIds.add(launchId);
+    return { code, launchId, wire };
+  }
+
+  function issueV1Launch(spec: IssueV1LaunchSpec): IssuedLaunchHandle {
+    const code = randomBytes(32).toString("base64url");
+    const launchId = spec.launchId ?? randomUUID();
+    const issuedAt = spec.issuedAt ?? new Date();
+    const expiresAt = spec.expiresAt ?? new Date(issuedAt.getTime() + 60_000);
+    let wire: Record<string, unknown>;
+    if (spec.customWire) {
+      wire = spec.customWire;
+    } else {
+      const picked = pickKey(spec.keyChoice ?? "launch");
+      const linkState = spec.linkState ?? "linked";
+      const subject =
+        linkState === "linked"
+          ? {
+              link_state: "linked",
+              pairwise_subject: spec.pairwiseSubject,
+              installation_id: spec.installationId,
+              link_epoch: spec.linkEpoch ?? 1,
+            }
+          : {
+              link_state: "shadow",
+              pairwise_subject: spec.pairwiseSubject,
+              installation_id: spec.installationId,
+            };
+      const payload = {
+        profile: "atum.app-launch/1",
+        issuer: spec.issuer ?? issuer,
+        audience: spec.audience,
+        purpose: "app_launch",
+        operation: "session.create",
+        app_id: spec.appId,
+        app_version_id: spec.appVersionId,
+        protocol_version: 0,
+        key_id: picked.defaultKeyId,
+        issued_at: issuedAt.toISOString(),
+        expires_at: expiresAt.toISOString(),
+        launch: { launch_id: launchId, route_id: spec.routeId },
+        subject,
+      };
+      const payloadBytes = Buffer.from(JSON.stringify(payload), "utf8");
+      const input = options.protocol.api.appLaunchSigningInput
+        ? options.protocol.api.appLaunchSigningInput(payloadBytes)
+        : signingInput("atum.app-launch.v1\0", payloadBytes);
+      const sig = sign(null, input, picked.privateKey).toString("base64url");
+      wire = {
+        profile: "atum.app-launch/1",
+        launch_id: launchId,
+        key_id: picked.defaultKeyId,
+        signature: sig,
+        payload_base64url: payloadBytes.toString("base64url"),
+      };
+    }
+
+    const stored: StoredLaunchRecord = {
+      version: "v1",
+      code,
+      launchId,
+      wire,
+      expectedAudience: spec.audience,
+      appVersionId: spec.appVersionId,
+      routeId: spec.routeId,
+      botId: null,
+      userId: null,
+      subjectBindingRevision: null,
+      expiresAtMs: expiresAt.getTime(),
+      skipPlatformChecks: true,
+      pendingSignatureCount: spec.pendingSignatureCount ?? 0,
+      retryAfterSeconds: spec.retryAfterSeconds ?? 1,
+      consentActive: true,
+      botAccessActive: true,
+      eligible: true,
+      authorizeBehavior: spec.authorizeBehavior ?? "state",
+      withdrawConsentAfterRedeem: false,
+      firstRedeemIdempotencyKey: null,
+      firstRedeemDigest: null,
+    };
+    launchesByCode.set(code, stored);
+    launchesById.set(launchId, stored);
+    issuedCodes.add(code);
+    issuedLaunchIds.add(launchId);
+    return { code, launchId, wire };
+  }
+
+  function setLaunchConsent(launchId: string, active: boolean): void {
+    const rec = launchesById.get(launchId);
+    if (rec) rec.consentActive = active;
+  }
+
+  function setLaunchAuthorizeBehavior(launchId: string, behavior: AuthorizeBehavior): void {
+    const rec = launchesById.get(launchId);
+    if (rec) rec.authorizeBehavior = behavior;
+  }
+
+  function signLifecycleV2(spec: LifecycleV2SignSpec): Record<string, unknown> {
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 300_000);
+    const eventId = spec.eventId ?? randomUUID();
+    const installationId = spec.installationId ?? randomUUID();
+    const refHash = spec.externalAccountRefHash ?? randomBytes(32).toString("base64url");
+    const picked = pickKey(spec.keyChoice ?? "lifecycle");
+
+    const event =
+      spec.operation === "claim.redeemed"
+        ? {
+            profile: "atum.claims/1",
+            event_id: eventId,
+            type: "claim.redeemed",
+            occurred_at: now.toISOString(),
+            app_id: spec.appId,
+            app_version_id: spec.appVersionId,
+            data: {
+              claim_id: randomUUID(),
+              installation_id: installationId,
+              pairwise_subject: spec.pairwiseSubject,
+              external_account_ref_hash: refHash,
+              link_epoch: spec.linkEpoch ?? 1,
+            },
+          }
+        : {
+            profile: "atum.link/1",
+            event_id: eventId,
+            type: "link.unlinked",
+            occurred_at: now.toISOString(),
+            app_id: spec.appId,
+            app_version_id: spec.appVersionId,
+            data: {
+              installation_id: installationId,
+              pairwise_subject: spec.pairwiseSubject,
+              external_account_ref_hash: refHash,
+              link_epoch: spec.linkEpoch ?? 1,
+              reason: "member_disconnected",
+              assertions_revoked_at: now.toISOString(),
+              data_disposition: "app_retains",
+            },
+          };
+
+    const payload = {
+      profile: "atum.app-lifecycle/2",
+      issuer: spec.issuer ?? issuer,
+      audience: spec.audience,
+      purpose: "app_lifecycle",
+      operation: spec.operation,
+      app_id: spec.appId,
+      app_version_id: spec.appVersionId,
+      protocol_version: 0,
+      key_id: picked.defaultKeyId,
+      issued_at: now.toISOString(),
+      expires_at: expiresAt.toISOString(),
+      event,
+    };
+
+    const payloadBytes = Buffer.from(JSON.stringify(payload), "utf8");
+    const input = options.protocol.api.lifecycleV2SigningInput
+      ? options.protocol.api.lifecycleV2SigningInput(payloadBytes)
+      : signingInput("atum.app-lifecycle.v2\0", payloadBytes);
+    let sig = sign(null, input, picked.privateKey).toString("base64url");
+    if (spec.tamperSignature) {
+      sig = `${sig[0] === "A" ? "B" : "A"}${sig.slice(1)}`;
+    }
+    const wirePayload = spec.tamperPayload
+      ? Buffer.from(JSON.stringify(payload, null, 1), "utf8")
+      : payloadBytes;
+
+    return {
+      profile: "atum.app-lifecycle/2",
+      event_id: eventId,
+      key_id: picked.defaultKeyId,
+      signature: sig,
+      payload_base64url: wirePayload.toString("base64url"),
+    };
+  }
+
+  function holdNextOutboundReply(
+    predicate?: (method: string, body: unknown) => boolean,
+  ): GateHandle {
+    let resolveArrived!: (info: {
+      readonly method: string;
+      readonly receivedAtHr: bigint;
+      readonly outboundStartNs: bigint;
+    }) => void;
+    const arrived = new Promise<{
+      readonly method: string;
+      readonly receivedAtHr: bigint;
+      readonly outboundStartNs: bigint;
+    }>((r) => {
       resolveArrived = r;
     });
     let releaseFn!: () => void;
     const releasePromise = new Promise<void>((r) => {
       releaseFn = r;
     });
-    const safetyTimer = setTimeout(() => {
-      releaseFn();
-    }, 3_000);
-    const release = (): void => {
-      clearTimeout(safetyTimer);
-      releaseFn();
+    const gateObj = {
+      predicate,
+      resolveArrived,
+      releasePromise,
+      released: false,
+      release: (): void => {
+        if (gateObj.released) return;
+        gateObj.released = true;
+        clearTimeout(safetyTimer);
+        releaseFn();
+      },
     };
-    activeGate = { resolveArrived, releasePromise, release };
-    return { arrived, release };
+    const safetyTimer = setTimeout(() => {
+      gateObj.release();
+    }, 4_000);
+    activeGate = gateObj;
+    return {
+      arrived,
+      isReleased: () => gateObj.released,
+      release: gateObj.release,
+    };
+  }
+
+  function evaluateAuthorization(rec: StoredLaunchRecord): { status: number; authorized?: boolean } {
+    if (rec.authorizeBehavior === "503") return { status: 503 };
+    if (rec.authorizeBehavior === "false") return { status: 200, authorized: false };
+    if (rec.authorizeBehavior === "true") return { status: 200, authorized: true };
+    return { status: 200, authorized: evaluateMutableAuthority(rec) };
   }
 
   const server: Server = createServer((req: IncomingMessage, res: ServerResponse) => {
     void (async () => {
       const url = new URL(req.url ?? "/", "http://127.0.0.1");
+      const receivedAt = Date.now();
+      const receivedAtHr = process.hrtime.bigint();
+
+      const finish = (
+        record: RecordedBotApiCall,
+        status: number,
+        responseBody: unknown,
+        extraHeaders: Record<string, string> = {},
+      ): void => {
+        record.status = status;
+        record.responseBody = responseBody;
+        record.responseSentAt = Date.now();
+        record.responseSentAtHr = process.hrtime.bigint();
+        res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", ...extraHeaders });
+        res.end(JSON.stringify(responseBody));
+        notifyWaiters();
+      };
+
+      // --- v1 Platform Launch transport (/api/platform/apps/launch/{redeem,session}) ---
+      if (
+        req.method === "POST" &&
+        (url.pathname === "/api/platform/apps/launch/redeem" ||
+          url.pathname === "/api/platform/apps/launch/session")
+      ) {
+        const auth = req.headers.authorization;
+        const method = url.pathname.endsWith("/redeem") ? "v1.redeem" : "v1.session";
+        let body: unknown;
+        try {
+          body = await readJsonBody(req);
+        } catch {
+          res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+          res.end(JSON.stringify({ error: "launch_code_invalid" }));
+          return;
+        }
+        const record: RecordedBotApiCall = {
+          method,
+          path: url.pathname,
+          idempotencyKey: undefined,
+          body,
+          schemaValid: true,
+          receivedAt,
+          receivedAtHr,
+          outboundStartNs: receivedAtHr,
+        };
+        calls.push(record);
+        notifyWaiters();
+
+        if (auth !== `Bearer ${launchV1BearerToken}`) {
+          finish(record, 401, { error: "app_credential_invalid" });
+          return;
+        }
+
+        if (method === "v1.redeem") {
+          const reqBody = body as { profile?: string; code?: string; idempotency_key?: string };
+          record.code = typeof reqBody.code === "string" ? reqBody.code : undefined;
+          const stored = typeof reqBody.code === "string" ? launchesByCode.get(reqBody.code) : undefined;
+          if (!stored || stored.version !== "v1" || reqBody.profile !== "atum.app-launch-redeem/1") {
+            finish(record, 400, { error: "launch_code_invalid" });
+            return;
+          }
+          record.launchId = stored.launchId;
+          if (stored.pendingSignatureCount > 0) {
+            stored.pendingSignatureCount -= 1;
+            finish(
+              record,
+              503,
+              { error: "temporarily_unavailable" },
+              { "Retry-After": String(stored.retryAfterSeconds) },
+            );
+            return;
+          }
+          finish(record, 200, stored.wire);
+          return;
+        }
+
+        // v1.session
+        const reqBody = body as { profile?: string; launch_id?: string };
+        record.launchId = typeof reqBody.launch_id === "string" ? reqBody.launch_id : undefined;
+        const stored = typeof reqBody.launch_id === "string" ? launchesById.get(reqBody.launch_id) : undefined;
+        if (!stored || stored.version !== "v1" || reqBody.profile !== "atum.app-launch-session/1") {
+          record.authorized = false;
+          finish(record, 200, { profile: "atum.app-launch-session/1", authorized: false });
+          return;
+        }
+        const evalResult = evaluateAuthorization(stored);
+        if (evalResult.status === 503) {
+          finish(record, 503, { error: "temporarily_unavailable" });
+          return;
+        }
+        const authorized = Boolean(evalResult.authorized);
+        record.authorized = authorized;
+        finish(record, 200, { profile: "atum.app-launch-session/1", authorized });
+        return;
+      }
+
+      // --- v2 Bot API transport (/bot<token>/<method>) ---
       if (req.method !== "POST" || !url.pathname.startsWith(prefix)) {
         res.writeHead(404, { "Content-Type": "application/json; charset=utf-8" });
         res.end(JSON.stringify({ ok: false, error_code: 404, description: "Not Found" }));
@@ -136,28 +804,136 @@ export async function startMockAtumPlatform(options: {
         body,
         schemaValid,
         schemaError,
-        receivedAt: Date.now(),
+        receivedAt,
+        receivedAtHr,
+        outboundStartNs: receivedAtHr,
       };
       calls.push(record);
       notifyWaiters();
 
-      if (method === "sendMessage" && activeGate) {
+      if (
+        OUTBOUND_REPLY_METHODS.has(method) &&
+        activeGate &&
+        (!activeGate.predicate || activeGate.predicate(method, body))
+      ) {
         const gate = activeGate;
         activeGate = null;
-        gate.resolveArrived();
+        gate.resolveArrived({ method, receivedAtHr, outboundStartNs: receivedAtHr });
         await gate.releasePromise;
       }
 
       if (!schemaValid) {
-        record.responseSentAt = Date.now();
-        res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
-        res.end(
-          JSON.stringify({
+        finish(record, 400, {
+          ok: false,
+          error_code: 400,
+          description: `Bad Request: ${schemaError ?? "invalid request"}`,
+        });
+        return;
+      }
+
+      if (method === "redeemLaunch") {
+        const reqBody = body as {
+          code: string;
+          idempotency_key: string;
+          app_version_id: string;
+          audience: string;
+          route_id?: string;
+        };
+        record.code = reqBody.code;
+        const stored = launchesByCode.get(reqBody.code);
+        if (!stored || stored.version !== "v2") {
+          finish(record, 200, { ok: true, result: { outcome: "invalid" } });
+          return;
+        }
+        record.launchId = stored.launchId;
+
+        if (stored.pendingSignatureCount > 0) {
+          stored.pendingSignatureCount -= 1;
+          finish(
+            record,
+            503,
+            {
+              ok: false,
+              error_code: 503,
+              description: "Service Unavailable: launch signature pending",
+              parameters: { retry_after: stored.retryAfterSeconds },
+            },
+            { "Retry-After": String(stored.retryAfterSeconds) },
+          );
+          return;
+        }
+
+        if (!stored.skipPlatformChecks) {
+          const stateOk =
+            evaluateMutableAuthority(stored) &&
+            reqBody.app_version_id === stored.appVersionId &&
+            reqBody.audience === stored.expectedAudience &&
+            (reqBody.route_id === undefined || reqBody.route_id === stored.routeId);
+          if (!stateOk) {
+            finish(record, 200, { ok: true, result: { outcome: "invalid" } });
+            return;
+          }
+        }
+
+        const digest = requestDigest(reqBody);
+        let replay = false;
+        if (stored.firstRedeemIdempotencyKey !== null) {
+          if (
+            stored.firstRedeemIdempotencyKey === reqBody.idempotency_key &&
+            stored.firstRedeemDigest === digest
+          ) {
+            replay = true;
+          } else if (stored.firstRedeemIdempotencyKey === reqBody.idempotency_key) {
+            finish(record, 200, { ok: true, result: { outcome: "invalid" } });
+            return;
+          } else {
+            replay = true;
+          }
+        } else {
+          stored.firstRedeemIdempotencyKey = reqBody.idempotency_key;
+          stored.firstRedeemDigest = digest;
+        }
+
+        const responseEnvelope = {
+          ok: true,
+          result: { outcome: "redeemed", replay, wire: stored.wire },
+        };
+
+        // Dynamically mutate authority state AFTER redeem succeeds (e.g., consent withdrawn between redeem & authorize).
+        if (!replay) {
+          if (stored.withdrawConsentAfterRedeem && stored.botId !== null && stored.userId !== null) {
+            setUserConsent(stored.botId, stored.userId, false);
+          }
+          stored.onAfterRedeem?.(stored.launchId);
+        }
+
+        finish(record, 200, responseEnvelope);
+        return;
+      }
+
+      if (method === "authorizeLaunch") {
+        const reqBody = body as { launch_id: string };
+        record.launchId = reqBody.launch_id;
+        const stored = launchesById.get(reqBody.launch_id);
+        if (!stored || stored.version !== "v2") {
+          record.authorized = false;
+          finish(record, 200, { ok: true, result: false });
+          return;
+        }
+        const evalResult = evaluateAuthorization(stored);
+        if (evalResult.status === 503) {
+          finish(record, 503, {
             ok: false,
-            error_code: 400,
-            description: `Bad Request: ${schemaError ?? "invalid request"}`,
-          }),
-        );
+            error_code: 503,
+            description: "Service Unavailable: launch authorization unavailable",
+          });
+          return;
+        }
+        const authorized = Boolean(evalResult.authorized);
+        record.authorized = authorized;
+        const responseEnvelope = { ok: true, result: authorized };
+        options.protocol.api.BotApiMethodResponseSchemas.authorizeLaunch?.parse(responseEnvelope);
+        finish(record, 200, responseEnvelope);
         return;
       }
 
@@ -169,58 +945,74 @@ export async function startMockAtumPlatform(options: {
           result: {
             message_id: nextMessageId++,
             date: Math.floor(Date.now() / 1000),
-            chat: {
-              id: chatId,
-              type: "private",
-              first_name: "Ada",
-            },
-            from: {
-              id: 99_001,
-              is_bot: true,
-              first_name: "Atum Devkit Mock",
-            },
+            chat: { id: chatId, type: "private", first_name: "Ada" },
+            from: { id: 99_001, is_bot: true, first_name: "Atum Devkit Mock" },
             text: payload.text,
           },
         };
-        // Validate mock response against the app's own protocol response schema too.
         options.protocol.api.BotApiMethodResponseSchemas.sendMessage?.parse(responseEnvelope);
-        record.responseSentAt = Date.now();
-        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-        res.end(JSON.stringify(responseEnvelope));
+        finish(record, 200, responseEnvelope);
+        return;
+      }
+
+      if (method === "sendPhoto") {
+        const payload = body as { chat_id: number | string; caption?: string };
+        const chatId = typeof payload.chat_id === "string" ? Number(payload.chat_id) : payload.chat_id;
+        const responseEnvelope = {
+          ok: true,
+          result: {
+            message_id: nextMessageId++,
+            date: Math.floor(Date.now() / 1000),
+            chat: { id: chatId, type: "private", first_name: "Ada" },
+            from: { id: 99_001, is_bot: true, first_name: "Atum Devkit Mock" },
+            photo: [
+              {
+                file_id: "file_devkit_mock_photo_0001",
+                file_unique_id: "fu_devkit_mock_photo_0001",
+                width: 640,
+                height: 480,
+              },
+            ],
+            ...(payload.caption ? { caption: payload.caption } : {}),
+          },
+        };
+        options.protocol.api.BotApiMethodResponseSchemas.sendPhoto?.parse(responseEnvelope);
+        finish(record, 200, responseEnvelope);
+        return;
+      }
+
+      if (method === "setChatChips") {
+        const payload = body as { expected_revision: number };
+        const responseEnvelope = {
+          ok: true,
+          result: { revision: payload.expected_revision + 1, unchanged: false },
+        };
+        options.protocol.api.BotApiMethodResponseSchemas.setChatChips?.parse(responseEnvelope);
+        finish(record, 200, responseEnvelope);
         return;
       }
 
       if (method === "getCapabilities") {
-        record.responseSentAt = Date.now();
-        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-        res.end(
-          JSON.stringify({
-            ok: true,
-            result: {
-              spec_level: "atum.bot-api/1.1",
-              features: ["rich", "chips"],
-            },
-          }),
-        );
+        finish(record, 200, {
+          ok: true,
+          result: {
+            spec_level: "atum.bot-api/1.3",
+            features: ["rich", "chat_chips"],
+          },
+        });
         return;
       }
 
       if (method === "sendChatAction") {
-        record.responseSentAt = Date.now();
-        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-        res.end(JSON.stringify({ ok: true, result: true }));
+        finish(record, 200, { ok: true, result: true });
         return;
       }
 
-      record.responseSentAt = Date.now();
-      res.writeHead(501, { "Content-Type": "application/json; charset=utf-8" });
-      res.end(
-        JSON.stringify({
-          ok: false,
-          error_code: 501,
-          description: `Method ${method} requires app-protocol >= 0.2.0 (S2)`,
-        }),
-      );
+      finish(record, 501, {
+        ok: false,
+        error_code: 501,
+        description: `Unsupported mock method: ${method}`,
+      });
     })();
   });
 
@@ -256,6 +1048,29 @@ export async function startMockAtumPlatform(options: {
     }
   }
 
+  async function waitForMatchingCall(
+    predicate: (call: RecordedBotApiCall) => boolean,
+    description: string,
+    timeoutMs = 3_000,
+  ): Promise<RecordedBotApiCall> {
+    const deadline = Date.now() + timeoutMs;
+    while (true) {
+      const found = calls.find(predicate);
+      if (found) return found;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        throw new Error(`Timed out waiting for mock platform call matching: ${description}`);
+      }
+      await new Promise<void>((resolveWait) => {
+        const timer = setTimeout(resolveWait, Math.min(remaining, 100));
+        callWaiters.push(() => {
+          clearTimeout(timer);
+          resolveWait();
+        });
+      });
+    }
+  }
+
   async function close(): Promise<void> {
     if (activeGate) {
       activeGate.release();
@@ -273,13 +1088,39 @@ export async function startMockAtumPlatform(options: {
   return {
     origin: `http://127.0.0.1:${address.port}`,
     port: address.port,
-    issuer: "https://platform.devkit.atum.test",
+    issuer,
     botToken: options.botToken,
-    publicKey,
-    privateKey,
+    launchV1BearerToken,
+    launchKeyId,
+    launchPublicKey: launchPair.publicKey,
+    launchPrivateKey: launchPair.privateKey,
+    launchPublicKeyBase64Url: ed25519PublicKeyToBase64Url(launchPair.publicKey),
+    lifecycleKeyId,
+    lifecyclePublicKey: lifecyclePair.publicKey,
+    lifecyclePrivateKey: lifecyclePair.privateKey,
+    lifecyclePublicKeyBase64Url: ed25519PublicKeyToBase64Url(lifecyclePair.publicKey),
+    unknownPrivateKey: unknownPair.privateKey,
+    publicKey: launchPair.publicKey,
+    privateKey: launchPair.privateKey,
     calls,
-    holdNextSendMessage,
+    issuedCodes,
+    issuedLaunchIds,
+    setActiveVersionId,
+    setBotAccessActive,
+    setEligible,
+    setUserBinding,
+    setUserConsent,
+    setUserBindingRevision,
+    setUserLinked,
+    issueV2Launch,
+    issueV1Launch,
+    setLaunchConsent,
+    setLaunchAuthorizeBehavior,
+    signLifecycleV2,
+    holdNextOutboundReply,
+    holdNextSendMessage: holdNextOutboundReply,
     waitForCallCount,
+    waitForMatchingCall,
     close,
   };
 }

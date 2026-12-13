@@ -8,10 +8,10 @@ Both adapters can call the app's existing turn executor after admission.
 
 ## Quickstart with `@anka-ventures/expert-atum-devkit`
 
-> **Slice S1 notice — partial: static checks, webhook and unauthenticated behaviour only.**
-> Protected launch and lifecycle handlers stay closed in S1 until
-> `@atum-platform/app-protocol >= 0.2.0` ships in Slice S2, and `atum-app handoff`
-> is blocked until then.
+`@anka-ventures/expert-atum-devkit` ships with `@atum-platform/app-protocol@0.2.0`
+support for full Level 2 local conformance (`S1`–`S10`, `H1`–`H8`), open launch
+and lifecycle handlers in the starter template, `atum-app handoff`, and
+`atum-app verify --attest`.
 
 ```sh
 # 1. Build the pre-npm 3-archive bootstrap bundle once inside expert-app-sdk
@@ -20,26 +20,30 @@ node scripts/build-devkit-bootstrap.mjs --out /tmp/atum-bootstrap --local-pack
 # 2. Outside the SDK checkout, install the packed devkit and scaffold an app
 mkdir -p /tmp/installer && cd /tmp/installer
 npm init -y
-npm install --ignore-scripts /tmp/atum-bootstrap/anka-ventures-expert-atum-devkit-0.1.0.tgz
+npm install --ignore-scripts /tmp/atum-bootstrap/anka-ventures-expert-atum-devkit-0.2.0.tgz
 npx atum-app init /tmp/my-atum-app --bootstrap-dir /tmp/atum-bootstrap
 
-# 3. Install cleanly from the generated lockfile and run conformance checks
+# 3. Install cleanly from the generated lockfile, verify full L2, commit, and hand off
 cd /tmp/my-atum-app
 npm ci --ignore-scripts
 npm run atum:verify
+npm test
+git init && git add . && git commit -m "init"
+npm run atum:verify
+npm run atum:handoff
 ```
 
 ### Before npm (two protocol archive modes)
 
-`release/app-protocol/verify.mjs` stays strict and unchanged: it requires both
-the tar digest and the official Node 24.21.0 gzip digest. Before
-`@atum-platform/app-protocol` is on npm, `scripts/build-devkit-bootstrap.mjs`
-supports two explicit modes:
+`release/app-protocol/verify.mjs` stays strict: it requires both the tar digest
+and the official Node 24.21.0 gzip digest. Before `@atum-platform/app-protocol`
+is on npm, `scripts/build-devkit-bootstrap.mjs` supports two explicit modes:
 
 - **Release archive** (`--protocol-archive <tgz>`): verifies the exact archive
-  from the `verify / app-protocol release` CI job against both `release.sha256`
-  and `release.tarSha256` in `release/app-protocol/reference.json`, recording
-  `mode: "release"`.
+  produced by `node release/app-protocol/verify.mjs --out <dir>` on official
+  Node 24.21.0 (or uploaded by the `verify / app-protocol release` CI job)
+  against both `release.sha256` and `release.tarSha256` in
+  `release/app-protocol/reference.json`, recording `mode: "release"`.
 - **Local pack** (`--local-pack`, default): verifies the pinned source, manifest,
   file hashes, and `release.tarSha256` from `release/app-protocol/package/`,
   recording `mode: "local-pack"` with the local archive's own integrity.
@@ -50,18 +54,19 @@ remove only unmodified devkit-owned tarballs listed in `vendor/atum/OWNED.json`.
 
 ### What the harness does not prove
 
-`atum-app verify` checks the app's side of each contract (`S1`, `S2`, `S7`, `S8`,
-`H2`, `H3`, `H5`, `H6`, `H7` in S1; plus `S3`–`S6`, `S9`, `S10`, `H1`, `H4`, `H8`
-and authenticated paths in S2). It does **not** prove the platform's catalog or
-manifest projection, rendered worst-pixel look contrast (`S6.rendered_contrast`,
-`platform_side`), or live device acceptance.
+`atum-app verify` checks the app's side of each contract (`S1`–`S10` and `H1`–`H8`).
+It does **not** prove the platform's catalog or manifest projection, rendered
+worst-pixel look contrast (`S11`, `platform_side`), or live device acceptance.
 
 ### Your report is not the conformance evidence
 
 `atum/conformance-report.json` (`atum.app-conformance-report/1`) is developer
 feedback and a submission attachment only. It is **never** written to
 `app_versions.conformance_evidence_digest`. Conformance evidence comes from an
-independent operator or trusted-CI verification bound to the deployed revision.
+independent operator or trusted-CI rerun of `atum-app verify --attest`
+(`atum.app-conformance-evidence/1`) bound to the deployed revision or image
+digest, submission digest, runner identity, devkit/protocol integrity, and all
+vector SHA-256 digests.
 
 ## Discover the app’s pages and actions
 

@@ -1,0 +1,777 @@
+{
+  "version": "atum.look-pack.vectors/1",
+  "profile": "atum.look-pack/1",
+  "spec_v1_pinned_sha256": "286f5fdd635e66a12e43fb4c2e73497bd908a09b69f06382990671eab84f31d1",
+  "spec_v1_3_pins": {
+    "fixtures/fallback.json": "52354838ee32013c2a728548034d89a292389e2f06e3996f1cbc750fbe96c465",
+    "fixtures/legacy.published.json": "21c9d7251fb762a5dcc72ec74f166cb851f4de149b13b81290e85a87688549f0",
+    "fixtures/legacy.submission.json": "a3b7575540f124cbc5b7fbdfe1ce6f8c7aa16ba5a82f1d86dfda47c4b5c5e116",
+    "fixtures/navigation.json": "58d5e7722fe3e0a07b0bb603d93a757ce8ddd93a1316f550fc38c78c0a2e8bf4",
+    "fixtures/no-art.published.json": "c4416104cc35ec939da4ff34a21e94efba3bb2ef2cdcbc3722ab95a75ea91c35",
+    "fixtures/no-art.submission.json": "0534410ec51e45891bf7d36f8829c3f3f22b484b21df0b7acefc635f763506f4",
+    "fixtures/page-base.published.json": "af140dbd57b0775bd382f7165131eec08d96f7c87080b48fba7323598dcfb6c3",
+    "fixtures/page-base.submission.json": "13fd4d88adc7ee2ff40b521a1ae1ffa8455806be37b2a2872e6b6f04d4ac3912"
+  },
+  "assets": {
+    "script.svg": {
+      "source": "spec/look-pack/v1/assets/script.svg",
+      "sha256": "3a6d368f9295306fb82df7a9aa392a468d69bb948b7fcc0151ae92cdc631a8b8",
+      "utf8": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><script>alert(1)</script></svg>\n"
+    },
+    "external.svg": {
+      "source": "spec/look-pack/v1/assets/external.svg",
+      "sha256": "b72fecfc18c4b94962eff258d30c57840c8398c01b94c9d03090c097769ab363",
+      "utf8": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><image href=\"https://bad.invalid/a.png\" width=\"10\" height=\"10\"></image></svg>\n"
+    }
+  },
+  "submissions": [
+    {
+      "name": "acme",
+      "file": "acme.submission.json",
+      "expect_valid": true,
+      "ground_worst": {
+        "light": "#F1F5F4",
+        "dark": "#172421"
+      },
+      "expect_reasons": [],
+      "source": "spec/look-pack/v1/fixtures/acme.submission.json",
+      "sha256": "a4501543f3e18d4d8cc2247e5c59693fa3b144ca5f7def37f3384a17fbf5515b",
+      "value": {
+        "profile": "atum.look-pack/1",
+        "name": {
+          "en": "Acme"
+        },
+        "accent": {
+          "light": "#1D625D",
+          "dark": "#68D4C8"
+        },
+        "chat": {
+          "background": {
+            "light": {
+              "tone": "light",
+              "base": "#F1F5F4",
+              "layers": []
+            },
+            "dark": {
+              "tone": "dark",
+              "base": "#172421",
+              "layers": []
+            }
+          },
+          "tokens": null
+        },
+        "start_card": null,
+        "regions": {}
+      }
+    },
+    {
+      "name": "arbitrary-css",
+      "file": "arbitrary-css.submission.json",
+      "expect_valid": false,
+      "expect_reasons": [
+        "code_not_allowed"
+      ],
+      "source": "spec/look-pack/v1/fixtures/arbitrary-css.submission.json",
+      "sha256": "58e1d8eb48a3ac77ed11696ceffe9272515a0e529ae51e948cc3b9e9e18cf22c",
+      "value": {
+        "profile": "atum.look-pack/1",
+        "name": {
+          "en": "background: url(https://bad.invalid/a)"
+        },
+        "accent": null,
+        "chat": null,
+        "start_card": null,
+        "regions": {}
+      }
+    },
+    {
+      "name": "svg-script",
+      "file": "svg-script.submission.json",
+      "expect_valid": false,
+      "assets": [
+        "script.svg"
+      ],
+      "ground_worst": {
+        "light": "#101828"
+      },
+      "expect_reasons": [
+        "svg_unsafe"
+      ],
+      "source": "spec/look-pack/v1/fixtures/svg-script.submission.json",
+      "sha256": "57ca4b84f18e98d184fc8ba9a53517e596c0a6e982d8eff073611e2bd574fbe4",
+      "value": {
+        "profile": "atum.look-pack/1",
+        "name": {
+          "en": "Script"
+        },
+        "accent": null,
+        "chat": {
+          "background": {
+            "light": {
+              "tone": "dark",
+              "base": "#101828",
+              "layers": [
+                {
+                  "asset": {
+                    "file": "script.svg"
+                  },
+                  "fit": "cover",
+                  "tile_px": null,
+                  "position": "center",
+                  "opacity": 0.2
+                }
+              ]
+            },
+            "dark": null
+          },
+          "tokens": null
+        },
+        "start_card": null,
+        "regions": {}
+      }
+    },
+    {
+      "name": "svg-external-href",
+      "file": "svg-external-href.submission.json",
+      "expect_valid": false,
+      "assets": [
+        "external.svg"
+      ],
+      "ground_worst": {
+        "light": "#101828"
+      },
+      "expect_reasons": [
+        "svg_unsafe"
+      ],
+      "source": "spec/look-pack/v1/fixtures/svg-external-href.submission.json",
+      "sha256": "29a32aa0bf3aded17e7e4b3af8035a93d24db2c70acee2837a79d60d2f93134d",
+      "value": {
+        "profile": "atum.look-pack/1",
+        "name": {
+          "en": "External"
+        },
+        "accent": null,
+        "chat": {
+          "background": {
+            "light": {
+              "tone": "dark",
+              "base": "#101828",
+              "layers": [
+                {
+                  "asset": {
+                    "file": "external.svg"
+                  },
+                  "fit": "contain",
+                  "tile_px": null,
+                  "position": "center",
+                  "opacity": 0.2
+                }
+              ]
+            },
+            "dark": null
+          },
+          "tokens": null
+        },
+        "start_card": null,
+        "regions": {}
+      }
+    },
+    {
+      "name": "low-contrast",
+      "file": "low-contrast.submission.json",
+      "expect_valid": false,
+      "ground_worst": {
+        "light": "#CCCCCC"
+      },
+      "expect_reasons": [
+        "contrast_ground"
+      ],
+      "source": "spec/look-pack/v1/fixtures/low-contrast.submission.json",
+      "sha256": "cb344e5b2ceb0ca7daec50a1dcbc92fda24ab9835b8ffde0043d5284f6ab5d2f",
+      "value": {
+        "profile": "atum.look-pack/1",
+        "name": {
+          "en": "Low contrast"
+        },
+        "accent": null,
+        "chat": {
+          "background": {
+            "light": {
+              "tone": "dark",
+              "base": "#303030",
+              "layers": []
+            },
+            "dark": null
+          },
+          "tokens": null
+        },
+        "start_card": null,
+        "regions": {}
+      }
+    },
+    {
+      "name": "tone-mismatch",
+      "file": "tone-mismatch.submission.json",
+      "expect_valid": false,
+      "ground_worst": {
+        "light": "#FFFFFF"
+      },
+      "expect_reasons": [
+        "tone_mismatch"
+      ],
+      "source": "spec/look-pack/v1/fixtures/tone-mismatch.submission.json",
+      "sha256": "b50c9ec02ddf64e7f57acd2d6becc9981653f28b1b019a244ca1779efd24164d",
+      "value": {
+        "profile": "atum.look-pack/1",
+        "name": {
+          "en": "Wrong tone"
+        },
+        "accent": null,
+        "chat": {
+          "background": {
+            "light": {
+              "tone": "dark",
+              "base": "#FFFFFF",
+              "layers": []
+            },
+            "dark": null
+          },
+          "tokens": null
+        },
+        "start_card": null,
+        "regions": {}
+      }
+    },
+    {
+      "name": "accent-dark-fail",
+      "file": "accent-dark-fail.submission.json",
+      "expect_valid": false,
+      "expect_reasons": [
+        "contrast_accent"
+      ],
+      "source": "spec/look-pack/v1/fixtures/accent-dark-fail.submission.json",
+      "sha256": "afa7ed6d517174c2461ff7beb55360448a03446998f4e341cd53f403176b9b85",
+      "value": {
+        "profile": "atum.look-pack/1",
+        "name": {
+          "en": "Skinexa without fallback"
+        },
+        "accent": {
+          "light": "#691AA5",
+          "dark": null
+        },
+        "chat": null,
+        "start_card": null,
+        "regions": {}
+      }
+    },
+    {
+      "name": "oversize",
+      "file": "oversize.submission.json",
+      "expect_valid": false,
+      "expect_reasons": [
+        "schema_invalid"
+      ],
+      "source": "spec/look-pack/v1/fixtures/oversize.submission.json",
+      "sha256": "ce7b3b3af966e453bdfe33520feb4d2d69bd013506af10c3b4f4394ff81f6029",
+      "value": {
+        "profile": "atum.look-pack/1",
+        "name": {
+          "en": "12345678901234567890123456789012345678901"
+        },
+        "accent": null,
+        "chat": null,
+        "start_card": null,
+        "regions": {}
+      }
+    },
+    {
+      "name": "unknown-region",
+      "file": "unknown-region.submission.json",
+      "expect_valid": false,
+      "expect_reasons": [
+        "schema_invalid"
+      ],
+      "source": "spec/look-pack/v1/fixtures/unknown-region.submission.json",
+      "sha256": "c0761cf5ea8e9532dd4977bc262a146b9f1c451d1c1d3cf38f6820fe6e961b7b",
+      "value": {
+        "profile": "atum.look-pack/1",
+        "name": {
+          "en": "Future"
+        },
+        "accent": null,
+        "chat": null,
+        "start_card": null,
+        "regions": {
+          "future_surface": {
+            "ink": "#FFFFFF"
+          }
+        }
+      }
+    }
+  ],
+  "svg_unsafe_cases": {
+    "source": "spec/look-pack/v1/fixtures/svg-unsafe-cases.json",
+    "sha256": "cb6abdc8fd92fa0358c1dd2a090288d84bc7f4ba7d4ee0ad624d208ab4c36617",
+    "cases": [
+      {
+        "name": "style attribute",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"><rect width=\"16\" height=\"16\" style=\"fill:red\"/></svg>"
+      },
+      {
+        "name": "style element",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"><style>rect{fill:red}</style><rect width=\"16\" height=\"16\"/></svg>"
+      },
+      {
+        "name": "foreignObject element",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"><foreignObject width=\"16\" height=\"16\"><div>html</div></foreignObject></svg>"
+      },
+      {
+        "name": "use element",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"><use href=\"#shape\"/></svg>"
+      },
+      {
+        "name": "animate element",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"><rect width=\"16\" height=\"16\"><animate attributeName=\"x\" values=\"0;1\"/></rect></svg>"
+      },
+      {
+        "name": "set element",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"><rect width=\"16\" height=\"16\"><set attributeName=\"fill\" to=\"red\"/></rect></svg>"
+      },
+      {
+        "name": "event handler attribute",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"><rect width=\"16\" height=\"16\" onclick=\"alert(1)\"/></svg>"
+      },
+      {
+        "name": "text element",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"><text x=\"1\" y=\"8\">unsafe</text></svg>"
+      },
+      {
+        "name": "raw text node",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\">unsafe</svg>"
+      },
+      {
+        "name": "filter element",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"><filter id=\"fx\"/></svg>"
+      },
+      {
+        "name": "mask element",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"><mask id=\"mask\"/></svg>"
+      },
+      {
+        "name": "pattern element",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"><pattern id=\"pattern\"/></svg>"
+      },
+      {
+        "name": "font element",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"><font id=\"font\"/></svg>"
+      },
+      {
+        "name": "nested svg element",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"><svg width=\"8\" height=\"8\"/></svg>"
+      },
+      {
+        "name": "DOCTYPE declaration",
+        "svg": "<!DOCTYPE svg><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"/>"
+      },
+      {
+        "name": "ENTITY declaration",
+        "svg": "<!ENTITY payload \"unsafe\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"/>"
+      },
+      {
+        "name": "external fill url",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"><rect width=\"16\" height=\"16\" fill=\"url(https://example.invalid/fill)\"/></svg>"
+      },
+      {
+        "name": "external clip-path url",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"><rect width=\"16\" height=\"16\" clip-path=\"url(//example.invalid/clip)\"/></svg>"
+      },
+      {
+        "name": "href attribute",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"><rect width=\"16\" height=\"16\" href=\"#shape\"/></svg>"
+      },
+      {
+        "name": "xlink href attribute",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"16\" height=\"16\"><rect width=\"16\" height=\"16\" xlink:href=\"#shape\"/></svg>"
+      },
+      {
+        "name": "javascript href",
+        "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\"><rect width=\"16\" height=\"16\" href=\"javascript:alert(1)\"/></svg>"
+      }
+    ]
+  },
+  "v1_3": {
+    "submissions": [
+      {
+        "source": "spec/look-pack/v1.3/fixtures/no-art.submission.json",
+        "sha256": "0534410ec51e45891bf7d36f8829c3f3f22b484b21df0b7acefc635f763506f4",
+        "value": {
+          "profile": "atum.look-pack/1",
+          "name": {
+            "en": "River"
+          },
+          "accent": null,
+          "chat": null,
+          "start_card": null,
+          "regions": {},
+          "panel_appearance": {
+            "default": "dark",
+            "routes": {
+              "home": "light",
+              "chat": "automatic",
+              "reports-reader": "light"
+            }
+          }
+        }
+      },
+      {
+        "source": "spec/look-pack/v1.3/fixtures/page-base.submission.json",
+        "sha256": "13fd4d88adc7ee2ff40b521a1ae1ffa8455806be37b2a2872e6b6f04d4ac3912",
+        "value": {
+          "profile": "atum.look-pack/1",
+          "name": {
+            "en": "River"
+          },
+          "accent": null,
+          "chat": null,
+          "start_card": null,
+          "regions": {},
+          "panel_appearance": {
+            "routes": {
+              "home": "dark"
+            }
+          },
+          "panel": {
+            "background": null,
+            "page_base": {
+              "light": "#FFFFFF",
+              "dark": null
+            }
+          }
+        }
+      },
+      {
+        "source": "spec/look-pack/v1.3/fixtures/legacy.submission.json",
+        "sha256": "a3b7575540f124cbc5b7fbdfe1ce6f8c7aa16ba5a82f1d86dfda47c4b5c5e116",
+        "value": {
+          "profile": "atum.look-pack/1",
+          "name": {
+            "en": "River"
+          },
+          "accent": null,
+          "chat": null,
+          "start_card": null,
+          "regions": {},
+          "panel": {
+            "background": null,
+            "page_base": {
+              "light": "#FFFFFF",
+              "dark": null
+            }
+          }
+        }
+      }
+    ],
+    "published": [
+      {
+        "source": "spec/look-pack/v1.3/fixtures/no-art.published.json",
+        "sha256": "c4416104cc35ec939da4ff34a21e94efba3bb2ef2cdcbc3722ab95a75ea91c35",
+        "value": {
+          "profile": "atum.look-pack/1",
+          "pack_id": "13800000-0000-4000-8000-000000000030",
+          "version": 1,
+          "publisher": {
+            "kind": "app",
+            "app_id": "13800000-0000-4000-8000-000000000010"
+          },
+          "name": {
+            "en": "River"
+          },
+          "accent": null,
+          "chat": null,
+          "panel_appearance": {
+            "default": "dark",
+            "routes": {
+              "home": "light",
+              "chat": "automatic",
+              "reports-reader": "light"
+            }
+          },
+          "start_card": null,
+          "regions": {},
+          "derived": {},
+          "digest": "e4ba0ea08a7b3b127d857ebdc90c52c13b669c6f5a2c6f4d96c0ae359f1513d8"
+        }
+      },
+      {
+        "source": "spec/look-pack/v1.3/fixtures/page-base.published.json",
+        "sha256": "af140dbd57b0775bd382f7165131eec08d96f7c87080b48fba7323598dcfb6c3",
+        "value": {
+          "profile": "atum.look-pack/1",
+          "pack_id": "13800000-0000-4000-8000-000000000030",
+          "version": 2,
+          "publisher": {
+            "kind": "app",
+            "app_id": "13800000-0000-4000-8000-000000000010"
+          },
+          "name": {
+            "en": "River"
+          },
+          "accent": null,
+          "chat": null,
+          "panel_appearance": {
+            "routes": {
+              "home": "dark"
+            }
+          },
+          "panel": {
+            "background": null,
+            "page_base": {
+              "light": "#FFFFFF",
+              "dark": null
+            },
+            "derived": {}
+          },
+          "start_card": null,
+          "regions": {},
+          "derived": {},
+          "digest": "9273ec5748c2eba56a0456a55d1d3e85704b9321d94fb4649101b1b644f1c36c"
+        }
+      },
+      {
+        "source": "spec/look-pack/v1.3/fixtures/legacy.published.json",
+        "sha256": "21c9d7251fb762a5dcc72ec74f166cb851f4de149b13b81290e85a87688549f0",
+        "value": {
+          "profile": "atum.look-pack/1",
+          "pack_id": "13800000-0000-4000-8000-000000000030",
+          "version": 3,
+          "publisher": {
+            "kind": "app",
+            "app_id": "13800000-0000-4000-8000-000000000010"
+          },
+          "name": {
+            "en": "River"
+          },
+          "accent": null,
+          "chat": null,
+          "panel": {
+            "background": null,
+            "page_base": {
+              "light": "#FFFFFF",
+              "dark": null
+            },
+            "derived": {}
+          },
+          "start_card": null,
+          "regions": {},
+          "derived": {},
+          "digest": "0050019679f8f29f76f7f12f3e7a148a28edfe3c384b10f1ad968401c4d12fc1"
+        }
+      }
+    ],
+    "fallback": {
+      "source": "spec/look-pack/v1.3/fixtures/fallback.json",
+      "sha256": "52354838ee32013c2a728548034d89a292389e2f06e3996f1cbc750fbe96c465",
+      "value": [
+        {
+          "preference": {
+            "default": "automatic"
+          },
+          "route": "home",
+          "outer": "dark",
+          "expected": "dark"
+        },
+        {
+          "preference": {
+            "default": "automatic",
+            "routes": {
+              "home": "light"
+            }
+          },
+          "route": "home",
+          "outer": "dark",
+          "expected": "light"
+        },
+        {
+          "preference": {
+            "default": "dark",
+            "routes": {
+              "home": "unknown",
+              "chat": "light"
+            }
+          },
+          "route": "home",
+          "outer": "light",
+          "expected": "dark"
+        },
+        {
+          "preference": {
+            "default": "dark",
+            "routes": {
+              "home": "unknown",
+              "chat": "light"
+            }
+          },
+          "route": "chat",
+          "outer": "dark",
+          "expected": "light"
+        },
+        {
+          "preference": {
+            "default": "LIGHT",
+            "routes": {
+              "home": "dark"
+            }
+          },
+          "route": "home",
+          "outer": "light",
+          "expected": "dark"
+        },
+        {
+          "preference": {
+            "default": "dark",
+            "routes": []
+          },
+          "route": "home",
+          "outer": "light",
+          "expected": "dark"
+        },
+        {
+          "preference": {
+            "default": "dark",
+            "routes": {
+              "reports": "light"
+            }
+          },
+          "route": "reports-reader",
+          "outer": "light",
+          "expected": "dark"
+        },
+        {
+          "preference": {
+            "routes": {
+              "home": "light"
+            }
+          },
+          "route": "constructor",
+          "outer": "dark",
+          "expected": null
+        },
+        {
+          "preference": {
+            "routes": {
+              "/home": "light"
+            }
+          },
+          "route": "home",
+          "outer": "dark",
+          "expected": null
+        },
+        {
+          "preference": {
+            "default": "system"
+          },
+          "route": "home",
+          "outer": "dark",
+          "expected": null
+        },
+        {
+          "preference": null,
+          "route": "home",
+          "outer": "dark",
+          "expected": null
+        }
+      ]
+    },
+    "navigation": {
+      "source": "spec/look-pack/v1.3/fixtures/navigation.json",
+      "sha256": "58d5e7722fe3e0a07b0bb603d93a757ce8ddd93a1316f550fc38c78c0a2e8bf4",
+      "value": [
+        {
+          "event": "open",
+          "pack": "no-art",
+          "outer": "light",
+          "route": null,
+          "expected": "dark"
+        },
+        {
+          "event": "switch",
+          "pack": "no-art",
+          "outer": "dark",
+          "route": "home",
+          "expected": "light"
+        },
+        {
+          "event": "switch",
+          "pack": "no-art",
+          "outer": "light",
+          "route": "reports",
+          "expected": "dark"
+        },
+        {
+          "event": "switch",
+          "pack": "no-art",
+          "outer": "dark",
+          "route": "reports-reader",
+          "expected": "light"
+        },
+        {
+          "event": "switch",
+          "pack": "no-art",
+          "outer": "light",
+          "route": "chat",
+          "expected": "light"
+        },
+        {
+          "event": "outer-change",
+          "pack": "no-art",
+          "outer": "dark",
+          "route": "chat",
+          "expected": "dark"
+        },
+        {
+          "event": "back",
+          "pack": "no-art",
+          "outer": "dark",
+          "route": "reports-reader",
+          "expected": "light"
+        },
+        {
+          "event": "replace",
+          "pack": "page-base",
+          "outer": "dark",
+          "route": "reports-reader",
+          "expected": null
+        },
+        {
+          "event": "switch",
+          "pack": "page-base",
+          "outer": "light",
+          "route": "home",
+          "expected": "dark"
+        },
+        {
+          "event": "replace",
+          "pack": "legacy",
+          "outer": "light",
+          "route": "home",
+          "expected": null
+        },
+        {
+          "event": "remove",
+          "pack": null,
+          "outer": "dark",
+          "route": "home",
+          "expected": null
+        },
+        {
+          "event": "account-change",
+          "pack": null,
+          "outer": "light",
+          "route": "home",
+          "expected": null
+        }
+      ]
+    }
+  }
+}

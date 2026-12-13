@@ -13,6 +13,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   copyFileSync,
   cpSync,
   existsSync,
@@ -213,13 +214,24 @@ function prepareProtocolLocalPack(reference, outDir, temporary, skipProtocolTest
   }
   const packDir = join(temporary, "protocol-pack");
   mkdirSync(packDir, { recursive: true });
-  const [packResult] = JSON.parse(
-    run("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", packDir], workPkgDir, true),
+  // npm 10 (bundled with Node 22) still runs `prepare` inside pacote's DirFetcher
+  // even when `--ignore-scripts` is passed, which would otherwise invoke `pnpm run build`
+  // on runners without pnpm and pollute `--json` stdout. Build has already run above,
+  // so pass a no-op script-shell and read the archive directly from the fresh packDir.
+  const noopShell = join(temporary, "noop-shell.sh");
+  writeFileSync(noopShell, "#!/bin/sh\nexit 0\n");
+  chmodSync(noopShell, 0o755);
+  run(
+    "npm",
+    ["pack", "--ignore-scripts", "--script-shell", noopShell, "--pack-destination", packDir],
+    workPkgDir,
+    true,
   );
-  if (packResult?.filename !== reference.release.filename) {
-    fail(`Unexpected app-protocol pack filename ${packResult?.filename}`);
+  const packedFiles = readdirSync(packDir).filter((name) => name.endsWith(".tgz"));
+  if (packedFiles.length !== 1 || packedFiles[0] !== reference.release.filename) {
+    fail(`Unexpected app-protocol pack filename ${packedFiles.join(", ") || "(none)"}`);
   }
-  const packedPath = join(packDir, packResult.filename);
+  const packedPath = join(packDir, packedFiles[0]);
   const bytes = readFileSync(packedPath);
   const { tar, entries } = readArchiveEntries(bytes);
   const tarSha256 = hash(tar);

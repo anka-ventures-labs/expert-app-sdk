@@ -1,11 +1,23 @@
 # Synthetic defaults for local development. Replace with real values in production.
 PORT={{APP_PORT}}
 ATUM_APP_ORIGIN={{APP_ORIGIN}}
+ATUM_ISSUER=https://platform.devkit.atum.test
 ATUM_APP_ID=00000000-0000-4000-8000-000000000001
 ATUM_APP_VERSION_ID=00000000-0000-4000-8000-000000000010
+ATUM_BOT_ID=00000000-0000-4000-8000-000000000002
 # Comma-separated prior version UUIDs accepted for link.unlinked events only.
 ATUM_LIFECYCLE_PRIOR_APP_VERSION_IDS=
 ATUM_BOT_TOKEN=atum_SYNTHETIC0000_0000000000000000000000000000000000000000000
 ATUM_WEBHOOK_SECRET=whsec_synthetic_local_dev_token_0001
+# JSON map of key_id -> base64url Ed25519 public key (separate rings for launch vs lifecycle).
+ATUM_LAUNCH_PUBLIC_KEYS_JSON={}
+ATUM_LIFECYCLE_PUBLIC_KEYS_JSON={}
 # Leave unset in production (uses https://api.atumplatform.com). Set only by local harness.
 ATUM_BOT_API_TRANSPORT_URL=
+ATUM_LAUNCH_V1_BEARER_TOKEN=
+ATUM_LAUNCH_V1_TRANSPORT_URL=
+# Operator-declared open route and bot transport mode for static conformance checks (S5/S9).
+ATUM_OPEN_ROUTE_ID=chat
+ATUM_BOT_TRANSPORT_MODE=bot_api
+# Deployed revision identifier reported on /healthz (and X-Atum-App-Revision) for --attest.
+ATUM_APP_REVISION=

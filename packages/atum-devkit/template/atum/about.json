@@ -1,8 +1,6 @@
 {
-  "summary": {
-    "en": "{{APP_NAME}} companion surface for Atum.",
-    "vi": "Bề mặt đồng hành {{APP_NAME}} cho Atum."
-  },
+  "developer_name": "{{APP_NAME}}",
+  "website_url": "{{APP_ORIGIN}}/",
   "support_url": "{{APP_ORIGIN}}/support",
   "privacy_url": "{{APP_ORIGIN}}/privacy",
   "terms_url": "{{APP_ORIGIN}}/terms"

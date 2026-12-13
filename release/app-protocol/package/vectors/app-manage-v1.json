@@ -1,0 +1,123 @@
+{
+  "version": "atum.app-manage.vectors/1",
+  "profile": "atum.app-manage/1",
+  "spec_pinned_sha256": "93a738631408d7cd079d96b0a7e9a85ffffcde8cffaa34a9d55d5e62bb827018",
+  "open_route_id": "chat",
+  "routes": [
+    {
+      "id": "account",
+      "placements": [
+        "menu"
+      ],
+      "session": "required"
+    },
+    {
+      "id": "settings",
+      "placements": [
+        "menu"
+      ],
+      "session": "required"
+    },
+    {
+      "id": "help",
+      "placements": [
+        "menu"
+      ],
+      "session": "none"
+    },
+    {
+      "id": "chat",
+      "placements": [
+        "menu"
+      ],
+      "session": "required"
+    },
+    {
+      "id": "top-up",
+      "placements": [
+        "composer"
+      ],
+      "session": "required"
+    }
+  ],
+  "cases": [
+    {
+      "name": "valid",
+      "source": "spec/app-manage/v1/fixtures/valid.json",
+      "sha256": "a497c05d63ab3d8464301ccf805340b1f5de4b4f319ff3fbbe8f7dd50311b6d3",
+      "schema_valid": true,
+      "routes_valid": true,
+      "value": {
+        "profile": "atum.app-manage/1",
+        "account_route_id": "account",
+        "settings_route_id": "settings"
+      }
+    },
+    {
+      "name": "unknown-route",
+      "source": "spec/app-manage/v1/fixtures/unknown-route.json",
+      "sha256": "341e93f5121113787c073cd74b733a2dffce4d0402423e28dd0239fc34151047",
+      "schema_valid": true,
+      "routes_valid": false,
+      "value": {
+        "profile": "atum.app-manage/1",
+        "account_route_id": "missing"
+      }
+    },
+    {
+      "name": "composer-only-route",
+      "source": "spec/app-manage/v1/fixtures/composer-only-route.json",
+      "sha256": "39a421fc001d7e665be7a4576d12ea2a4190185f4662a46e296bfbe5a7f05384",
+      "schema_valid": true,
+      "routes_valid": false,
+      "value": {
+        "profile": "atum.app-manage/1",
+        "settings_route_id": "top-up"
+      }
+    },
+    {
+      "name": "open-route",
+      "source": "spec/app-manage/v1/fixtures/open-route.json",
+      "sha256": "1399d5e08b3c743e51c292e6c6773a324a09ec9231508abcb51617903712063f",
+      "schema_valid": true,
+      "routes_valid": false,
+      "value": {
+        "profile": "atum.app-manage/1",
+        "account_route_id": "chat"
+      }
+    },
+    {
+      "name": "duplicate-role",
+      "source": "spec/app-manage/v1/fixtures/duplicate-role.json",
+      "sha256": "e1c5adbdfd27617589c16c458eaab15725b687c829e27f9dfeb6cc6a413a4655",
+      "schema_valid": false,
+      "routes_valid": false,
+      "value": {
+        "profile": "atum.app-manage/1",
+        "account_route_id": "account",
+        "settings_route_id": "account"
+      }
+    },
+    {
+      "name": "session-free-route",
+      "source": "spec/app-manage/v1/fixtures/session-free-route.json",
+      "sha256": "6cc056a8163bf45a320701b314f7ac2a040ba3a31a8d01425454e309165c5a8c",
+      "schema_valid": true,
+      "routes_valid": false,
+      "value": {
+        "profile": "atum.app-manage/1",
+        "settings_route_id": "help"
+      }
+    },
+    {
+      "name": "empty",
+      "source": "spec/app-manage/v1/fixtures/empty.json",
+      "sha256": "c7b53b8ec6db4300bd1977bd6436934f98716ab34a438eda358fe4cfc1c42913",
+      "schema_valid": false,
+      "routes_valid": false,
+      "value": {
+        "profile": "atum.app-manage/1"
+      }
+    }
+  ]
+}

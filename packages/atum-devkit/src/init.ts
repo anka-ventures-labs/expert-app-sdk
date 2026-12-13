@@ -17,7 +17,6 @@ import {
   ADAPTER_PACKAGE_NAME,
   DEVKIT_PACKAGE_NAME,
   PROTOCOL_PACKAGE_NAME,
-  S1_PARTIAL_NOTICE,
 } from "./protocol.js";
 
 export interface InitOptions {
@@ -171,7 +170,7 @@ function copyTemplateTree(
 function readDevkitVersion(): string {
   const pkgPath = resolve(import.meta.dirname, "..", "package.json");
   const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { version?: string };
-  return pkg.version ?? "0.1.0";
+  return pkg.version ?? "0.2.0";
 }
 
 export function runInit(options: InitOptions): InitResult {
@@ -271,8 +270,8 @@ export function runInit(options: InitOptions): InitResult {
   } else {
     const devkitVersion = readDevkitVersion();
     protocolMode = "registry";
-    protocolSpec = "^0.1.0";
-    adapterSpec = "^0.1.0";
+    protocolSpec = "^0.2.0";
+    adapterSpec = "^0.2.0";
     devkitSpec = `^${devkitVersion}`;
     mkdirSync(targetDir, { recursive: true });
   }
@@ -321,7 +320,6 @@ export function runInit(options: InitOptions): InitResult {
   process.stdout.write(
     [
       `Initialized Atum app "${name}" (${slug}) in ${targetDir}`,
-      `Notice: ${S1_PARTIAL_NOTICE}`,
       `Protocol mode: ${protocolMode}`,
       lockfileGenerated
         ? `Next steps:\n  cd ${targetDir}\n  npm ci --ignore-scripts\n  npm run atum:verify`

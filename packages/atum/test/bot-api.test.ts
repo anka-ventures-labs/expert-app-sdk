@@ -1,5 +1,34 @@
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAtumBotClient, readAtumChipDismiss, readAtumStartParam } from "../src/bot-api.js";
+
+const protocolPkgDir = resolve(import.meta.dirname, "../../../release/app-protocol/package");
+const exchangeVector = JSON.parse(
+  readFileSync(resolve(protocolPkgDir, "vectors/app-launch-v2-exchange.json"), "utf8"),
+) as {
+  redeem: { request: { raw_body_utf8: string; request_digest_sha256: string; body: { code: string; idempotency_key: string; app_version_id: string; audience: string } }; response: { status: number; raw_body_utf8: string; body: { ok: true; result: { outcome: "redeemed"; replay: false; wire: Record<string, string> } } } };
+  redeem_replay: { request: { raw_body_utf8: string; request_digest_sha256: string; body: { code: string; idempotency_key: string; app_version_id: string; audience: string } }; response: { status: number; raw_body_utf8: string; body: { ok: true; result: { outcome: "redeemed"; replay: true; wire: Record<string, string> } } } };
+  redeem_changed_request: { request: { raw_body_utf8: string; request_digest_sha256: string; body: { code: string; idempotency_key: string; app_version_id: string; audience: string; route_id: string } }; response: { status: number; raw_body_utf8: string; body: { ok: true; result: { outcome: "invalid" } } } };
+  redeem_with_route: { request: { raw_body_utf8: string; request_digest_sha256: string; body: { code: string; idempotency_key: string; app_version_id: string; audience: string; route_id: string } }; response: { status: number; raw_body_utf8: string; body: { ok: true; result: { outcome: "redeemed"; replay: false; wire: Record<string, string> } } } };
+  authorize_true: { request: { raw_body_utf8: string; request_digest_sha256: string; body: { launch_id: string } }; response: { status: number; raw_body_utf8: string; body: { ok: true; result: true } } };
+  authorize_false: { request: { raw_body_utf8: string; request_digest_sha256: string; body: { launch_id: string } }; response: { status: number; raw_body_utf8: string; body: { ok: true; result: false } } };
+};
+const protocolCjsPath = resolve(protocolPkgDir, "dist/cjs/index.js");
+const protocolSchemas = existsSync(protocolCjsPath)
+  ? (createRequire(resolve(protocolPkgDir, "package.json"))(protocolCjsPath) as {
+      BotApiMethodRequestSchemas: {
+        redeemLaunch: { parse(v: unknown): unknown };
+        authorizeLaunch: { parse(v: unknown): unknown };
+      };
+      BotApiMethodResponseSchemas: {
+        redeemLaunch: { parse(v: unknown): unknown };
+        authorizeLaunch: { parse(v: unknown): unknown };
+      };
+    })
+  : null;
 
 const receipt = { ok: true, result: { message_id: 7, chat: { type: "private", id: 32 }, from: { is_bot: true } } };
 const snapshot = {
@@ -100,5 +129,261 @@ describe("private Bot API", () => {
     for (const value of ["", "a&other=b", "../a", "%2F", "x".repeat(65), "abc\n"]) {
       expect(readAtumStartParam("#atum_start_param=" + value)).toBeNull();
     }
+  });
+
+  it("replays captured app-launch-v2-exchange.json vectors for redeemLaunch and authorizeLaunch", async () => {
+    const fetchMock = vi.fn<typeof globalThis.fetch>();
+    const bot = createAtumBotClient({ token: "fixture", fetch: fetchMock });
+
+    const queueJson = (rawUtf8: string, status = 200) => {
+      fetchMock.mockResolvedValueOnce(
+        new Response(rawUtf8, { status, headers: { "Content-Type": "application/json" } }),
+      );
+    };
+
+    // 1. Primary redeemLaunch
+    queueJson(exchangeVector.redeem.response.raw_body_utf8, exchangeVector.redeem.response.status);
+    const r1 = await bot.redeemLaunch(exchangeVector.redeem.request.body);
+    expect(r1).toEqual({ status: "accepted", value: exchangeVector.redeem.response.body.result });
+    const [url1, init1] = fetchMock.mock.calls[0]!;
+    expect(url1).toBe("https://api.atumplatform.com/botfixture/redeemLaunch");
+    expect(String(init1?.body)).toBe(exchangeVector.redeem.request.raw_body_utf8);
+    expect(createHash("sha256").update(String(init1?.body)).digest("hex"))
+      .toBe(exchangeVector.redeem.request.request_digest_sha256);
+    protocolSchemas?.BotApiMethodRequestSchemas.redeemLaunch.parse(JSON.parse(String(init1?.body)));
+    protocolSchemas?.BotApiMethodResponseSchemas.redeemLaunch.parse(exchangeVector.redeem.response.body);
+
+    // 2. Identical replay (replay: true, byte-identical wire)
+    queueJson(exchangeVector.redeem_replay.response.raw_body_utf8, exchangeVector.redeem_replay.response.status);
+    const r2 = await bot.redeemLaunch(exchangeVector.redeem_replay.request.body);
+    expect(r2).toEqual({ status: "accepted", value: exchangeVector.redeem_replay.response.body.result });
+    expect(String(fetchMock.mock.calls[1]?.[1]?.body)).toBe(exchangeVector.redeem_replay.request.raw_body_utf8);
+
+    // 3. Changed request under same idempotency_key -> outcome: "invalid"
+    queueJson(
+      exchangeVector.redeem_changed_request.response.raw_body_utf8,
+      exchangeVector.redeem_changed_request.response.status,
+    );
+    const r3 = await bot.redeemLaunch(exchangeVector.redeem_changed_request.request.body);
+    expect(r3).toEqual({ status: "accepted", value: { outcome: "invalid" } });
+    expect(String(fetchMock.mock.calls[2]?.[1]?.body)).toBe(exchangeVector.redeem_changed_request.request.raw_body_utf8);
+
+    // 4. Separate launch with explicit route_id
+    queueJson(exchangeVector.redeem_with_route.response.raw_body_utf8, exchangeVector.redeem_with_route.response.status);
+    const r4 = await bot.redeemLaunch(exchangeVector.redeem_with_route.request.body);
+    expect(r4).toEqual({ status: "accepted", value: exchangeVector.redeem_with_route.response.body.result });
+    expect(String(fetchMock.mock.calls[3]?.[1]?.body)).toBe(exchangeVector.redeem_with_route.request.raw_body_utf8);
+    protocolSchemas?.BotApiMethodRequestSchemas.redeemLaunch.parse(JSON.parse(String(fetchMock.mock.calls[3]?.[1]?.body)));
+
+    // 5. authorizeLaunch true
+    queueJson(exchangeVector.authorize_true.response.raw_body_utf8, exchangeVector.authorize_true.response.status);
+    const a1 = await bot.authorizeLaunch(exchangeVector.authorize_true.request.body.launch_id);
+    expect(a1).toEqual({ status: "accepted", value: true });
+    expect(fetchMock.mock.calls[4]?.[0]).toBe("https://api.atumplatform.com/botfixture/authorizeLaunch");
+    expect(String(fetchMock.mock.calls[4]?.[1]?.body)).toBe(exchangeVector.authorize_true.request.raw_body_utf8);
+    protocolSchemas?.BotApiMethodRequestSchemas.authorizeLaunch.parse(JSON.parse(String(fetchMock.mock.calls[4]?.[1]?.body)));
+    protocolSchemas?.BotApiMethodResponseSchemas.authorizeLaunch.parse(exchangeVector.authorize_true.response.body);
+
+    // 6. authorizeLaunch false (revoked consent)
+    queueJson(exchangeVector.authorize_false.response.raw_body_utf8, exchangeVector.authorize_false.response.status);
+    const a2 = await bot.authorizeLaunch(exchangeVector.authorize_false.request.body.launch_id);
+    expect(a2).toEqual({ status: "accepted", value: false });
+  });
+
+  it("preserves 503 pending-signature retry_after metadata before generic failure handling", async () => {
+    const fetchMock = vi.fn<typeof globalThis.fetch>();
+    const bot = createAtumBotClient({ token: "fixture", fetch: fetchMock });
+
+    // JSON Bot API 503 with parameters.retry_after
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        {
+          ok: false,
+          error_code: 503,
+          description: "Service Unavailable: launch signature pending",
+          parameters: { retry_after: 2 },
+        },
+        { status: 503, headers: { "Retry-After": "5" } },
+      ),
+    );
+    const pendingBody = await bot.redeemLaunch(exchangeVector.redeem.request.body);
+    expect(pendingBody).toEqual({
+      status: "pending",
+      code: 503,
+      retryAfterSeconds: 2,
+      description: "Service Unavailable: launch signature pending",
+    });
+
+    // Non-JSON 503 with HTTP Retry-After header fallback
+    fetchMock.mockResolvedValueOnce(
+      new Response("Service Unavailable", { status: 503, headers: { "Retry-After": "3" } }),
+    );
+    const pendingHeader = await bot.redeemLaunch(exchangeVector.redeem.request.body);
+    expect(pendingHeader).toEqual({
+      status: "pending",
+      code: 503,
+      retryAfterSeconds: 3,
+    });
+
+    // authorizeLaunch 503 stays unknown (fail-closed)
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ ok: false, error_code: 503, description: "Unavailable" }, { status: 503 }),
+    );
+    expect(await bot.authorizeLaunch(exchangeVector.authorize_true.request.body.launch_id)).toEqual({
+      status: "unknown",
+    });
+
+    // Rejects malformed client inputs without issuing HTTP calls
+    const callCountBefore = fetchMock.mock.calls.length;
+    await expect(bot.redeemLaunch({ ...exchangeVector.redeem.request.body, code: "short" })).rejects.toThrow(TypeError);
+    await expect(bot.redeemLaunch({ ...exchangeVector.redeem.request.body, audience: "http://insecure.example" })).rejects.toThrow(TypeError);
+    await expect(bot.authorizeLaunch("not-a-uuid")).rejects.toThrow(TypeError);
+    expect(fetchMock.mock.calls.length).toBe(callCountBefore);
+  });
+
+  it("aligns UUID grammar, strict response envelope, and Retry-After edge cases with P4", async () => {
+    const fetchMock = vi.fn<typeof globalThis.fetch>();
+    const bot = createAtumBotClient({ token: "fixture", fetch: fetchMock });
+
+    // Differential UUID grammar check against P4 authorizeLaunch schema (Zod 4 RFC 9562)
+    const uuidCases: readonly [string, boolean][] = [
+      ["00000000-0000-0000-0000-000000000000", true],
+      ["ffffffff-ffff-ffff-ffff-ffffffffffff", true],
+      ["55555555-5555-4555-8555-555555555555", true],
+      ["55555555-5555-1555-9555-555555555555", true],
+      ["55555555-5555-0555-8555-555555555555", false], // invalid version 0
+      ["55555555-5555-9555-8555-555555555555", false], // invalid version 9
+      ["55555555-5555-4555-c555-555555555555", false], // invalid variant c
+      ["55555555-5555-4555-0555-555555555555", false], // invalid variant 0
+    ];
+    for (const [candidate, expectedValid] of uuidCases) {
+      if (protocolSchemas) {
+        const p4Ok = (
+          protocolSchemas.BotApiMethodRequestSchemas.authorizeLaunch as {
+            safeParse?: (v: unknown) => { success: boolean };
+          }
+        ).safeParse?.({ launch_id: candidate }).success;
+        if (p4Ok !== undefined) expect(p4Ok).toBe(expectedValid);
+      }
+      if (expectedValid) {
+        fetchMock.mockResolvedValueOnce(Response.json({ ok: true, result: true }));
+        expect(await bot.authorizeLaunch(candidate)).toEqual({ status: "accepted", value: true });
+      } else {
+        await expect(bot.authorizeLaunch(candidate)).rejects.toThrow(TypeError);
+      }
+    }
+
+    // Strict 2-key success envelope: extra top-level keys must NOT be accepted
+    fetchMock.mockResolvedValueOnce(Response.json({ ok: true, result: true, extra: "unexpected" }));
+    expect(await bot.authorizeLaunch(exchangeVector.authorize_true.request.body.launch_id)).toEqual({
+      status: "unknown",
+    });
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ ...exchangeVector.redeem.response.body, extra: 1 }),
+    );
+    expect(await bot.redeemLaunch(exchangeVector.redeem.request.body)).toEqual({
+      status: "unknown",
+    });
+
+    // Retry-After edge cases: 0, leading zeros, HTTP-date fallback, negative/non-finite fallback
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { ok: false, error_code: 503, description: "Pending", parameters: { retry_after: 0 } },
+        { status: 503 },
+      ),
+    );
+    expect(await bot.redeemLaunch(exchangeVector.redeem.request.body)).toEqual({
+      status: "pending",
+      code: 503,
+      retryAfterSeconds: 0,
+      description: "Pending",
+    });
+
+    fetchMock.mockResolvedValueOnce(
+      new Response("Service Unavailable", { status: 503, headers: { "Retry-After": "003" } }),
+    );
+    expect(await bot.redeemLaunch(exchangeVector.redeem.request.body)).toEqual({
+      status: "pending",
+      code: 503,
+      retryAfterSeconds: 3,
+    });
+
+    fetchMock.mockResolvedValueOnce(
+      new Response("Service Unavailable", { status: 503, headers: { "Retry-After": "0" } }),
+    );
+    expect(await bot.redeemLaunch(exchangeVector.redeem.request.body)).toEqual({
+      status: "pending",
+      code: 503,
+      retryAfterSeconds: 0,
+    });
+
+    const futureDate = new Date(Date.now() + 5_000).toUTCString();
+    fetchMock.mockResolvedValueOnce(
+      new Response("Service Unavailable", { status: 503, headers: { "Retry-After": futureDate } }),
+    );
+    const httpDateRes = await bot.redeemLaunch(exchangeVector.redeem.request.body);
+    expect(httpDateRes.status).toBe("pending");
+    if (httpDateRes.status === "pending") {
+      expect(httpDateRes.retryAfterSeconds).toBeGreaterThanOrEqual(1);
+      expect(httpDateRes.retryAfterSeconds).toBeLessThanOrEqual(10);
+    }
+
+    // Negative JSON retry_after falls back to valid positive header; invalid negative header is dropped
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { ok: false, error_code: 503, description: "Pending", parameters: { retry_after: -5 } },
+        { status: 503, headers: { "Retry-After": "4" } },
+      ),
+    );
+    expect(await bot.redeemLaunch(exchangeVector.redeem.request.body)).toEqual({
+      status: "pending",
+      code: 503,
+      retryAfterSeconds: 4,
+      description: "Pending",
+    });
+
+    fetchMock.mockResolvedValueOnce(
+      new Response("Service Unavailable", { status: 503, headers: { "Retry-After": "-2" } }),
+    );
+    expect(await bot.redeemLaunch(exchangeVector.redeem.request.body)).toEqual({
+      status: "pending",
+      code: 503,
+    });
+  });
+
+  it("bounds redeemLaunch and authorizeLaunch by caller timeoutMs and AbortSignal", async () => {
+    const slowFetch = vi.fn((_input: unknown, init?: RequestInit) => {
+      return new Promise<Response>((_resolve, reject) => {
+        const sig = init?.signal;
+        if (sig?.aborted) {
+          reject(sig.reason ?? new Error("aborted"));
+          return;
+        }
+        sig?.addEventListener("abort", () => reject(sig.reason ?? new Error("aborted")), { once: true });
+      });
+    });
+    const bot = createAtumBotClient({ token: "test_token_123", fetch: slowFetch as unknown as typeof fetch });
+
+    const t0 = Date.now();
+    const resTimeout = await bot.redeemLaunch(exchangeVector.redeem.request.body, { timeoutMs: 60 });
+    expect(resTimeout).toEqual({ status: "unknown" });
+    expect(Date.now() - t0).toBeLessThan(1_000);
+    expect(slowFetch).toHaveBeenCalledTimes(1);
+
+    // Exhausted budget (<= 0) returns unknown immediately without starting a transport call
+    const resZero = await bot.redeemLaunch(exchangeVector.redeem.request.body, { timeoutMs: 0 });
+    expect(resZero).toEqual({ status: "unknown" });
+    expect(slowFetch).toHaveBeenCalledTimes(1);
+
+    // Pre-aborted or external AbortController cancels authorizeLaunch promptly
+    const ac = new AbortController();
+    setTimeout(() => ac.abort(new Error("caller_cancelled")), 40);
+    const t1 = Date.now();
+    const authRes = await bot.authorizeLaunch(exchangeVector.authorize_true.request.body.launch_id, {
+      timeoutMs: 5_000,
+      signal: ac.signal,
+    });
+    expect(authRes).toEqual({ status: "unknown" });
+    expect(Date.now() - t1).toBeLessThan(1_000);
   });
 });
