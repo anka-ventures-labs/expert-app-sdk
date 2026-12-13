@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 const registry = "https://registry.npmjs.org";
-const packages = ["runtime", "commerce", "workflows", "telegram", "zalo", "react", "consent", "memory", "atum"];
+const packages = ["runtime", "commerce", "workflows", "telegram", "zalo", "react", "consent", "memory", "atum", "atum-devkit"];
 const usage = "Usage: node scripts/publish-tarballs.mjs DIR [--dry-run] [--provenance | --otp CODE]";
 
 function options() {

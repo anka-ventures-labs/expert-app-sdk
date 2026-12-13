@@ -1,0 +1,24 @@
+{
+  "name": "{{APP_SLUG}}",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.22.0"
+  },
+  "scripts": {
+    "start": "node src/server.ts",
+    "test": "node --test test/atum.test.ts",
+    "atum:verify": "atum-app verify",
+    "atum:handoff": "atum-app handoff",
+    "atum:doctor": "atum-app doctor"
+  },
+  "dependencies": {
+    "@anka-ventures/expert-atum": "{{ADAPTER_SPEC}}",
+    "@atum-platform/app-protocol": "{{PROTOCOL_SPEC}}",
+    "zod": "4.6.6"
+  },
+  "devDependencies": {
+    "@anka-ventures/expert-atum-devkit": "{{DEVKIT_SPEC}}"
+  }
+}

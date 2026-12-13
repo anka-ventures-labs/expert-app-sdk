@@ -1,0 +1,51 @@
+{
+  "name": "@anka-ventures/expert-atum-devkit",
+  "version": "0.1.0",
+  "description": "Development-only Atum app starter, local conformance harness and bootstrap CLI (Slice S1 partial)",
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "homepage": "https://github.com/anka-ventures-labs/expert-app-sdk/tree/main/packages/atum-devkit#readme",
+  "bugs": {
+    "url": "https://github.com/anka-ventures-labs/expert-app-sdk/issues"
+  },
+  "keywords": [
+    "expert-app",
+    "typescript",
+    "atum",
+    "devkit",
+    "conformance"
+  ],
+  "type": "module",
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anka-ventures-labs/expert-app-sdk.git",
+    "directory": "packages/atum-devkit"
+  },
+  "bin": {
+    "atum-app": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node scripts/copy-template.mjs",
+    "test": "vitest run test",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}

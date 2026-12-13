@@ -1,0 +1,14 @@
+{
+  "default_page": "library",
+  "pages": [
+    {
+      "route_id": "library"
+    },
+    {
+      "route_id": "account"
+    },
+    {
+      "route_id": "settings"
+    }
+  ]
+}

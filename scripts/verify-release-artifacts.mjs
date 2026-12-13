@@ -113,6 +113,12 @@ try {
   const telegram = pack("packages/telegram");
   const zalo = pack("packages/zalo");
   const react = pack("packages/react");
+  const devkit = pack("packages/atum-devkit");
+
+  if (!devkit.files.includes("package/dist/cli.js") ||
+      !devkit.files.includes("package/dist/template/package.json")) {
+    throw new Error("packages/atum-devkit archive is missing dist/cli.js or dist/template/package.json");
+  }
 
   const core = installConsumer("core", {
     name: "expert-runtime-release-check",
@@ -169,6 +175,16 @@ try {
     "const m=await import('@anka-ventures/expert-react');if(typeof m.ExpertChat!=='function'||typeof m.createExpertChatController!=='function')process.exit(1)",
   ], reactOnly);
 
+  const devkitOnly = installConsumer("devkit-only", {
+    name: "expert-atum-devkit-release-check",
+    private: true,
+    type: "module",
+    devDependencies: {
+      "@anka-ventures/expert-atum-devkit": `file:${devkit.path}`,
+    },
+  });
+  run("node", [join(devkitOnly, "node_modules", ".bin", "atum-app"), "--help"], devkitOnly);
+
   const full = installConsumer("full", {
     name: "expert-atum-release-check",
     private: true,
@@ -221,7 +237,7 @@ try {
 
   if (releaseDirectory) {
     mkdirSync(releaseDirectory);
-    const checksums = [runtime, commerce, workflows, telegram, zalo, react, consent, memory, adapter]
+    const checksums = [runtime, commerce, workflows, telegram, zalo, react, consent, memory, adapter, devkit]
       .map(({ path, sha256 }) => {
         const filename = basename(path);
         copyFileSync(path, join(releaseDirectory, filename));
@@ -240,6 +256,7 @@ try {
     telegram: { sha256: telegram.sha256, files: telegram.files.length },
     zalo: { sha256: zalo.sha256, files: zalo.files.length },
     react: { sha256: react.sha256, files: react.files.length },
+    devkit: { sha256: devkit.sha256, files: devkit.files.length },
     protocol: { spec: protocolSpec, zod: installedZod },
     coreAtumFree: true,
     consentAtumFree: true,

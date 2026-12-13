@@ -1,0 +1,10 @@
+{
+  "roles": {
+    "account": {
+      "route_id": "account"
+    },
+    "settings": {
+      "route_id": "settings"
+    }
+  }
+}

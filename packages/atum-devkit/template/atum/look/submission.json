@@ -1,0 +1,10 @@
+{
+  "profile": "atum.look-pack-submission/1",
+  "ground_asset": "ground.svg",
+  "tokens": {
+    "surface_bg": "#0f172a",
+    "surface_fg": "#f8fafc",
+    "accent_bg": "#1d4ed8",
+    "accent_fg": "#ffffff"
+  }
+}

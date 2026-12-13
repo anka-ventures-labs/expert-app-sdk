@@ -1,0 +1,134 @@
+#!/usr/bin/env node
+import { parseArgs } from "node:util";
+import { runDoctor } from "./doctor.js";
+import { runHandoff } from "./handoff.js";
+import { runInit } from "./init.js";
+import { S1_PARTIAL_NOTICE } from "./protocol.js";
+import { formatVerifySummary, runVerify } from "./verify.js";
+
+function printHelp(): void {
+  process.stdout.write(
+    [
+      `atum-app — Atum app starter and conformance CLI (Slice S1)`,
+      `Notice: ${S1_PARTIAL_NOTICE}`,
+      "",
+      "Usage:",
+      "  atum-app init [dir] --bootstrap-dir <dir> [--slug <slug>] [--name <name>] [--origin <https-origin>] [--port <port>] [--skip-lock] [--force]",
+      "  atum-app init [dir] --bootstrap-manifest <file> [...]",
+      "  atum-app verify [--dir <app-dir>] [--url <http-base>] [--origin <https-origin>]",
+      "  atum-app handoff                 (blocked in S1; requires app-protocol >= 0.2.0)",
+      "  atum-app doctor [--dir <app-dir>] [--use-registry [--registry <url>] [--protocol-version <ver>] [--adapter-version <ver>] [--devkit-version <ver>] [--min-adapter-version <ver>]]",
+      "",
+    ].join("\n"),
+  );
+}
+
+async function main(): Promise<void> {
+  const [command, ...rest] = process.argv.slice(2);
+  if (!command || command === "-h" || command === "--help" || command === "help") {
+    printHelp();
+    process.exitCode = 0;
+    return;
+  }
+
+  if (command === "init") {
+    const { values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      options: {
+        slug: { type: "string" },
+        name: { type: "string" },
+        origin: { type: "string" },
+        port: { type: "string" },
+        "bootstrap-dir": { type: "string" },
+        "bootstrap-manifest": { type: "string" },
+        "use-registry": { type: "boolean", default: false },
+        registry: { type: "string" },
+        "skip-lock": { type: "boolean", default: false },
+        force: { type: "boolean", default: false },
+      },
+    });
+    const targetDir = positionals[0] ?? ".";
+    const port = values.port !== undefined ? Number.parseInt(values.port, 10) : undefined;
+    runInit({
+      targetDir,
+      slug: values.slug,
+      name: values.name,
+      origin: values.origin,
+      port,
+      bootstrapDir: values["bootstrap-dir"],
+      bootstrapManifest: values["bootstrap-manifest"],
+      useRegistry: values["use-registry"],
+      registry: values.registry,
+      skipLock: values["skip-lock"],
+      force: values.force,
+    });
+    return;
+  }
+
+  if (command === "verify") {
+    const { values } = parseArgs({
+      args: rest,
+      allowPositionals: false,
+      options: {
+        dir: { type: "string" },
+        url: { type: "string" },
+        origin: { type: "string" },
+        "no-report": { type: "boolean", default: false },
+      },
+    });
+    const result = await runVerify({
+      appDir: values.dir ?? process.cwd(),
+      url: values.url,
+      origin: values.origin,
+      writeReport: !values["no-report"],
+    });
+    process.stdout.write(formatVerifySummary(result.report, result.reportPath));
+    process.exitCode = result.exitCode;
+    return;
+  }
+
+  if (command === "handoff") {
+    const result = runHandoff();
+    process.stderr.write(`${result.message}\n`);
+    process.exitCode = 1;
+    return;
+  }
+
+  if (command === "doctor") {
+    const { values } = parseArgs({
+      args: rest,
+      allowPositionals: false,
+      options: {
+        dir: { type: "string" },
+        "use-registry": { type: "boolean", default: false },
+        registry: { type: "string" },
+        "protocol-version": { type: "string" },
+        "adapter-version": { type: "string" },
+        "devkit-version": { type: "string" },
+        "min-adapter-version": { type: "string" },
+      },
+    });
+    const result = runDoctor({
+      appDir: values.dir ?? process.cwd(),
+      useRegistry: values["use-registry"],
+      registry: values.registry,
+      protocolVersion: values["protocol-version"],
+      adapterVersion: values["adapter-version"],
+      devkitVersion: values["devkit-version"],
+      minAdapterVersion: values["min-adapter-version"],
+    });
+    process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    process.exitCode = result.ok ? 0 : 1;
+    return;
+  }
+
+  process.stderr.write(`Unknown command: ${command}\n`);
+  printHelp();
+  process.exitCode = 1;
+}
+
+main().catch((error: unknown) => {
+  process.stderr.write(`atum-app error: ${error instanceof Error ? error.message : String(error)}\n`);
+  process.exitCode = 1;
+});

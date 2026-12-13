@@ -9,6 +9,21 @@ Trace the app’s real pages and buttons, record what belongs in Atum and why,
 and test the resulting menu, composer actions and chat controls. Include the
 inventory and any omitted or blocked destinations in the handoff.
 
+## New Atum app in one pass
+
+1. Scaffold with `atum-app init <dir> --bootstrap-dir <dir>` (using a bundle
+   built once via `node scripts/build-devkit-bootstrap.mjs --out <dir>` before npm).
+2. Walk the real product and fill `atum/inventory.md` with one row per declared
+   route plus held-back destinations (`S8`).
+3. Edit `atum/surface.json`, `atum/about.json`, `atum/manage.json`,
+   `atum/panel.json`, `atum/launch.json`, and `atum/look/` to match the real routes.
+4. Implement the pages and Bot API webhook handler (using `createAtumBotClient`
+   from `@anka-ventures/expert-atum/bot-api`).
+5. Run `npm run atum:verify` until all L1 checks pass (and all L2 checks once
+   `@atum-platform/app-protocol >= 0.2.0` lands in Slice S2).
+6. Run `atum-app handoff` (available in Slice S2 once full L2 checks pass on a
+   clean repository).
+
 - Keep packages independently installable. The core runtime must install and
   import without Atum. Keep protocol integration in the Atum adapter.
 - Applications own authentication, authorization, identity, consent, context,

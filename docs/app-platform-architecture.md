@@ -15,6 +15,7 @@ their companion surfaces. Packages use host-owned authorization and storage.
 | Workflows | Execute a fixed sequence of stages and replay committed checkpoints | Supply artifact storage, queues, leases, and publication |
 | Telegram and Zalo | Format and plan delivery, classify receipts, and resume delivery from a matching accepted prefix | Select recipients, own credentials, and supply transport calls |
 | React | Manage transcript, streaming and retry state and render accessible chat components | Own authentication, branding, persistence, and product-specific actions |
+| Devkit (development-only) | Scaffold a plain `node:http` Atum starter, manage pre-npm bootstrap archives, and run local conformance checks (`atum-app`) | Own production deployment, secrets, registration approval, and independent conformance evidence |
 
 The Atum adapter declares the runtime and the protocol as peers. Consent
 declares the runtime as a peer. Memory declares consent and the protocol as

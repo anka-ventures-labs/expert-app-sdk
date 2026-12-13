@@ -1,0 +1,10 @@
+{
+  "profile": "atum.app-launch/2",
+  "path": "/atum/launch",
+  "session_route_ids": [
+    "library",
+    "library-reader",
+    "account",
+    "settings"
+  ]
+}
