@@ -469,6 +469,15 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
     expect(readFileSync(strayFile, "utf8")).toBe("do not delete me\n");
     unlinkSync(strayFile);
 
+    // Sol R3 P0-2: A nested user file inside a recognized bundle subdirectory (e.g. atum/user-note.txt)
+    // MUST also be refused and preserved untouched!
+    const nestedStrayFile = join(safeBundleDir, "atum", "user-note.txt");
+    writeFileSync(nestedStrayFile, "keep nested user note\n");
+    const nestedStrayRes = runHandoff({ appDir, outDir: safeBundleDir });
+    expect(nestedStrayRes.ok).toBe(false);
+    expect(readFileSync(nestedStrayFile, "utf8")).toBe("keep nested user note\n");
+    unlinkSync(nestedStrayFile);
+
     // Missing marker must be refused even when MANIFEST.json and submission.json are valid
     unlinkSync(join(safeBundleDir, ".atum-handoff-bundle"));
     const missingMarkerRes = runHandoff({ appDir, outDir: safeBundleDir });
@@ -1149,6 +1158,33 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
         }
       } finally {
         writeFileSync(regProtoDistFile, origRegProtoDist);
+      }
+
+      // Sol R3 P1-4: Modifying a reviewed package.json field outside the old 9-key list (e.g. engines.node)
+      // MUST also cause BOTH verify AND handoff to refuse in registry mode!
+      const regProtoPkgPath = join(
+        appModified,
+        "node_modules",
+        "@atum-platform",
+        "app-protocol",
+        "package.json",
+      );
+      const origRegProtoPkg = readFileSync(regProtoPkgPath, "utf8");
+      const tamperedPkg = JSON.parse(origRegProtoPkg) as { engines?: { node?: string } };
+      tamperedPkg.engines = { ...(tamperedPkg.engines ?? {}), node: ">=999" };
+      writeFileSync(regProtoPkgPath, `${JSON.stringify(tamperedPkg, null, 2)}\n`);
+      try {
+        await expect(runAsync("npm", ["run", "atum:verify"], appModified)).rejects.toThrow();
+        const regHandoffPkgTampered = runHandoff({
+          appDir: appModified,
+          outDir: join(workRoot, "registry-handoff-pkg-tampered"),
+        });
+        expect(regHandoffPkgTampered.ok).toBe(false);
+        if (!regHandoffPkgTampered.ok) {
+          expect(regHandoffPkgTampered.reason).toBe("protocol_installed_integrity_mismatch");
+        }
+      } finally {
+        writeFileSync(regProtoPkgPath, origRegProtoPkg);
       }
 
       // Case B: read-only vendor/atum triggers rollback leaving package.json, package-lock.json, and vendor intact

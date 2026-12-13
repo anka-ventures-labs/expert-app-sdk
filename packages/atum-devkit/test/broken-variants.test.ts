@@ -433,6 +433,35 @@ describe("atum-app verify broken-variant detection (S2 full L2, §5.3 row 15)", 
     expect(resBlocksAck.exitCode).toBe(1);
     expect(resBlocksAck.report.checks.find((c) => c.id === "H6")?.status).toBe("fail");
 
+    // Sol R3 P1-6: Starting outbound Bot API work BEFORE delaying HTTP 200 ack by 100ms MUST FAIL H6!
+    const dirEarlyStart = cloneVariant("h6-early-start");
+    replaceInFile(
+      join(dirEarlyStart, "src", "atum", "webhook.ts"),
+      `    // Acknowledge webhook delivery and flush the HTTP response BEFORE starting outbound Bot API work.
+    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ ok: true }), () => {
+      if (!shouldReply) return;
+      void deliverReply(record).finally(() => {
+        if (trackedDelivery) pendingDeliveries.delete(trackedDelivery);
+        releaseTracked();
+      });
+    });`,
+      `    if (shouldReply) {
+      void deliverReply(record).finally(() => {
+        if (trackedDelivery) pendingDeliveries.delete(trackedDelivery);
+        releaseTracked();
+      });
+    }
+    await new Promise((r) => setTimeout(r, 100));
+    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ ok: true }));`,
+    );
+    const resEarlyStart = await runVerify({ appDir: dirEarlyStart, writeReport: false });
+    expect(resEarlyStart.exitCode).toBe(1);
+    const h6Early = resEarlyStart.report.checks.find((c) => c.id === "H6");
+    expect(h6Early?.status).toBe("fail");
+    expect(h6Early?.detail).toContain("BEFORE HTTP webhook acknowledgment");
+
     const dirSecret = cloneVariant("h6-secret");
     replaceInFile(
       join(dirSecret, "src", "atum", "webhook.ts"),
@@ -508,6 +537,32 @@ describe("atum-app verify broken-variant detection (S2 full L2, §5.3 row 15)", 
     const s7Omitted = resOmittedProtected.report.checks.find((c) => c.id === "S7");
     expect(s7Omitted?.status).toBe("fail");
     expect(s7Omitted?.detail).toContain("inventory.md");
+
+    // Sol R3 P1-9: Route marked "Login required" OR an unrecognized account state in inventory.md
+    // omitted from launch.json MUST FAIL S7!
+    const dirLoginRequired = cloneVariant("s7-inventory-login-required");
+    const invLoginPath = join(dirLoginRequired, "atum", "inventory.md");
+    writeFileSync(
+      invLoginPath,
+      readFileSync(invLoginPath, "utf8").replace("| `library` | `src/pages/library.ts` | Library | `book-open-text` | `/library` | Linked session |", "| `library` | `src/pages/library.ts` | Library | `book-open-text` | `/library` | Login required |"),
+    );
+    const launchLoginPath = join(dirLoginRequired, "atum", "launch.json");
+    const launchLogin = JSON.parse(readFileSync(launchLoginPath, "utf8")) as { session_route_ids: string[] };
+    launchLogin.session_route_ids = launchLogin.session_route_ids.filter((id) => id !== "library");
+    writeFileSync(launchLoginPath, JSON.stringify(launchLogin, null, 2));
+    const resLoginRequired = await runVerify({ appDir: dirLoginRequired, writeReport: false });
+    expect(resLoginRequired.exitCode).toBe(1);
+    expect(resLoginRequired.report.checks.find((c) => c.id === "S7")?.status).toBe("fail");
+
+    const dirUnknownDisposition = cloneVariant("s7-inventory-unknown-disposition");
+    const invUnknownPath = join(dirUnknownDisposition, "atum", "inventory.md");
+    writeFileSync(
+      invUnknownPath,
+      readFileSync(invUnknownPath, "utf8").replace("| `library` | `src/pages/library.ts` | Library | `book-open-text` | `/library` | Linked session |", "| `library` | `src/pages/library.ts` | Library | `book-open-text` | `/library` | Custom mystery gate |"),
+    );
+    const resUnknownDisposition = await runVerify({ appDir: dirUnknownDisposition, writeReport: false });
+    expect(resUnknownDisposition.exitCode).toBe(1);
+    expect(resUnknownDisposition.report.checks.find((c) => c.id === "S7")?.status).toBe("fail");
 
     // S5: v1 launch profile with Bot API transport and manage roles MUST FAIL S5!
     // And with legacy_turn transport, v1 passes S5 & H2 reports honest v1 probes (never claiming v2 consent probes ran)!

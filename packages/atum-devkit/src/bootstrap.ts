@@ -378,17 +378,34 @@ export function loadTrustedProtocolContentReference(
   return null;
 }
 
-const VERIFIED_PROTOCOL_MANIFEST_KEYS = [
-  "name",
-  "version",
-  "type",
-  "main",
-  "module",
-  "types",
-  "exports",
-  "dependencies",
-  "files",
-] as const;
+const NPM_INJECTED_MANIFEST_KEYS = new Set([
+  "gitHead",
+  "readme",
+  "readmeFilename",
+]);
+
+function normalizePackageManifest(manifest: Record<string, unknown>): unknown {
+  const canonicalize = (value: unknown): unknown => {
+    if (Array.isArray(value)) {
+      return value.map(canonicalize);
+    }
+    if (value && typeof value === "object") {
+      const obj = value as Record<string, unknown>;
+      const out: Record<string, unknown> = {};
+      for (const key of Object.keys(obj).sort()) {
+        out[key] = canonicalize(obj[key]);
+      }
+      return out;
+    }
+    return value;
+  };
+  const filtered: Record<string, unknown> = {};
+  for (const key of Object.keys(manifest).sort()) {
+    if (key.startsWith("_") || NPM_INJECTED_MANIFEST_KEYS.has(key)) continue;
+    filtered[key] = canonicalize(manifest[key]);
+  }
+  return filtered;
+}
 
 /**
  * Verifies installed `@atum-platform/app-protocol` files on disk against a local archive
@@ -478,13 +495,20 @@ export function verifyInstalledProtocolIntegrity(options: {
       throw new Error(`Installed ${PROTOCOL_PACKAGE_NAME} is missing readable package.json.`);
     }
     if (ref.manifest) {
-      for (const key of VERIFIED_PROTOCOL_MANIFEST_KEYS) {
-        if (key in ref.manifest) {
-          if (JSON.stringify(installedManifestRaw[key]) !== JSON.stringify(ref.manifest[key])) {
-            throw new Error(
-              `Installed ${PROTOCOL_PACKAGE_NAME} package.json field "${key}" does not match trusted content reference.`,
-            );
-          }
+      const expectedManifest: Record<string, unknown> = {
+        ...ref.manifest,
+        ...(ref.manifestChanges ?? {}),
+      };
+      const normalizedInstalled = normalizePackageManifest(installedManifestRaw);
+      const normalizedExpected = normalizePackageManifest(expectedManifest);
+      const installedObj = normalizedInstalled as Record<string, unknown>;
+      const expectedObj = normalizedExpected as Record<string, unknown>;
+      const allKeys = new Set([...Object.keys(expectedObj), ...Object.keys(installedObj)]);
+      for (const key of [...allKeys].sort()) {
+        if (JSON.stringify(installedObj[key]) !== JSON.stringify(expectedObj[key])) {
+          throw new Error(
+            `Installed ${PROTOCOL_PACKAGE_NAME} package.json field "${key}" does not match trusted content reference.`,
+          );
         }
       }
     }

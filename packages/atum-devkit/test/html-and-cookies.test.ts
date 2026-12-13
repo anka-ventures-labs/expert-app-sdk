@@ -168,4 +168,48 @@ describe("P1-3 RFC 6265 cookie default-path, path-match, and __Host- / __Secure-
     expect(buildBrowserCookieHeader([secureNoAttr], "https://app.example.test", "/library")).toBeUndefined();
     expect(validateSessionCookieSecurity([secureNoAttr], "https://app.example.test", "/library").join(" ")).toContain("__Secure-");
   });
+
+  it("applies Set-Cookie mutations in response order so a later deletion clears an earlier cookie (Sol R3 P1-3)", () => {
+    const set = parseSetCookie("atum_session=live-token; Path=/; HttpOnly; Secure; SameSite=Lax", "/atum/launch")!;
+    const clear = parseSetCookie("atum_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax", "/atum/launch")!;
+    expect(buildBrowserCookieHeader([set, clear], "https://app.example.test", "/library")).toBeUndefined();
+    expect(validateSessionCookieSecurity([set, clear], "https://app.example.test", "/library").join(" ")).toContain("cleared or expired");
+
+    // Re-setting after deletion restores the cookie with the latest value
+    const reset = parseSetCookie("atum_session=fresh-token; Path=/; HttpOnly; Secure; SameSite=Lax", "/atum/launch")!;
+    expect(buildBrowserCookieHeader([set, clear, reset], "https://app.example.test", "/library")).toBe("atum_session=fresh-token");
+  });
+});
+
+describe("Sol R3 P1-5 HTML5 empty first <base href> and named character references", () => {
+  it("honors an empty first <base href=\"\"> and ignores any later <base href>", () => {
+    const doc = parseHtmlDocument(
+      '<html><head><base href=""><base href="https://evil.example.test/"></head><body><a href="docs/guide">Guide</a></body></html>',
+    );
+    expect(findFirstBaseHref(doc)).toBe("");
+    const leaks = scanHtmlForLeaks(
+      '<html><head><base href=""><base href="https://evil.example.test/"></head><body><a href="docs/guide">Guide</a></body></html>',
+      "library-reader",
+      "/reader/library",
+      "authenticated",
+      "https://starter.atum-app.example",
+      "http://127.0.0.1:4300",
+      mockProtocol,
+    );
+    expect(leaks).toEqual([]);
+  });
+
+  it("decodes URL-relevant HTML5 named character references such as &colon; in href attributes", () => {
+    const leaks = scanHtmlForLeaks(
+      '<html><body><a href="https&colon;//evil.example.test/out">Escape</a></body></html>',
+      "library-reader",
+      "/reader/library",
+      "authenticated",
+      "https://starter.atum-app.example",
+      "http://127.0.0.1:4300",
+      mockProtocol,
+    );
+    expect(leaks.length).toBeGreaterThan(0);
+    expect(leaks.some((l) => l.reason.startsWith("off_origin_target") && l.target.includes("evil.example.test"))).toBe(true);
+  });
 });

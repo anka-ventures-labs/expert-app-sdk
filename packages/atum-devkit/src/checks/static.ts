@@ -706,6 +706,12 @@ function checkS7(
     }
     const sessionSet = new Set(sessionRouteIds);
     for (const invRoute of inventoryRoutes) {
+      if (!invRoute.isExplicitSessionDisposition) {
+        errors.push(
+          `inventory.md route ${JSON.stringify(invRoute.id)} has unrecognized account/session disposition ${JSON.stringify(invRoute.accountState ?? "")}; specify an explicit session-required or public/guest disposition`,
+        );
+        continue;
+      }
       if (!invRoute.requiresSession) continue;
       if (!declaredIds.has(invRoute.id)) {
         errors.push(
@@ -822,10 +828,10 @@ function classifyInventoryAccountState(rawAccountState: string | null): {
     return { requiresSession: false, isExplicitSessionDisposition: true };
   }
   if (
-    /\b(?:linked\s+session|requires?\s*[- ]?session|session\s*[- ]?required|session\s*[- ]?protected|authenticated(?:\s+session)?|protected|linked\s+only|linked\s+account)\b/u.test(
+    /\b(?:linked\s+session|requires?\s*[- ]?session|session\s*[- ]?required|session\s*[- ]?protected|login\s*[- ]?required|sign\s*[- ]?in\s*[- ]?required|auth(?:entication)?\s*[- ]?required|account\s*[- ]?required|logged\s*[- ]?in|signed\s*[- ]?in|authenticated(?:\s+session)?|protected|linked\s+only|linked\s+account)\b/u.test(
       primary,
     ) ||
-    /\b(?:linked\s+session|requires?\s*[- ]?session|session\s*[- ]?required|session\s*[- ]?protected)\b/u.test(
+    /\b(?:linked\s+session|requires?\s*[- ]?session|session\s*[- ]?required|session\s*[- ]?protected|login\s*[- ]?required|sign\s*[- ]?in\s*[- ]?required|auth(?:entication)?\s*[- ]?required)\b/u.test(
       norm,
     )
   ) {

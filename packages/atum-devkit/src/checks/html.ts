@@ -118,9 +118,49 @@ function isAsciiAlpha(ch: string | undefined): boolean {
   return (code >= 65 && code <= 90) || (code >= 97 && code <= 122);
 }
 
+const HTML5_NAMED_ENTITIES: Readonly<Record<string, string>> = {
+  amp: "&",
+  AMP: "&",
+  quot: '"',
+  QUOT: '"',
+  apos: "'",
+  lt: "<",
+  LT: "<",
+  gt: ">",
+  GT: ">",
+  nbsp: "\u00a0",
+  colon: ":",
+  sol: "/",
+  bsol: "\\",
+  tab: "\t",
+  Tab: "\t",
+  newline: "\n",
+  NewLine: "\n",
+  period: ".",
+  num: "#",
+  quest: "?",
+  equals: "=",
+  plus: "+",
+  percnt: "%",
+  commat: "@",
+  semi: ";",
+  excl: "!",
+  lpar: "(",
+  rpar: ")",
+  lsqb: "[",
+  rsqb: "]",
+  tilde: "~",
+  lowbar: "_",
+  hyphen: "-",
+  dash: "-",
+  comma: ",",
+  dollar: "$",
+  ast: "*",
+};
+
 export function decodeHtmlEntities(input: string): string {
   return input.replace(
-    /&(?:#x([0-9a-f]+);|#([0-9]+);|(amp|quot|apos|lt|gt|nbsp);)/giu,
+    /&(?:#x([0-9a-f]+);|#([0-9]+);|([A-Za-z][A-Za-z0-9]+);)/gu,
     (full, hex?: string, dec?: string, named?: string) => {
       if (hex) {
         const cp = Number.parseInt(hex, 16);
@@ -130,22 +170,11 @@ export function decodeHtmlEntities(input: string): string {
         const cp = Number.parseInt(dec, 10);
         return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full;
       }
-      switch (named?.toLowerCase()) {
-        case "amp":
-          return "&";
-        case "quot":
-          return '"';
-        case "apos":
-          return "'";
-        case "lt":
-          return "<";
-        case "gt":
-          return ">";
-        case "nbsp":
-          return "\u00a0";
-        default:
-          return full;
+      if (named) {
+        const mapped = HTML5_NAMED_ENTITIES[named] ?? HTML5_NAMED_ENTITIES[named.toLowerCase()];
+        if (mapped !== undefined) return mapped;
       }
+      return full;
     },
   );
 }
@@ -491,7 +520,7 @@ export function findFirstBaseHref(doc: HtmlDocumentNode): string | null {
       if (firstHref !== null) return false;
       if (el.tagName === "base") {
         const href = el.attrs.get("href");
-        if (href !== undefined && href.length > 0) {
+        if (href !== undefined) {
           firstHref = href;
           return false;
         }

@@ -199,10 +199,40 @@ export function parseSetCookie(raw: string, requestPath = "/"): ParsedSetCookie 
   };
 }
 
+function applySetCookieMutations(
+  cookies: readonly ParsedSetCookie[],
+  declaredOrigin: string,
+  nowMs = Date.now(),
+): ParsedSetCookie[] {
+  const originHost = new URL(declaredOrigin).hostname.toLowerCase();
+  const isHttpsOrigin = declaredOrigin.startsWith("https://");
+  const jar = new Map<string, ParsedSetCookie>();
+
+  for (const c of cookies) {
+    if (c.secure && !isHttpsOrigin) continue;
+    if (c.sameSite === "none" && !c.secure) continue;
+    if (cookiePrefixViolation(c, isHttpsOrigin) !== null) continue;
+    if (c.domain !== null && originHost !== c.domain && !originHost.endsWith(`.${c.domain}`)) {
+      continue;
+    }
+    const key = `${c.name}\0${c.domain ?? originHost}\0${c.path}`;
+    const isDeletion =
+      (c.maxAge !== null && c.maxAge <= 0) ||
+      (c.expiresMs !== null && c.expiresMs <= nowMs);
+    if (isDeletion) {
+      jar.delete(key);
+    } else {
+      jar.set(key, c);
+    }
+  }
+  return [...jar.values()];
+}
+
 /**
  * Browser-equivalent cookie policy filter for an HTTPS Atum app origin (`declaredOrigin`).
- * Enforces RFC 6265 default-path, path-match, expiry/max-age, domain-match, SameSite=None+Secure,
- * and RFC 6265bis `__Host-` / `__Secure-` cookie prefix rules.
+ * Applies Set-Cookie mutations in response order to a cookie jar (so later deletions clear
+ * earlier cookies with the same tuple), enforcing RFC 6265 default-path, path-match,
+ * expiry/max-age, domain-match, SameSite=None+Secure, and `__Host-` / `__Secure-` prefixes.
  */
 export function buildBrowserCookieHeader(
   cookies: readonly ParsedSetCookie[],
@@ -210,19 +240,9 @@ export function buildBrowserCookieHeader(
   routePath: string,
   nowMs = Date.now(),
 ): string | undefined {
-  const originHost = new URL(declaredOrigin).hostname.toLowerCase();
-  const isHttpsOrigin = declaredOrigin.startsWith("https://");
+  const surviving = applySetCookieMutations(cookies, declaredOrigin, nowMs);
   const eligible: string[] = [];
-
-  for (const c of cookies) {
-    if (c.maxAge !== null && c.maxAge <= 0) continue;
-    if (c.expiresMs !== null && c.expiresMs <= nowMs) continue;
-    if (c.secure && !isHttpsOrigin) continue;
-    if (c.sameSite === "none" && !c.secure) continue;
-    if (cookiePrefixViolation(c, isHttpsOrigin) !== null) continue;
-    if (c.domain !== null && originHost !== c.domain && !originHost.endsWith(`.${c.domain}`)) {
-      continue;
-    }
+  for (const c of surviving) {
     if (!rfc6265PathMatches(routePath, c.path)) continue;
     eligible.push(`${c.name}=${c.value}`);
   }
@@ -233,6 +253,7 @@ export function validateSessionCookieSecurity(
   cookies: readonly ParsedSetCookie[],
   declaredOrigin: string,
   routePath: string,
+  nowMs = Date.now(),
 ): string[] {
   const issues: string[] = [];
   if (cookies.length === 0) {
@@ -241,7 +262,28 @@ export function validateSessionCookieSecurity(
   }
   const originHost = new URL(declaredOrigin).hostname.toLowerCase();
   const isHttpsOrigin = declaredOrigin.startsWith("https://");
+
+  // Track raw response-ordered cookie jar (without dropping prefix/attribute violators) so we
+  // still report specific Domain/Path/Secure/HttpOnly/SameSite diagnostics on surviving cookies,
+  // while rejecting any cookie cleared by a later Max-Age<=0 / expired Set-Cookie in the same response.
+  const rawJar = new Map<string, ParsedSetCookie>();
   for (const c of cookies) {
+    const key = `${c.name}\0${c.domain ?? originHost}\0${c.path}`;
+    const isDeletion =
+      (c.maxAge !== null && c.maxAge <= 0) ||
+      (c.expiresMs !== null && c.expiresMs <= nowMs);
+    if (isDeletion) {
+      rawJar.delete(key);
+    } else {
+      rawJar.set(key, c);
+    }
+  }
+  const surviving = [...rawJar.values()];
+  if (surviving.length === 0) {
+    issues.push("Set-Cookie response cleared or expired all session cookies before browser use");
+    return issues;
+  }
+  for (const c of surviving) {
     const prefixError = cookiePrefixViolation(c, isHttpsOrigin);
     if (prefixError) {
       issues.push(prefixError);
@@ -1990,6 +2032,12 @@ async function checkH6(options: HttpChecksOptions): Promise<{ readonly result: C
       if (startReplyCall.responseSentAtHr !== undefined && startReplyCall.responseSentAtHr <= webhookAckAtHr) {
         failures.push("Outbound Bot API reply finished before HTTP webhook acknowledgment completed");
       }
+      // Definite early outbound start before HTTP webhook acknowledgment violates ack-before-work (Sol R3 P1-6).
+      if (outboundStartDeltaMs < -10) {
+        failures.push(
+          `Outbound Bot API work started ${Math.abs(outboundStartDeltaMs).toFixed(1)}ms BEFORE HTTP webhook acknowledgment completed`,
+        );
+      }
     }
     if (!startReplyCall.schemaValid) {
       failures.push(`/start ${startReplyCall.method} failed BotApiMethodRequestSchemas: ${startReplyCall.schemaError}`);
@@ -2205,7 +2253,7 @@ async function checkH6(options: HttpChecksOptions): Promise<{ readonly result: C
       id: "H6",
       level: "L1",
       status: "pass",
-      summary: `Webhook rejected wrong/missing secret, ${orderingNote}, deduplicated sequential & concurrent update_id across all reply methods (per-chat follow-up + ${SETTLE_WINDOW_MS}ms bounded settlement window), and matched BotApiMethodRequestSchemas.`,
+      summary: `Webhook rejected wrong/missing secret, ${orderingNote}, observed bounded per-chat reply counts matching single-delivery deduplication for sequential & concurrent duplicate update_id across all reply methods (per-chat follow-up + ${SETTLE_WINDOW_MS}ms bounded settlement window), and matched BotApiMethodRequestSchemas.`,
       details: {
         outbound_started_after_ack: outboundStartedAfterAck,
         outbound_start_delta_ms: outboundStartDeltaMs,

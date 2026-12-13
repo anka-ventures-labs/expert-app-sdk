@@ -175,6 +175,83 @@ function assertOwnedExistingBundleDir(existingDir: string): void {
       `Refusing handoff: existing non-empty directory ${existingDir} does not carry valid Atum handoff ownership proof.`,
     );
   }
+
+  // Recursively verify every nested descendant inside existingDir belongs to the prior bundle's owned paths
+  // so re-running handoff can NEVER delete a user file placed under atum/ or assets/ (Sol R3 P0-2).
+  const ownedFiles = new Set<string>([
+    HANDOFF_MARKER_FILE,
+    "MANIFEST.json",
+    "submission.json",
+    "conformance-report.json",
+    "SUMMARY.md",
+  ]);
+  const manifestTyped = manifestJson as {
+    files?: unknown;
+    assets?: unknown;
+  };
+  if (!Array.isArray(manifestTyped.files) || !Array.isArray(manifestTyped.assets)) {
+    throw new Error(
+      `Refusing handoff: existing MANIFEST.json in ${existingDir} is missing files/assets ownership lists.`,
+    );
+  }
+  for (const entry of [...manifestTyped.files, ...manifestTyped.assets]) {
+    if (!entry || typeof entry !== "object" || typeof (entry as { path?: unknown }).path !== "string") {
+      throw new Error(
+        `Refusing handoff: existing MANIFEST.json in ${existingDir} has malformed owned path entry.`,
+      );
+    }
+    const relPath = (entry as { path: string }).path;
+    if (
+      relPath.length === 0 ||
+      relPath.startsWith("/") ||
+      relPath.includes("\\") ||
+      relPath.split("/").includes("..")
+    ) {
+      throw new Error(
+        `Refusing handoff: existing MANIFEST.json in ${existingDir} contains unsafe owned path "${relPath}".`,
+      );
+    }
+    ownedFiles.add(relPath);
+  }
+  const ownedDirs = new Set<string>();
+  for (const relPath of ownedFiles) {
+    const parts = relPath.split("/");
+    for (let i = 1; i < parts.length; i += 1) {
+      ownedDirs.add(parts.slice(0, i).join("/"));
+    }
+  }
+
+  function walkExistingOwned(dir: string, relPrefix: string): void {
+    for (const name of readdirSync(dir)) {
+      const rel = relPrefix ? `${relPrefix}/${name}` : name;
+      const fullPath = join(dir, name);
+      const st = lstatSync(fullPath);
+      if (st.isSymbolicLink()) {
+        throw new Error(
+          `Refusing handoff: existing directory ${existingDir} contains symlink "${rel}".`,
+        );
+      }
+      if (st.isDirectory()) {
+        if (!ownedDirs.has(rel)) {
+          throw new Error(
+            `Refusing handoff: existing directory ${existingDir} contains unexpected unowned subdirectory "${rel}".`,
+          );
+        }
+        walkExistingOwned(fullPath, rel);
+      } else if (st.isFile()) {
+        if (!ownedFiles.has(rel)) {
+          throw new Error(
+            `Refusing handoff: existing directory ${existingDir} contains unexpected unowned file "${rel}".`,
+          );
+        }
+      } else {
+        throw new Error(
+          `Refusing handoff: existing directory ${existingDir} contains non-regular entry "${rel}".`,
+        );
+      }
+    }
+  }
+  walkExistingOwned(existingDir, "");
 }
 
 /**
