@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Document the standard Account, Settings and About side-panel surfaces
+  (`surface.manage` and `presentation.about`) in [AGENTS.md](AGENTS.md) and
+  [the Atum app integration guide](docs/atum-app-integration.md), covering the
+  ownership split between Atum and the app, URL validation rules and manifest
+  emission requirements (`atum.app-manage/1` and `atum.app-catalog/1` v1.2).
+  Documentation only, with no package code changes.
+
 - Complete **Slice S2** for `@atum-platform/app-protocol@0.2.0`,
   `@anka-ventures/expert-atum@0.2.0` (`/bot-api`), and `@anka-ventures/expert-atum-devkit@0.2.0`:
   - Export reviewed `@atum-platform/app-protocol@0.2.0` (105 tests, `@noble/hashes@1.8.0` +

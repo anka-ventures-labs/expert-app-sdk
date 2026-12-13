@@ -84,8 +84,12 @@ A working chat can still leave the app's most useful features undiscoverable.
    before committing to a placement.
 3. Prioritize destinations people return to and actions they use while
    composing a message. Reuse the app's language, translations, icons and
-   handlers. Keep a short, ordered list. Avoid repeating the current chat,
-   app settings that Atum already provides, or every link in the site menu.
+   handlers. Keep a short, ordered list. Avoid repeating the current chat or
+   every link in the site menu. Leave the Atum connection and Disconnect, the
+   chat permission and Withdraw, and conversation controls to Atum; keep
+   sign-in, sign-out, switching accounts, deleting the app account and app
+   preferences in the app's own account and settings pages (see
+   [Account, settings and about](#account-settings-and-about)).
 
 | Existing behavior | Atum placement | Example to verify |
 | --- | --- | --- |
@@ -94,6 +98,9 @@ A working chat can still leave the app's most useful features undiscoverable.
 | A prompt for a new conversation | Static `starter_chips` with a reply or reviewed route | Tapping a prompt sends its localized text once. The starter disappears when the conversation starts. |
 | An action that depends on current chat state | Bot API `setChatChips` | A newer revision replaces the old choices. Clear them when the task ends. |
 | A choice tied to one answer | Inline reply button | The labeled link under that answer opens its intended destination. |
+| App preferences | Side panel Settings, `surface.manage.settings_route_id` | App settings opens through a signed launch to the preferences page and is not also listed under pages. |
+| Account page | Side panel Account, `surface.manage.account_route_id` | The account page opens through a signed launch and handles guest, linked, disconnected and expired sessions. |
+| Legal and support links | Side panel About, `presentation.about` | Developer name and reviewed HTTPS links appear in the catalog and open externally. |
 
 The current profile allows **up to four starters**. Rank the prompts by
 usefulness. Move navigation tasks to the panel or + menu and record where
@@ -126,6 +133,76 @@ client. Declare artwork separately through the app's look pack.
 - Report what was declared, what the host approved and what was opened
   successfully on each client. Keep the previous registration and its
   rollback procedure available through rollout.
+
+## Account, settings and about
+
+The standard Account, Settings and About sections in an integrated app's side
+panel keep ownership separate so apps do not duplicate platform controls or
+blur distinct states:
+
+- **Atum owns** the Atum connection and Disconnect, the chat permission and
+  Withdraw, and conversation controls. Do not rebuild these controls inside app
+  pages.
+- **The app owns** sign-in, sign-out, switching accounts, deleting the app
+  account and app preferences, inside its own account and settings pages.
+
+Treat the Atum connection, the chat permission and the app's own sign-in as
+separate states:
+
+- The account page must handle guest, linked, disconnected and expired sessions.
+- A disconnect in Atum ends the Atum connection and starts Atum-side session
+  cleanup; it is not an account deletion in the app and does not sign the
+  person out of the app's own session.
+- A Bot API app still receives chat messages after the person withdraws the
+  chat permission and must decide its own behavior.
+
+### Declaring `presentation.about` and `surface.manage`
+
+Both registration blocks are optional, strict and operator-reviewed. There is
+no `support_email` field in v1; use `support_url`.
+
+- **`presentation.about`** must be non-empty and declare at least one field:
+  - `developer_name`: trimmed string, 1–120 UTF-16 code units.
+  - `website_url`, `privacy_url`, `terms_url`, `support_url`: public `https`
+    URLs under the shared `AppPublicUrlSchema` rule. That rule allows 1–2,048
+    printable ASCII characters (no whitespace or control characters), lowercase
+    DNS host labels up to 253 characters whose final label contains an ASCII
+    letter, an optional non-443 port, no credentials, query or fragment, and a
+    path of RFC 3986 unreserved characters, `/`, `%XX` escapes and
+    sub-delimiters, and requires the URL to round-trip exactly through the
+    WHATWG `URL` parser (so root URLs carry a trailing `/`).
+  - The host projects declared fields as flat optional properties
+    (`developer_name`, `website_url`, `privacy_url`, `terms_url`,
+    `support_url`) on the catalog descriptor.
+- **`surface.manage`** must declare at least one of `account_route_id` and
+  `settings_route_id`. The IDs must be distinct, must name `panel_menu` routes,
+  must not name the open route and must not be iOS commerce routes.
+  - The host projects declared roles as the manifest sibling `app_manage`
+    (`{ profile: "atum.app-manage/1", account_route_id?, settings_route_id? }`)
+    when the request carries `Atum-App-Manage-Profile: atum.app-manage/1`, and
+    on iPhone only when `Atum-App-Route-Review: ios-non-commerce/1` is also
+    sent.
+
+Satisfy every emission rule or the management row is silently omitted:
+
+- List each management route (and its `ios_route` variant, when declared) in
+  the active version's launch `session_route_ids` so it is session-required.
+- Transport eligibility (fail-closed Rule 5): the platform requires an explicit
+  `atum.app_bot_catalog` transport row for the app:
+  - `transport_mode = "legacy_turn"`: eligible on `atum.app-launch/1` or
+    `atum.app-launch/2`.
+  - `transport_mode = "bot_api"`: requires the `atum.app-launch/2` launch
+    profile on the active version, with both the parent route and any launchable
+    `ios_route` variant in `session_route_ids` (same rule on desktop and iPhone).
+  - Apps without an explicit catalog transport (non-bot apps, unbound or hidden
+    bots, unknown transport, or unreadable authority) fail closed and receive no
+    management rows on v1 or v2.
+- On iPhone, make the route commerce-free and reviewed by listing the
+  `ios_route` variant ID in `ios_non_commerce_route_ids` when the route has a
+  variant, or the parent route ID when it has no variant (listing a parent route
+  that has a variant is rejected at registration); otherwise the row is omitted
+  on iPhone.
+- Do not also list a management route under pages (`app_panel`).
 
 ## Private bot messages
 
