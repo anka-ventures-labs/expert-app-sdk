@@ -862,6 +862,81 @@ describe("outside-SDK isolated bootstrap, verify, handoff and doctor", () => {
       } finally {
         await flakyRegistry.close();
       }
+
+      // Case F (Sol R2 P1): Read-only (0555) nested directory inside original node_modules.
+      // Backup disposal runs AFTER the rollback boundary and relaxes stage dirs cleanly,
+      // so conversion commits without rolling back or destroying backups/node_modules.
+      const appReadonlyNm = join(workRoot, "app-doctor-readonly-nm");
+      await runAsync(
+        devkitBin,
+        ["init", appReadonlyNm, "--bootstrap-dir", bootstrapLocalDir, "--slug", "doctor-f", "--origin", "https://doctor-f.example.test"],
+        installerDir,
+      );
+      await runAsync("npm", ["ci", "--ignore-scripts"], appReadonlyNm);
+      const readonlyNestedDir = join(appReadonlyNm, "node_modules", ".readonly-probe");
+      mkdirSync(readonlyNestedDir, { recursive: true });
+      writeFileSync(join(readonlyNestedDir, "nested.txt"), "read-only nested file\n");
+      chmodSync(readonlyNestedDir, 0o555);
+
+      const outF = JSON.parse(
+        await runAsync(
+          join(appReadonlyNm, "node_modules", ".bin", "atum-app"),
+          ["doctor", "--use-registry", "--registry", registry.url],
+          appReadonlyNm,
+        ),
+      ) as {
+        ok: boolean;
+        removedOwnedFiles: string[];
+        removedVendorAtumDir: boolean;
+      };
+      expect(outF.ok).toBe(true);
+      expect(outF.removedOwnedFiles).toHaveLength(3);
+      expect(outF.removedVendorAtumDir).toBe(true);
+      expect(existsSync(join(appReadonlyNm, "vendor", "atum"))).toBe(false);
+      expect(readdirSync(appReadonlyNm).some((n) => n.startsWith(".atum-doctor-stage-"))).toBe(false);
+      const freshCacheF = mkdtempSync(join(workRoot, "empty-cache-f-"));
+      await runAsync("npm", ["ci", "--ignore-scripts", "--cache", freshCacheF], appReadonlyNm);
+      await runAsync("npm", ["run", "atum:verify"], appReadonlyNm);
+
+      // Case G (Sol R2 P1): Failed conversion with read-only nested dir inside original node_modules
+      // MUST restore original node_modules, package.json, package-lock.json, and all vendored archives intact.
+      const appReadonlyRollback = join(workRoot, "app-doctor-readonly-rollback");
+      await runAsync(
+        devkitBin,
+        ["init", appReadonlyRollback, "--bootstrap-dir", bootstrapLocalDir, "--slug", "doctor-g", "--origin", "https://doctor-g.example.test"],
+        installerDir,
+      );
+      await runAsync("npm", ["ci", "--ignore-scripts"], appReadonlyRollback);
+      const pkgBeforeG = readFileSync(join(appReadonlyRollback, "package.json"), "utf8");
+      const lockBeforeG = readFileSync(join(appReadonlyRollback, "package-lock.json"), "utf8");
+      const readonlyNestedG = join(appReadonlyRollback, "node_modules", ".readonly-probe");
+      mkdirSync(readonlyNestedG, { recursive: true });
+      writeFileSync(join(readonlyNestedG, "nested.txt"), "keep on rollback\n");
+      chmodSync(readonlyNestedG, 0o555);
+      const vendorAtumG = join(appReadonlyRollback, "vendor", "atum");
+      chmodSync(vendorAtumG, 0o555);
+      try {
+        await expect(
+          runAsync(
+            join(appReadonlyRollback, "node_modules", ".bin", "atum-app"),
+            ["doctor", "--use-registry", "--registry", registry.url],
+            appReadonlyRollback,
+          ),
+        ).rejects.toThrow();
+      } finally {
+        chmodSync(vendorAtumG, 0o755);
+        chmodSync(readonlyNestedG, 0o755);
+      }
+      expect(readFileSync(join(appReadonlyRollback, "package.json"), "utf8")).toBe(pkgBeforeG);
+      expect(readFileSync(join(appReadonlyRollback, "package-lock.json"), "utf8")).toBe(lockBeforeG);
+      expect(readFileSync(join(readonlyNestedG, "nested.txt"), "utf8")).toBe("keep on rollback\n");
+      expect(existsSync(join(vendorAtumG, "OWNED.json"))).toBe(true);
+      for (const pkg of Object.values(bootstrapManifest.packages)) {
+        expect(existsSync(join(vendorAtumG, pkg.filename))).toBe(true);
+      }
+      const freshCacheG = mkdtempSync(join(workRoot, "empty-cache-g-"));
+      await runAsync("npm", ["ci", "--ignore-scripts", "--cache", freshCacheG], appReadonlyRollback);
+      await runAsync("npm", ["run", "atum:verify"], appReadonlyRollback);
     } finally {
       await registry.close();
     }

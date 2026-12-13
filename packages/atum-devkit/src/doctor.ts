@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -69,6 +70,7 @@ export interface DoctorRegistryResult {
   readonly removedOwnedFiles: readonly string[];
   readonly preservedModifiedFiles: readonly string[];
   readonly removedVendorAtumDir: boolean;
+  readonly warnings?: readonly string[] | undefined;
 }
 
 interface PackageJsonShape {
@@ -430,6 +432,46 @@ function inspectOwnedCleanupPlan(
   };
 }
 
+function makeStageDirsWritable(dirPath: string): void {
+  const stat = lstatOrNull(dirPath);
+  if (!stat || !stat.isDirectory()) return;
+  try {
+    chmodSync(dirPath, stat.mode | 0o700);
+  } catch {
+    // Best-effort permission relaxation for stage disposal only.
+  }
+  let entries: string[];
+  try {
+    entries = readdirSync(dirPath);
+  } catch {
+    return;
+  }
+  for (const name of entries) {
+    const child = join(dirPath, name);
+    const childStat = lstatOrNull(child);
+    if (childStat && childStat.isDirectory()) {
+      makeStageDirsWritable(child);
+    }
+  }
+}
+
+function disposeStageDirBestEffort(stageDir: string): string | null {
+  try {
+    rmSync(stageDir, { recursive: true, force: true });
+    return null;
+  } catch {
+    makeStageDirsWritable(stageDir);
+    try {
+      rmSync(stageDir, { recursive: true, force: true });
+      return null;
+    } catch (error) {
+      return `Could not remove staging backup directory ${stageDir}: ${
+        error instanceof Error ? error.message : String(error)
+      }`;
+    }
+  }
+}
+
 function runDoctorUseRegistry(options: DoctorOptions): DoctorRegistryResult {
   const appDir = resolve(options.appDir);
   const pkgJsonPath = join(appDir, "package.json");
@@ -526,6 +568,8 @@ function runDoctorUseRegistry(options: DoctorOptions): DoctorRegistryResult {
   let mutatedLockfile = false;
   const movedVendorFiles: { originalPath: string; backupPath: string }[] = [];
   let removedVendorAtumDir = false;
+  const removedOwnedFiles: string[] = [];
+  const preservedModifiedFiles: string[] = [...cleanupPlan.preservedFiles];
 
   try {
     const nodeModulesStat = lstatOrNull(nodeModulesPath);
@@ -570,10 +614,7 @@ function runDoctorUseRegistry(options: DoctorOptions): DoctorRegistryResult {
     validateConvertedLockAndInstall(appDir, verified);
 
     // Step 3: Clean up ONLY regular files listed in OWNED.json whose current SHA-256 still matches.
-    // Stage moves into stageVendorBackupDir first so any error rolls back cleanly.
-    const removedOwnedFiles: string[] = [];
-    const preservedModifiedFiles: string[] = [...cleanupPlan.preservedFiles];
-
+    // Stage moves into stageVendorBackupDir first so every backup stays intact through the last fallible step.
     if (owned && cleanupPlan.vendorAtumIsRegularDir) {
       mkdirSync(stageVendorBackupDir, { recursive: true });
 
@@ -612,19 +653,6 @@ function runDoctorUseRegistry(options: DoctorOptions): DoctorRegistryResult {
         removedVendorAtumDir = true;
       }
     }
-
-    // Full success: drop staging backups.
-    rmSync(stageDir, { recursive: true, force: true });
-
-    return {
-      ok: true,
-      mode: "use-registry",
-      notice: S1_PARTIAL_NOTICE,
-      installed: verified,
-      removedOwnedFiles,
-      preservedModifiedFiles,
-      removedVendorAtumDir,
-    };
   } catch (error) {
     const rollbackErrors: string[] = [];
 
@@ -674,10 +702,14 @@ function runDoctorUseRegistry(options: DoctorOptions): DoctorRegistryResult {
       }
     }
 
-    try {
-      rmSync(stageDir, { recursive: true, force: true });
-    } catch (e) {
-      rollbackErrors.push(`cleanup stage dir: ${e instanceof Error ? e.message : String(e)}`);
+    // Only dispose of stageDir when every backup was restored cleanly; otherwise retain backups intact.
+    if (rollbackErrors.length === 0) {
+      const disposalWarning = disposeStageDirBestEffort(stageDir);
+      if (disposalWarning) {
+        rollbackErrors.push(disposalWarning);
+      }
+    } else {
+      rollbackErrors.push(`backups retained in ${stageDir}`);
     }
 
     const rollbackSuffix =
@@ -688,6 +720,25 @@ function runDoctorUseRegistry(options: DoctorOptions): DoctorRegistryResult {
       }`,
     );
   }
+
+  // Conversion has committed: dispose of staging backups AFTER the rollback boundary.
+  // A backup-disposal issue must never roll back a committed conversion.
+  const warnings: string[] = [];
+  const disposalWarning = disposeStageDirBestEffort(stageDir);
+  if (disposalWarning) {
+    warnings.push(disposalWarning);
+  }
+
+  return {
+    ok: true,
+    mode: "use-registry",
+    notice: S1_PARTIAL_NOTICE,
+    installed: verified,
+    removedOwnedFiles,
+    preservedModifiedFiles,
+    removedVendorAtumDir,
+    ...(warnings.length > 0 ? { warnings } : {}),
+  };
 }
 
 function getActiveVendorFilenamesFromLock(appDir: string): Set<string> {

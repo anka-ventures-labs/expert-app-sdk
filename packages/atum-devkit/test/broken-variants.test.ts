@@ -44,7 +44,7 @@ describe("atum-app verify broken-variant detection (never passes unchecked behav
 
   afterAll(() => {
     rmSync(workRoot, { recursive: true, force: true });
-  });
+  }, 30_000);
 
   function cloneVariant(name: string): string {
     const dir = join(workRoot, `variant-${name}`);
