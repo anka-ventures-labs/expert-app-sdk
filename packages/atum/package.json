@@ -1,6 +1,6 @@
 {
   "name": "@anka-ventures/expert-atum",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Atum private text-turn adapter with SSE streaming and replay-safe settlement",
   "license": "Apache-2.0",
   "publishConfig": {

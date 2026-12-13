@@ -13,8 +13,8 @@ function printHelp(): void {
       "Usage:",
       "  atum-app init [dir] --bootstrap-dir <dir> [--slug <slug>] [--name <name>] [--origin <https-origin>] [--port <port>] [--skip-lock] [--force]",
       "  atum-app init [dir] --bootstrap-manifest <file> [...]",
-      "  atum-app verify [--dir <app-dir>] [--url <http-base>] [--origin <https-origin>] [--no-report]",
-      "  atum-app verify --attest --deployed-revision <sha-or-digest> [--runner <id>] [--out <file>] [--dir <app-dir>] [--url <http-base>]",
+      "  atum-app verify [--dir <app-dir>] [--url <http-base>] [--origin <https-origin>] [--open-route <id>] [--transport bot_api|legacy_turn|none] [--no-report]",
+      "  atum-app verify --attest --url <deployed-url> --deployed-revision <rev> --runner <id> [--trusted-protocol <path>] [--probe-config-out <file>] [--wait-ready-ms <ms>] [--out <file>] [--dir <app-dir>]",
       "  atum-app handoff [--dir <app-dir>] [--out <bundle-dir>]",
       "  atum-app doctor [--dir <app-dir>] [--use-registry [--registry <url>] [--protocol-version <ver>] [--adapter-version <ver>] [--devkit-version <ver>] [--min-adapter-version <ver>]]",
       "",
@@ -73,22 +73,47 @@ async function main(): Promise<void> {
         dir: { type: "string" },
         url: { type: "string" },
         origin: { type: "string" },
+        "open-route": { type: "string" },
+        transport: { type: "string" },
         "no-report": { type: "boolean", default: false },
         attest: { type: "boolean", default: false },
         "deployed-revision": { type: "string" },
         runner: { type: "string" },
         out: { type: "string" },
+        "trusted-protocol": { type: "string" },
+        "protocol-reference": { type: "string" },
+        "probe-config-out": { type: "string" },
+        "wait-ready-ms": { type: "string" },
       },
     });
+    const transportRaw = values.transport?.trim();
+    if (
+      transportRaw !== undefined &&
+      transportRaw !== "bot_api" &&
+      transportRaw !== "legacy_turn" &&
+      transportRaw !== "none"
+    ) {
+      throw new Error(
+        `Invalid --transport ${JSON.stringify(transportRaw)}: expected bot_api, legacy_turn, or none.`,
+      );
+    }
+    const waitReadyMs =
+      values["wait-ready-ms"] !== undefined ? Number.parseInt(values["wait-ready-ms"], 10) : undefined;
     const result = await runVerify({
       appDir: values.dir ?? process.cwd(),
       url: values.url,
       origin: values.origin,
+      openRouteId: values["open-route"],
+      transportMode: transportRaw,
       writeReport: !values["no-report"],
       attest: values.attest,
       deployedRevision: values["deployed-revision"],
       runnerIdentity: values.runner,
       attestOut: values.out,
+      trustedProtocolPath: values["trusted-protocol"],
+      protocolReferencePath: values["protocol-reference"],
+      probeConfigOut: values["probe-config-out"],
+      waitReadyMs: Number.isFinite(waitReadyMs) ? waitReadyMs : undefined,
     });
     process.stdout.write(
       formatVerifySummary(result.report, result.reportPath, result.evidencePath, result.evidenceSha256),

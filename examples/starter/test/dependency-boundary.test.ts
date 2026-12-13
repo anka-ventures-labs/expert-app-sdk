@@ -29,7 +29,7 @@ describe("starter dependency boundary", () => {
       name: "@anka-ventures/expert-starter-example",
       private: true,
       dependencies: {
-        "@anka-ventures/expert-atum": "^0.1.0",
+        "@anka-ventures/expert-atum": "^0.2.0",
         "@anka-ventures/expert-runtime": "^0.1.0",
       },
     });

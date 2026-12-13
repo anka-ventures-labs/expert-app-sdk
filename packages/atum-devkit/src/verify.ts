@@ -4,27 +4,43 @@ import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { runHttpChecks, type HttpChecksContext } from "./checks/http.js";
-import { runStaticChecks, type CheckResult } from "./checks/static.js";
+import { runStaticChecks, type BotTransportMode, type CheckResult } from "./checks/static.js";
 import { startMockAtumPlatform } from "./mock-atum.js";
-import { resolveAppProtocol, S1_PARTIAL_NOTICE } from "./protocol.js";
+import { resolveAppProtocol, resolveTrustedAppProtocol, S1_PARTIAL_NOTICE } from "./protocol.js";
 import {
+  assertVerifySnapshotsMatch,
   buildConformanceEvidence,
   buildConformanceReport,
+  captureVerifySnapshot,
   type ConformanceEvidence,
   type ConformanceReport,
   writeConformanceEvidence,
   writeConformanceReport,
 } from "./report.js";
+import { writeFileAtomicSafe } from "./safe-io.js";
+
+export interface ProbeReadyConfig {
+  readonly mockOrigin: string;
+  readonly env: Readonly<Record<string, string>>;
+}
 
 export interface VerifyOptions {
   readonly appDir: string;
   readonly url?: string | undefined;
   readonly origin?: string | undefined;
+  readonly openRouteId?: string | undefined;
+  readonly transportMode?: BotTransportMode | undefined;
+  readonly sessionTtlMs?: number | undefined;
   readonly writeReport?: boolean | undefined;
   readonly attest?: boolean | undefined;
   readonly deployedRevision?: string | undefined;
   readonly runnerIdentity?: string | undefined;
   readonly attestOut?: string | undefined;
+  readonly trustedProtocolPath?: string | undefined;
+  readonly protocolReferencePath?: string | undefined;
+  readonly probeConfigOut?: string | undefined;
+  readonly waitReadyMs?: number | undefined;
+  readonly onMockReady?: ((config: ProbeReadyConfig) => Promise<void> | void) | undefined;
 }
 
 export interface VerifyRunResult {
@@ -56,6 +72,12 @@ function parseEnvFile(filePath: string): Record<string, string> {
     result[key] = value;
   }
   return result;
+}
+
+function parseTransportMode(raw: string | undefined): BotTransportMode | null {
+  const v = raw?.trim();
+  if (v === "bot_api" || v === "legacy_turn" || v === "none") return v;
+  return null;
 }
 
 async function allocateFreePort(): Promise<number> {
@@ -96,6 +118,73 @@ async function waitForHealth(baseUrl: string, child: ChildProcess, stderrBuffer:
   throw new Error(`Timed out waiting for app server at ${baseUrl}/healthz.\n${stderrBuffer.join("")}`);
 }
 
+async function probeLiveDeploymentRevision(
+  baseUrl: string,
+  expectedRevision: string,
+  waitMs: number,
+): Promise<string> {
+  const deadline = Date.now() + Math.max(0, waitMs);
+  let lastError = "health endpoint unreachable";
+
+  while (true) {
+    for (const healthPath of ["/healthz", "/api/atum/health"]) {
+      try {
+        const res = await fetch(`${baseUrl}${healthPath}`, { signal: AbortSignal.timeout(1_500) });
+        if (res.status === 404) continue;
+        if (!res.ok) {
+          lastError = `${healthPath} returned HTTP ${res.status}`;
+          continue;
+        }
+        const headerRev = res.headers.get("x-atum-app-revision")?.trim() || null;
+        let bodyRev: string | null = null;
+        let bodyOk = false;
+        try {
+          const parsed = (await res.json()) as { ok?: unknown; revision?: unknown };
+          bodyOk = parsed.ok === true;
+          bodyRev = typeof parsed.revision === "string" && parsed.revision.trim().length > 0
+            ? parsed.revision.trim()
+            : null;
+        } catch {
+          bodyOk = false;
+        }
+        if (!bodyOk) {
+          lastError = `${healthPath} did not return { ok: true }`;
+          continue;
+        }
+        if (headerRev && bodyRev && headerRev !== bodyRev) {
+          throw new Error(
+            `Refusing --attest: ${healthPath} header X-Atum-App-Revision (${headerRev}) disagrees with body revision (${bodyRev}).`,
+          );
+        }
+        const liveRevision = bodyRev ?? headerRev;
+        if (!liveRevision) {
+          throw new Error(
+            `Refusing --attest: deployed target at ${baseUrl}${healthPath} did not advertise its live revision (missing JSON "revision" and X-Atum-App-Revision header).`,
+          );
+        }
+        if (liveRevision !== expectedRevision) {
+          throw new Error(
+            `Refusing --attest: deployed target at ${baseUrl}${healthPath} reported revision ${JSON.stringify(liveRevision)}, expected --deployed-revision ${JSON.stringify(expectedRevision)}.`,
+          );
+        }
+        return liveRevision;
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith("Refusing --attest:")) {
+          throw error;
+        }
+        lastError = error instanceof Error ? error.message : String(error);
+      }
+    }
+
+    if (Date.now() >= deadline) {
+      throw new Error(
+        `Refusing --attest: could not verify deployed target revision at ${baseUrl}/healthz (${lastError}).`,
+      );
+    }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+}
+
 async function stopChild(child: ChildProcess): Promise<void> {
   if (child.exitCode !== null) return;
   child.kill("SIGTERM");
@@ -112,7 +201,73 @@ async function stopChild(child: ChildProcess): Promise<void> {
 
 export async function runVerify(options: VerifyOptions): Promise<VerifyRunResult> {
   const appDir = resolve(options.appDir);
-  const protocol = resolveAppProtocol(appDir);
+
+  // Strict --attest trust & isolation preconditions BEFORE loading any target-checkout code or spawning anything!
+  let validatedAttestUrl: string | null = null;
+  let validatedAttestRevision: string | null = null;
+  let validatedAttestRunner: string | null = null;
+
+  if (options.attest) {
+    if (!options.url || !options.url.trim()) {
+      throw new Error(
+        "Refusing --attest: --url <deployed-url> is required (--attest never spawns a local app process).",
+      );
+    }
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(options.url.trim());
+    } catch {
+      throw new Error(`Refusing --attest: invalid --url ${JSON.stringify(options.url)}.`);
+    }
+    if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+      throw new Error(`Refusing --attest: --url must be http:// or https:// (got ${parsedUrl.protocol}).`);
+    }
+    validatedAttestUrl = options.url.trim().replace(/\/+$/u, "");
+
+    if (!options.deployedRevision || !options.deployedRevision.trim()) {
+      throw new Error(
+        "Refusing --attest: explicit --deployed-revision <rev> is required (never falls back to local git HEAD).",
+      );
+    }
+    validatedAttestRevision = options.deployedRevision.trim();
+
+    if (!options.runnerIdentity || !options.runnerIdentity.trim()) {
+      throw new Error(
+        "Refusing --attest: explicit --runner <operator-or-ci-url> is required.",
+      );
+    }
+    validatedAttestRunner = options.runnerIdentity.trim();
+  }
+
+  // Under --attest, NEVER execute untrusted @atum-platform/app-protocol from the target app checkout!
+  const protocol = options.attest
+    ? resolveTrustedAppProtocol({
+        appDir,
+        trustedProtocolPath: options.trustedProtocolPath,
+        referencePath: options.protocolReferencePath,
+      })
+    : resolveAppProtocol(appDir);
+
+  // Capture a complete immutable snapshot BEFORE running any static or HTTP checks (P1-4).
+  const preSnapshot = captureVerifySnapshot(appDir, protocol);
+
+  if (options.attest) {
+    if (!preSnapshot.git.inRepo || !preSnapshot.git.commit || !preSnapshot.git.clean) {
+      throw new Error(
+        "Refusing --attest: target app submission checkout must be a clean committed git tree (dirty trees are never attested).",
+      );
+    }
+    const gitCommitSpec = validatedAttestRevision!.startsWith("git:")
+      ? validatedAttestRevision!.slice("git:".length)
+      : /^[0-9a-f]{7,64}$/u.test(validatedAttestRevision!)
+        ? validatedAttestRevision!
+        : null;
+    if (gitCommitSpec !== null && gitCommitSpec !== preSnapshot.git.commit) {
+      throw new Error(
+        `Refusing --attest: --deployed-revision (${validatedAttestRevision}) does not match clean submission HEAD (${preSnapshot.git.commit}).`,
+      );
+    }
+  }
 
   const fileEnv = existsSync(join(appDir, ".env.test"))
     ? parseEnvFile(join(appDir, ".env.test"))
@@ -123,6 +278,9 @@ export async function runVerify(options: VerifyOptions): Promise<VerifyRunResult
   };
 
   const configuredOrigin = options.origin ?? mergedEnv.ATUM_APP_ORIGIN;
+  const openRouteId = options.openRouteId ?? (mergedEnv.ATUM_OPEN_ROUTE_ID?.trim() || undefined);
+  const transportMode =
+    options.transportMode ?? parseTransportMode(mergedEnv.ATUM_BOT_TRANSPORT_MODE);
   const issuer = mergedEnv.ATUM_ISSUER || "https://platform.devkit.atum.test";
   const appId = mergedEnv.ATUM_APP_ID || "00000000-0000-4000-8000-000000000001";
   const appVersionId = mergedEnv.ATUM_APP_VERSION_ID || "00000000-0000-4000-8000-000000000010";
@@ -139,10 +297,13 @@ export async function runVerify(options: VerifyOptions): Promise<VerifyRunResult
     mergedEnv.ATUM_WEBHOOK_SECRET || "whsec_synthetic_devkit_test_secret_0001";
   const launchV1BearerToken =
     mergedEnv.ATUM_LAUNCH_V1_BEARER_TOKEN || "atum_v1_synthetic_launch_bearer_0001";
+  const sessionTtlMs = options.sessionTtlMs ?? 2_000;
 
   const staticOut = runStaticChecks({
     appDir,
     configuredOrigin,
+    openRouteId,
+    transportMode,
     protocol,
   });
 
@@ -151,13 +312,67 @@ export async function runVerify(options: VerifyOptions): Promise<VerifyRunResult
     botToken,
     launchV1BearerToken,
     issuer,
+    activeVersionId: appVersionId,
   });
 
   const primaryUserId = 1303270313484364;
   const primaryBindingRevision = 3;
   const primaryPairwiseSubject = `ps_${randomBytes(32).toString("base64url")}`;
-  const secondaryPairwiseSubject = `ps_${randomBytes(32).toString("base64url")}`;
+  const primaryAccountId = "acct_devkit_primary";
+  const primaryDisplayLabel = "Devkit Linked User";
   const primaryProtectedMarker = `protected-note-${randomBytes(8).toString("hex")}`;
+
+  const secondaryUserId = 1303270313484365;
+  const secondaryBindingRevision = 1;
+  const secondaryPairwiseSubject = `ps_${randomBytes(32).toString("base64url")}`;
+  const secondaryAccountId = "acct_devkit_secondary";
+  const secondaryDisplayLabel = "Devkit Secondary User";
+  const secondaryProtectedMarker = `secondary-note-${randomBytes(8).toString("hex")}`;
+
+  const seedBindings = [
+    {
+      botId,
+      userId: primaryUserId,
+      pairwiseSubject: primaryPairwiseSubject,
+      bindingRevision: primaryBindingRevision,
+      linkEpoch: 1,
+      accountId: primaryAccountId,
+      displayLabel: primaryDisplayLabel,
+      protectedMarker: primaryProtectedMarker,
+    },
+    {
+      botId,
+      userId: secondaryUserId,
+      pairwiseSubject: secondaryPairwiseSubject,
+      bindingRevision: secondaryBindingRevision,
+      linkEpoch: 1,
+      accountId: secondaryAccountId,
+      displayLabel: secondaryDisplayLabel,
+      protectedMarker: secondaryProtectedMarker,
+    },
+  ];
+
+  const probeEnv: Record<string, string> = {
+    ATUM_APP_ORIGIN: configuredOrigin ?? staticOut.surface?.declared_origin ?? "",
+    ATUM_ISSUER: issuer,
+    ATUM_APP_ID: appId,
+    ATUM_APP_VERSION_ID: appVersionId,
+    ATUM_BOT_ID: botId,
+    ATUM_LIFECYCLE_PRIOR_APP_VERSION_IDS: priorVersions.join(","),
+    ATUM_BOT_TOKEN: botToken,
+    ATUM_WEBHOOK_SECRET: webhookSecret,
+    ATUM_BOT_API_TRANSPORT_URL: mock.origin,
+    ATUM_LAUNCH_V1_TRANSPORT_URL: mock.origin,
+    ATUM_LAUNCH_V1_BEARER_TOKEN: launchV1BearerToken,
+    ATUM_SESSION_TTL_MS: String(sessionTtlMs),
+    ATUM_LAUNCH_PUBLIC_KEYS_JSON: JSON.stringify({
+      [mock.launchKeyId]: mock.launchPublicKeyBase64Url,
+    }),
+    ATUM_LIFECYCLE_PUBLIC_KEYS_JSON: JSON.stringify({
+      [mock.lifecycleKeyId]: mock.lifecyclePublicKeyBase64Url,
+    }),
+    ATUM_SEED_BINDINGS_JSON: JSON.stringify(seedBindings),
+  };
 
   const httpContext: HttpChecksContext = {
     appId,
@@ -167,15 +382,44 @@ export async function runVerify(options: VerifyOptions): Promise<VerifyRunResult
     primaryUserId,
     primaryBindingRevision,
     primaryPairwiseSubject,
+    primaryAccountId,
+    primaryDisplayLabel,
     primaryProtectedMarker,
+    secondaryUserId,
+    secondaryBindingRevision,
     secondaryPairwiseSubject,
+    secondaryAccountId,
+    secondaryDisplayLabel,
+    secondaryProtectedMarker,
+    sessionTtlMs,
   };
 
   let child: ChildProcess | null = null;
   let appBaseUrl: string;
+  let verifiedLiveRevision: string | null = null;
 
   try {
-    if (options.url) {
+    if (options.probeConfigOut) {
+      writeFileAtomicSafe(
+        options.probeConfigOut,
+        `${JSON.stringify({ mock_origin: mock.origin, env: probeEnv }, null, 2)}\n`,
+        { mode: 0o600 },
+      );
+    }
+    if (options.onMockReady) {
+      await options.onMockReady({ mockOrigin: mock.origin, env: probeEnv });
+    }
+
+    if (options.attest) {
+      // --attest NEVER spawns a local process; independently verify the live deployed target revision!
+      appBaseUrl = validatedAttestUrl!;
+      const waitMs = options.waitReadyMs ?? (options.probeConfigOut ? 15_000 : 1_500);
+      verifiedLiveRevision = await probeLiveDeploymentRevision(
+        appBaseUrl,
+        validatedAttestRevision!,
+        waitMs,
+      );
+    } else if (options.url) {
       appBaseUrl = options.url.replace(/\/+$/u, "");
     } else {
       const appPort = await allocateFreePort();
@@ -188,50 +432,13 @@ export async function runVerify(options: VerifyOptions): Promise<VerifyRunResult
           `Cannot start app automatically: neither src/server.ts nor dist/server.js exists in ${appDir}. Pass --url <base> instead.`,
         );
       }
-      const seedBindings = [
-        {
-          botId,
-          userId: primaryUserId,
-          pairwiseSubject: primaryPairwiseSubject,
-          bindingRevision: primaryBindingRevision,
-          linkEpoch: 1,
-          accountId: "acct_devkit_primary",
-          displayLabel: "Devkit Linked User",
-          protectedMarker: primaryProtectedMarker,
-        },
-        {
-          pairwiseSubject: secondaryPairwiseSubject,
-          bindingRevision: 1,
-          linkEpoch: 1,
-          accountId: "acct_devkit_secondary",
-          displayLabel: "Devkit Secondary User",
-          protectedMarker: "secondary-protected-marker",
-        },
-      ];
       const stderrBuffer: string[] = [];
       child = spawn(process.execPath, [serverEntry], {
         cwd: appDir,
         env: {
           ...mergedEnv,
+          ...probeEnv,
           PORT: String(appPort),
-          ATUM_APP_ORIGIN: configuredOrigin ?? staticOut.surface?.declared_origin ?? "",
-          ATUM_ISSUER: issuer,
-          ATUM_APP_ID: appId,
-          ATUM_APP_VERSION_ID: appVersionId,
-          ATUM_BOT_ID: botId,
-          ATUM_LIFECYCLE_PRIOR_APP_VERSION_IDS: priorVersions.join(","),
-          ATUM_BOT_TOKEN: botToken,
-          ATUM_WEBHOOK_SECRET: webhookSecret,
-          ATUM_BOT_API_TRANSPORT_URL: mock.origin,
-          ATUM_LAUNCH_V1_TRANSPORT_URL: mock.origin,
-          ATUM_LAUNCH_V1_BEARER_TOKEN: launchV1BearerToken,
-          ATUM_LAUNCH_PUBLIC_KEYS_JSON: JSON.stringify({
-            [mock.launchKeyId]: mock.launchPublicKeyBase64Url,
-          }),
-          ATUM_LIFECYCLE_PUBLIC_KEYS_JSON: JSON.stringify({
-            [mock.lifecycleKeyId]: mock.lifecyclePublicKeyBase64Url,
-          }),
-          ATUM_SEED_BINDINGS_JSON: JSON.stringify(seedBindings),
         },
         stdio: ["ignore", "pipe", "pipe"],
       });
@@ -239,7 +446,7 @@ export async function runVerify(options: VerifyOptions): Promise<VerifyRunResult
       await waitForHealth(appBaseUrl, child, stderrBuffer);
     }
 
-    const httpChecks = await runHttpChecks({
+    const httpOut = await runHttpChecks({
       appBaseUrl,
       webhookSecret,
       surface: staticOut.surface,
@@ -250,35 +457,42 @@ export async function runVerify(options: VerifyOptions): Promise<VerifyRunResult
       context: httpContext,
     });
 
-    const allChecks = [...staticOut.checks, ...httpChecks];
-    const { report, git } = buildConformanceReport({
+    // Re-capture snapshot AFTER all static & HTTP checks complete and refuse if ANY input or git state mutated!
+    const postSnapshot = captureVerifySnapshot(appDir, protocol);
+    assertVerifySnapshotsMatch(preSnapshot, postSnapshot);
+
+    const allChecks = [...staticOut.checks, ...httpOut.checks];
+    const { report, git, runningDevkit } = buildConformanceReport({
       appDir,
       protocol,
       checks: allChecks,
       submissionDigest: staticOut.assembledSubmission?.submissionDigest ?? null,
+      snapshot: preSnapshot,
     });
 
     const reportPath =
-      options.writeReport === false ? null : writeConformanceReport(appDir, report);
+      options.writeReport === false || options.attest
+        ? null
+        : writeConformanceReport(appDir, report);
     const failCount = report.checks.filter((c) => c.status === "fail").length;
+    const unavailableCount = report.checks.filter((c) => c.status === "unavailable").length;
 
     let evidence: ConformanceEvidence | null = null;
     let evidencePath: string | null = null;
     let evidenceSha256: string | null = null;
     if (options.attest) {
-      const deployedRevision =
-        options.deployedRevision ?? (git.inRepo && git.clean && git.commit ? git.commit : "");
-      const runnerIdentity =
-        options.runnerIdentity ??
-        (process.env.GITHUB_SERVER_URL && process.env.GITHUB_REPOSITORY && process.env.GITHUB_RUN_ID
-          ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`
-          : `operator:${process.env.USER || "local"}`);
       evidence = buildConformanceEvidence({
         appDir,
         report,
-        deployedRevision,
-        runnerIdentity,
+        git,
+        protocol,
+        runningDevkit,
+        deployedUrl: appBaseUrl,
+        deployedRevision: validatedAttestRevision!,
+        verifiedLiveRevision: verifiedLiveRevision!,
+        runnerIdentity: validatedAttestRunner!,
         submissionValid: Boolean(staticOut.assembledSubmission?.ok),
+        mockInteractions: httpOut.mockInteractions,
       });
       const targetOut = options.attestOut ?? join(appDir, "atum", "conformance-evidence.json");
       const written = writeConformanceEvidence(targetOut, evidence);
@@ -286,7 +500,7 @@ export async function runVerify(options: VerifyOptions): Promise<VerifyRunResult
       evidenceSha256 = written.sha256;
     }
 
-    const exitCode = failCount === 0 ? 0 : 1;
+    const exitCode = failCount === 0 && unavailableCount === 0 ? 0 : 1;
     return {
       report,
       checks: allChecks,

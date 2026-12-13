@@ -36,9 +36,22 @@ export function createAppServer(
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     const pathname = url.pathname;
 
-    if (pathname === "/healthz") {
-      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-      res.end(JSON.stringify({ ok: true, status: "ready" }));
+    if (pathname === "/healthz" || pathname === "/api/atum/health") {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "no-store",
+      };
+      if (config.appRevision) {
+        headers["X-Atum-App-Revision"] = config.appRevision;
+      }
+      res.writeHead(200, headers);
+      res.end(
+        JSON.stringify({
+          ok: true,
+          status: "ready",
+          ...(config.appRevision ? { revision: config.appRevision } : {}),
+        }),
+      );
       return;
     }
 

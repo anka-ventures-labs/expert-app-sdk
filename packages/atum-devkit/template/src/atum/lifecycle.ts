@@ -164,34 +164,55 @@ export function createLifecycleRuntime(config: AppConfig, store: AppStore): Life
     if (existing) {
       writeJson(res, 200, {
         ok: true,
+        applied: false,
         duplicate: true,
         event_id: parsed.event_id,
         operation: existing.operation,
+        link_epoch: existing.linkEpoch,
       });
       return;
     }
 
+    let mutationResult: { applied: boolean; reason: string };
+    let eventLinkEpoch: number;
+
     if (parsed.payload.operation === "link.unlinked") {
       const event = parsed.payload.event;
-      store.disconnectByPairwiseSubject(
+      eventLinkEpoch = event.data.link_epoch;
+      mutationResult = store.disconnectByPairwiseSubject(
         event.data.pairwise_subject,
         event.data.link_epoch,
         event.data.assertions_revoked_at,
       );
+    } else {
+      const event = parsed.payload.event;
+      eventLinkEpoch = event.data.link_epoch;
+      mutationResult = store.applyClaimRedeemed({
+        pairwiseSubject: event.data.pairwise_subject,
+        installationId: event.data.installation_id,
+        externalAccountRefHash: event.data.external_account_ref_hash,
+        linkEpoch: event.data.link_epoch,
+        occurredAt: event.occurred_at,
+      });
     }
 
     store.appliedLifecycleEvents.set(parsed.event_id, {
       eventId: parsed.event_id,
       operation: parsed.payload.operation,
       appVersionId: parsed.payload.app_version_id,
+      applied: mutationResult.applied,
+      linkEpoch: eventLinkEpoch,
       appliedAt: new Date().toISOString(),
     });
 
     writeJson(res, 200, {
       ok: true,
-      applied: true,
+      applied: mutationResult.applied,
+      duplicate: false,
+      reason: mutationResult.reason,
       event_id: parsed.event_id,
       operation: parsed.payload.operation,
+      link_epoch: eventLinkEpoch,
     });
   }
 

@@ -1,19 +1,25 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import {
-  resolvePackageLockIntegrity,
   resolveProtocolProvenance,
   sha256Hex,
+  verifyInstalledProtocolIntegrity,
+  type ProtocolProvenance,
 } from "./bootstrap.js";
 import type { CheckResult, CheckStatus } from "./checks/static.js";
-import { inspectAtumInputs } from "./inputs.js";
+import { inspectAtumInputs, type AtumInputInspection } from "./inputs.js";
 import {
-  DEVKIT_PACKAGE_NAME,
-  resolveAppLocalPackage,
+  readRunningDevkitIdentity,
   type ResolvedProtocolInfo,
+  type RunningDevkitIdentity,
 } from "./protocol.js";
+import { writeFileAtomicSafe } from "./safe-io.js";
+
+export const REQUIRED_L2_PASS_CHECK_IDS = [
+  "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S10",
+  "H1", "H2", "H3", "H4", "H5", "H6", "H7", "H8",
+] as const;
 
 export interface ReportFileHash {
   readonly path: string;
@@ -57,6 +63,12 @@ export interface ConformanceReport {
   readonly checks: readonly ReportCheckEntry[];
 }
 
+export interface CorrelatedMockInteractions {
+  readonly launchRedeems: number;
+  readonly launchAuthorizes: number;
+  readonly webhookReplies: number;
+}
+
 /**
  * Independent operator or trusted-CI rerun evidence (`atum.app-conformance-evidence/1`, §4.6).
  */
@@ -65,6 +77,15 @@ export interface ConformanceEvidence {
   readonly generated_at: string;
   readonly deployed_revision: string;
   readonly submission_digest: string;
+  readonly live_target: {
+    readonly url: string;
+    readonly verified_revision: string;
+    readonly mock_interactions: {
+      readonly launch_redeems: number;
+      readonly launch_authorizes: number;
+      readonly webhook_replies: number;
+    };
+  };
   readonly runner: {
     readonly identity: string;
     readonly devkit: {
@@ -80,6 +101,8 @@ export interface ConformanceEvidence {
     readonly mode: "release" | "local-pack" | "registry";
     readonly integrity: string;
     readonly tar_sha256?: string | undefined;
+    readonly trusted_external: boolean;
+    readonly installed_tree_sha256: string;
   };
   readonly files: readonly ReportFileHash[];
   readonly vectors: readonly ReportFileHash[];
@@ -90,6 +113,15 @@ export interface GitState {
   readonly inRepo: boolean;
   readonly commit: string | null;
   readonly clean: boolean;
+}
+
+export interface VerifyInputSnapshot {
+  readonly git: GitState;
+  readonly inputs: AtumInputInspection;
+  readonly protocolProvenance: ProtocolProvenance;
+  readonly installedProtocolTreeSha256: string;
+  readonly installedProtocolTreeIntegrity: string;
+  readonly vectors: readonly ReportFileHash[];
 }
 
 export function readGitState(appDir: string): GitState {
@@ -121,9 +153,95 @@ export function readGitState(appDir: string): GitState {
 }
 
 export function readRunningDevkitVersion(): string {
-  const pkgPath = resolve(import.meta.dirname, "..", "package.json");
-  const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { version?: string };
-  return pkg.version ?? "0.1.0";
+  return readRunningDevkitIdentity().version;
+}
+
+/**
+ * Captures a single complete snapshot of git state, all `atum/` input file hashes,
+ * rehashed protocol archive provenance, verified installed protocol module bytes, and vector hashes.
+ * Used before AND after verification runs so any concurrent modification is refused.
+ */
+export function captureVerifySnapshot(
+  appDir: string,
+  protocol: ResolvedProtocolInfo,
+): VerifyInputSnapshot {
+  const resolvedAppDir = resolve(appDir);
+  const git = readGitState(resolvedAppDir);
+  const inputs = inspectAtumInputs(resolvedAppDir);
+
+  let protocolProvenance: ProtocolProvenance;
+  if (protocol.trustedExternal) {
+    protocolProvenance = {
+      integrity: protocol.installedTreeIntegrity,
+      archiveSha256: null,
+      tarSha256: null,
+      archivePath: null,
+      lockIntegrityMismatch: false,
+      mode: "local-pack",
+      resolved: protocol.packageDir,
+    };
+  } else {
+    protocolProvenance = resolveProtocolProvenance(resolvedAppDir);
+    if (protocolProvenance.lockIntegrityMismatch) {
+      throw new Error(
+        `Protocol archive integrity mismatch: on-disk ${protocolProvenance.resolved ?? "archive"} does not match package-lock.json.`,
+      );
+    }
+  }
+
+  const installed = verifyInstalledProtocolIntegrity({
+    protocolPackageDir: protocol.packageDir,
+    archivePath: protocol.trustedExternal ? null : protocolProvenance.archivePath,
+  });
+
+  const vectors: ReportFileHash[] = protocol.vectorFiles.map((v) => ({
+    path: v.path,
+    sha256: v.sha256,
+    bytes: v.bytes,
+  }));
+
+  return {
+    git,
+    inputs,
+    protocolProvenance,
+    installedProtocolTreeSha256: installed.treeSha256,
+    installedProtocolTreeIntegrity: installed.treeIntegrity,
+    vectors,
+  };
+}
+
+export function assertVerifySnapshotsMatch(
+  pre: VerifyInputSnapshot,
+  post: VerifyInputSnapshot,
+): void {
+  if (
+    pre.git.inRepo !== post.git.inRepo ||
+    pre.git.commit !== post.git.commit ||
+    pre.git.clean !== post.git.clean
+  ) {
+    throw new Error(
+      `Refusing report: git working tree state changed during verification (before: ${pre.git.commit ?? "none"} clean=${String(pre.git.clean)}, after: ${post.git.commit ?? "none"} clean=${String(post.git.clean)}).`,
+    );
+  }
+  if (JSON.stringify(pre.inputs.files) !== JSON.stringify(post.inputs.files)) {
+    throw new Error(
+      "Refusing report: files under atum/ changed during verification. Re-run `atum-app verify` on a quiescent tree.",
+    );
+  }
+  if (
+    pre.protocolProvenance.integrity !== post.protocolProvenance.integrity ||
+    pre.protocolProvenance.archiveSha256 !== post.protocolProvenance.archiveSha256 ||
+    pre.protocolProvenance.tarSha256 !== post.protocolProvenance.tarSha256 ||
+    pre.protocolProvenance.mode !== post.protocolProvenance.mode ||
+    pre.installedProtocolTreeSha256 !== post.installedProtocolTreeSha256
+  ) {
+    throw new Error(
+      "Refusing report: @atum-platform/app-protocol archive or installed module bytes changed during verification.",
+    );
+  }
+  if (JSON.stringify(pre.vectors) !== JSON.stringify(post.vectors)) {
+    throw new Error("Refusing report: protocol vector files changed during verification.");
+  }
 }
 
 function truncateDetail(detail: string): string {
@@ -144,12 +262,16 @@ export function buildConformanceReport(options: {
   readonly protocol: ResolvedProtocolInfo;
   readonly checks: readonly CheckResult[];
   readonly submissionDigest: string | null;
-}): { readonly report: ConformanceReport; readonly git: GitState } {
+  readonly snapshot?: VerifyInputSnapshot | undefined;
+}): {
+  readonly report: ConformanceReport;
+  readonly git: GitState;
+  readonly runningDevkit: RunningDevkitIdentity;
+  readonly snapshot: VerifyInputSnapshot;
+} {
   const appDir = resolve(options.appDir);
-  const git = readGitState(appDir);
-  const protocolMeta = resolveProtocolProvenance(appDir);
-  const appLocalDevkit = resolveAppLocalPackage(appDir, DEVKIT_PACKAGE_NAME);
-  const inputInspection = inspectAtumInputs(appDir);
+  const snapshot = options.snapshot ?? captureVerifySnapshot(appDir, options.protocol);
+  const runningDevkit = readRunningDevkitIdentity();
 
   const reportChecks: ReportCheckEntry[] = options.checks.map((c) => ({
     id: c.id,
@@ -159,24 +281,17 @@ export function buildConformanceReport(options: {
 
   const unavailableCount = reportChecks.filter((c) => c.status === "unavailable").length;
   const isPartial = !options.protocol.supportsL2 || unavailableCount > 0;
+  const protocolMeta = snapshot.protocolProvenance;
   const protocolMode: "release" | "local-pack" | "registry" =
     protocolMeta.mode === "release" || protocolMeta.mode === "registry"
       ? protocolMeta.mode
       : "local-pack";
-  const protocolIntegrity =
-    protocolMeta.integrity ??
-    `sha256-${sha256Hex(readFileSync(options.protocol.packageJsonPath))}`;
+  const protocolIntegrity = protocolMeta.integrity ?? snapshot.installedProtocolTreeIntegrity;
 
-  const files: ReportFileHash[] = inputInspection.files.map((f) => ({
+  const files: ReportFileHash[] = snapshot.inputs.files.map((f) => ({
     path: f.path,
     sha256: f.sha256,
     bytes: f.bytes,
-  }));
-
-  const vectors: ReportFileHash[] = options.protocol.vectorFiles.map((v) => ({
-    path: v.path,
-    sha256: v.sha256,
-    bytes: v.bytes,
   }));
 
   const report: ConformanceReport = {
@@ -185,12 +300,13 @@ export function buildConformanceReport(options: {
     level: options.protocol.supportsL2 ? "L2" : "L1",
     partial: isPartial,
     app_revision: {
-      commit: git.commit ?? "0000000",
-      clean: git.inRepo ? git.clean : false,
+      commit: snapshot.git.commit ?? "0000000",
+      clean: snapshot.git.inRepo ? snapshot.git.clean : false,
     },
+    // Always record the EXECUTING devkit's own identity, never the target app's copy.
     devkit: {
-      name: DEVKIT_PACKAGE_NAME,
-      version: appLocalDevkit?.version ?? readRunningDevkitVersion(),
+      name: runningDevkit.name,
+      version: runningDevkit.version,
     },
     protocol: {
       name: "@atum-platform/app-protocol",
@@ -201,7 +317,7 @@ export function buildConformanceReport(options: {
     },
     submission_digest: options.submissionDigest ?? fallbackSubmissionDigest(files),
     files,
-    vectors,
+    vectors: snapshot.vectors,
     checks: reportChecks,
   };
 
@@ -209,54 +325,119 @@ export function buildConformanceReport(options: {
     options.protocol.api.AppConformanceReportSchema.parse(report);
   }
 
-  return { report, git };
+  return { report, git: snapshot.git, runningDevkit, snapshot };
 }
 
 export function buildConformanceEvidence(options: {
   readonly appDir: string;
   readonly report: ConformanceReport;
+  readonly git: GitState;
+  readonly protocol: ResolvedProtocolInfo;
+  readonly runningDevkit: RunningDevkitIdentity;
+  readonly deployedUrl: string;
   readonly deployedRevision: string;
+  readonly verifiedLiveRevision: string;
   readonly runnerIdentity: string;
   readonly submissionValid: boolean;
+  readonly mockInteractions: CorrelatedMockInteractions;
 }): ConformanceEvidence {
+  if (!options.protocol.trustedExternal) {
+    throw new Error(
+      "Refusing --attest: @atum-platform/app-protocol must be loaded from an operator-controlled installation outside the target app checkout.",
+    );
+  }
   if (options.report.level !== "L2" || options.report.partial) {
     throw new Error("Refusing --attest: full L2 conformance (@atum-platform/app-protocol >= 0.2.0) is required.");
   }
   if (!options.submissionValid) {
     throw new Error("Refusing --attest: submission did not pass strict AppSubmissionSchema validation.");
   }
-  const failed = options.report.checks.filter((c) => c.status === "fail" || c.status === "unavailable");
-  if (failed.length > 0) {
+  if (!options.git.inRepo || !options.git.commit || !options.git.clean) {
     throw new Error(
-      `Refusing --attest: every required probe must pass (found ${failed.map((c) => `${c.id}=${c.status}`).join(", ")}).`,
+      "Refusing --attest: submission checkout must be a clean committed git tree (no uncommitted changes).",
     );
   }
-  if (!options.deployedRevision.trim()) {
-    throw new Error("Refusing --attest: --deployed-revision (or clean git HEAD) is required.");
+
+  const deployedRev = options.deployedRevision.trim();
+  const liveRev = options.verifiedLiveRevision.trim();
+  if (!deployedRev) {
+    throw new Error("Refusing --attest: explicit --deployed-revision is required.");
   }
-  if (!options.runnerIdentity.trim()) {
-    throw new Error("Refusing --attest: runner identity must be non-empty.");
+  if (!liveRev || liveRev !== deployedRev) {
+    throw new Error(
+      `Refusing --attest: live deployed target revision (${JSON.stringify(liveRev || "missing")}) does not match --deployed-revision (${JSON.stringify(deployedRev)}).`,
+    );
+  }
+  const gitCommitSpec = deployedRev.startsWith("git:")
+    ? deployedRev.slice("git:".length)
+    : /^[0-9a-f]{7,64}$/u.test(deployedRev)
+      ? deployedRev
+      : null;
+  if (gitCommitSpec !== null && gitCommitSpec !== options.git.commit) {
+    throw new Error(
+      `Refusing --attest: --deployed-revision (${deployedRev}) does not match submission checkout HEAD (${options.git.commit}).`,
+    );
   }
 
-  const devkitIntegrity =
-    resolvePackageLockIntegrity(options.appDir, DEVKIT_PACKAGE_NAME) ??
-    `sha256-${sha256Hex(readFileSync(resolve(import.meta.dirname, "..", "package.json")))}`;
+  if (!options.runnerIdentity.trim()) {
+    throw new Error("Refusing --attest: explicit --runner identity is required.");
+  }
+
+  const badChecks = options.report.checks.filter(
+    (c) => c.status === "fail" || c.status === "unavailable",
+  );
+  if (badChecks.length > 0) {
+    throw new Error(
+      `Refusing --attest: every required probe must pass (found ${badChecks.map((c) => `${c.id}=${c.status}`).join(", ")}).`,
+    );
+  }
+  const checkById = new Map(options.report.checks.map((c) => [c.id, c]));
+  for (const requiredId of REQUIRED_L2_PASS_CHECK_IDS) {
+    if (checkById.get(requiredId)?.status !== "pass") {
+      throw new Error(
+        `Refusing --attest: required check ${requiredId} is missing or not "pass".`,
+      );
+    }
+  }
+
+  if (
+    options.mockInteractions.launchRedeems <= 0 ||
+    options.mockInteractions.launchAuthorizes <= 0 ||
+    options.mockInteractions.webhookReplies <= 0
+  ) {
+    throw new Error(
+      `Refusing --attest: deployed target did not exercise this run's ephemeral mock platform (redeems=${options.mockInteractions.launchRedeems}, authorizes=${options.mockInteractions.launchAuthorizes}, webhookReplies=${options.mockInteractions.webhookReplies}).`,
+    );
+  }
 
   return {
     profile: "atum.app-conformance-evidence/1",
     generated_at: new Date().toISOString(),
-    deployed_revision: options.deployedRevision.trim(),
+    deployed_revision: deployedRev,
     submission_digest: options.report.submission_digest,
+    live_target: {
+      url: options.deployedUrl,
+      verified_revision: liveRev,
+      mock_interactions: {
+        launch_redeems: options.mockInteractions.launchRedeems,
+        launch_authorizes: options.mockInteractions.launchAuthorizes,
+        webhook_replies: options.mockInteractions.webhookReplies,
+      },
+    },
     runner: {
       identity: options.runnerIdentity.trim(),
       devkit: {
-        name: options.report.devkit.name,
-        version: options.report.devkit.version,
-        integrity: devkitIntegrity,
+        name: options.runningDevkit.name,
+        version: options.runningDevkit.version,
+        integrity: options.runningDevkit.integrity,
       },
       node_version: process.version,
     },
-    protocol: options.report.protocol,
+    protocol: {
+      ...options.report.protocol,
+      trusted_external: true,
+      installed_tree_sha256: options.protocol.installedTreeSha256,
+    },
     files: options.report.files,
     vectors: options.report.vectors,
     checks: options.report.checks,
@@ -264,37 +445,15 @@ export function buildConformanceEvidence(options: {
 }
 
 export function writeConformanceReport(appDir: string, report: ConformanceReport): string {
-  const atumDir = join(resolve(appDir), "atum");
-  try {
-    const dirStat = lstatSync(atumDir);
-    if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
-      throw new Error(`Refusing to write conformance report: ${atumDir} is not a regular directory.`);
-    }
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
-      throw error;
-    }
-    mkdirSync(atumDir, { recursive: true });
-  }
-  const outPath = join(atumDir, "conformance-report.json");
-  try {
-    const outStat = lstatSync(outPath);
-    if (outStat.isSymbolicLink() || !outStat.isFile()) {
-      throw new Error(`Refusing to write conformance report: ${outPath} is not a regular file.`);
-    }
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
-      throw error;
-    }
-  }
-  writeFileSync(outPath, `${JSON.stringify(report, null, 2)}\n`, "utf8");
-  return outPath;
+  const outPath = join(resolve(appDir), "atum", "conformance-report.json");
+  return writeFileAtomicSafe(outPath, `${JSON.stringify(report, null, 2)}\n`);
 }
 
-export function writeConformanceEvidence(outPath: string, evidence: ConformanceEvidence): { path: string; sha256: string } {
-  const resolved = resolve(outPath);
-  mkdirSync(dirname(resolved), { recursive: true });
+export function writeConformanceEvidence(
+  outPath: string,
+  evidence: ConformanceEvidence,
+): { path: string; sha256: string } {
   const content = `${JSON.stringify(evidence, null, 2)}\n`;
-  writeFileSync(resolved, content, "utf8");
-  return { path: resolved, sha256: sha256Hex(Buffer.from(content, "utf8")) };
+  const writtenPath = writeFileAtomicSafe(outPath, content);
+  return { path: writtenPath, sha256: sha256Hex(Buffer.from(content, "utf8")) };
 }

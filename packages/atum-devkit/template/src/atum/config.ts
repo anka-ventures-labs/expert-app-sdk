@@ -27,6 +27,7 @@ export interface AppConfig {
   readonly appDir: string;
   readonly port: number;
   readonly appOrigin: string;
+  readonly appRevision: string | undefined;
   readonly issuer: string;
   readonly appId: string;
   readonly appVersionId: string;
@@ -40,6 +41,8 @@ export interface AppConfig {
   readonly launchProfile: typeof APP_LAUNCH_PROFILE | typeof APP_LAUNCH_V2_PROFILE;
   readonly launchPath: string;
   readonly sessionRouteIds: readonly string[];
+  readonly sessionTtlMs: number;
+  readonly allowInsecureLoopbackCookie: boolean;
   readonly routePaths: ReadonlyMap<string, string>;
   readonly launchKeys: ReadonlyMap<string, string>;
   readonly lifecycleKeys: ReadonlyMap<string, string>;
@@ -182,10 +185,28 @@ export function loadConfig(
       ? profileOverride
       : declared.launchProfile;
 
+  const appRevisionRaw = env.ATUM_APP_REVISION?.trim();
+  const appRevision = appRevisionRaw && appRevisionRaw.length > 0 ? appRevisionRaw : undefined;
+
+  const sessionTtlRaw = env.ATUM_SESSION_TTL_MS?.trim();
+  let sessionTtlMs = 30 * 60 * 1000;
+  if (sessionTtlRaw && sessionTtlRaw.length > 0) {
+    const parsedTtl = Number.parseInt(sessionTtlRaw, 10);
+    if (!Number.isInteger(parsedTtl) || parsedTtl < 500 || parsedTtl > 86_400_000) {
+      throw new RangeError(`Invalid ATUM_SESSION_TTL_MS: ${sessionTtlRaw}`);
+    }
+    sessionTtlMs = parsedTtl;
+  }
+
+  const allowInsecureLoopbackCookie =
+    env.ATUM_ALLOW_INSECURE_LOOPBACK_COOKIE === "1" ||
+    env.ATUM_ALLOW_INSECURE_LOOPBACK_COOKIE === "true";
+
   return {
     appDir,
     port,
     appOrigin,
+    appRevision,
     issuer,
     appId,
     appVersionId,
@@ -199,6 +220,8 @@ export function loadConfig(
     launchProfile,
     launchPath: declared.launchPath,
     sessionRouteIds: declared.sessionRouteIds,
+    sessionTtlMs,
+    allowInsecureLoopbackCookie,
     routePaths: declared.routePaths,
     launchKeys: parseKeyRing(env.ATUM_LAUNCH_PUBLIC_KEYS_JSON),
     lifecycleKeys: parseKeyRing(env.ATUM_LIFECYCLE_PUBLIC_KEYS_JSON),

@@ -9,6 +9,8 @@ full L2 conformance (`@atum-platform/app-protocol@0.2.0`).
 npm ci --ignore-scripts
 npm run atum:verify
 npm test
+git init && git add . && git commit -m "init"
+npm run atum:verify
 npm run atum:handoff
 ```
 

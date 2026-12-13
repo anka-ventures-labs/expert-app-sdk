@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 
 export const PROTOCOL_PACKAGE_NAME = "@atum-platform/app-protocol";
 export const ADAPTER_PACKAGE_NAME = "@anka-ventures/expert-atum";
@@ -113,7 +113,11 @@ export interface ResolvedProtocolInfo {
   readonly name: string;
   readonly version: string;
   readonly packageJsonPath: string;
+  readonly packageDir: string;
   readonly appLocal: boolean;
+  readonly trustedExternal: boolean;
+  readonly installedTreeSha256: string;
+  readonly installedTreeIntegrity: string;
   readonly api: LoadedAppProtocolApi;
   readonly botApiVectorsPath: string;
   readonly botApiVectorsSha256: string;
@@ -121,6 +125,13 @@ export interface ResolvedProtocolInfo {
   readonly vectorFiles: readonly LoadedVectorFile[];
   readonly vectorsByName: Readonly<Record<string, LoadedVectorFile>>;
   readonly supportsL2: boolean;
+}
+
+export interface RunningDevkitIdentity {
+  readonly name: string;
+  readonly version: string;
+  readonly packageDir: string;
+  readonly integrity: string;
 }
 
 export function compareSemver(a: string, b: string): number {
@@ -142,7 +153,7 @@ export function isPathInside(childPath: string, parentDir: string): boolean {
   return resolvedChild === resolvedParent || resolvedChild.startsWith(`${resolvedParent}${sep}`);
 }
 
-const REQUIRED_L2_EXPORTS: readonly (keyof LoadedAppProtocolApi)[] = [
+export const REQUIRED_L2_EXPORTS: readonly (keyof LoadedAppProtocolApi)[] = [
   "AppSurfaceDeclarationSchema",
   "appSurfaceGlyphIssues",
   "projectAppSurfaceRoutes",
@@ -170,38 +181,77 @@ const REQUIRED_L2_EXPORTS: readonly (keyof LoadedAppProtocolApi)[] = [
   "parseLifecycleV2Envelope",
 ];
 
-/**
- * The ONLY module that resolves `@atum-platform/app-protocol`.
- * Always resolves from the target app's own `node_modules` and never falls back
- * to built-in schema copies.
- */
-export function resolveAppProtocol(appDir: string): ResolvedProtocolInfo {
-  const resolvedAppDir = resolve(appDir);
-  const appPackageJson = join(resolvedAppDir, "package.json");
-  if (!existsSync(appPackageJson)) {
-    throw new Error(
-      `No package.json found at ${resolvedAppDir}. Run "atum-app init <dir> --bootstrap-dir <dir>" first.`,
-    );
+function computePackageTreeDigests(packageDir: string): {
+  readonly treeSha256: string;
+  readonly treeIntegrity: string;
+  readonly files: ReadonlyMap<string, { readonly sha256: string; readonly bytes: number }>;
+} {
+  const root = resolve(packageDir);
+  const files = new Map<string, { readonly sha256: string; readonly bytes: number }>();
+
+  function walk(dir: string): void {
+    const names = readdirSync(dir).sort();
+    for (const name of names) {
+      const fullPath = join(dir, name);
+      const rel = relative(root, fullPath).split("\\").join("/");
+      if (rel === "node_modules" || rel.startsWith("node_modules/")) continue;
+      const st = lstatSync(fullPath);
+      if (st.isSymbolicLink()) {
+        throw new Error(`Refusing symbolic link inside package installation: ${fullPath}`);
+      }
+      if (st.isDirectory()) {
+        walk(fullPath);
+      } else if (st.isFile()) {
+        const bytes = readFileSync(fullPath);
+        const sha256 = createHash("sha256").update(bytes).digest("hex");
+        files.set(rel, { sha256, bytes: bytes.byteLength });
+      } else {
+        throw new Error(`Refusing non-regular file inside package installation: ${fullPath}`);
+      }
+    }
   }
 
-  const req = createRequire(appPackageJson);
-  let packageJsonPath: string;
-  try {
-    packageJsonPath = req.resolve(`${PROTOCOL_PACKAGE_NAME}/package.json`);
-  } catch {
-    throw new Error(
-      `Cannot resolve ${PROTOCOL_PACKAGE_NAME} from ${resolvedAppDir}. ` +
-        `Run "npm ci --ignore-scripts" inside the app (or initialize with "atum-app init --bootstrap-dir <dir>").`,
-    );
-  }
+  walk(root);
+  const canonical = [...files.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([rel, info]) => `${rel}:${info.bytes}:${info.sha256}\n`)
+    .join("");
+  const buf = Buffer.from(canonical, "utf8");
+  return {
+    treeSha256: createHash("sha256").update(buf).digest("hex"),
+    treeIntegrity: `sha512-${createHash("sha512").update(buf).digest("base64")}`,
+    files,
+  };
+}
 
-  const appNodeModules = join(resolvedAppDir, "node_modules");
-  const appLocal = existsSync(appNodeModules) && isPathInside(packageJsonPath, appNodeModules);
-  if (!appLocal) {
-    throw new Error(
-      `${PROTOCOL_PACKAGE_NAME} resolved outside the app's own node_modules (${packageJsonPath}). ` +
-        `Run "npm ci --ignore-scripts" inside ${resolvedAppDir} so the app owns its protocol installation.`,
-    );
+function loadValidatedProtocolFromPackageJson(
+  packageJsonPath: string,
+  req: NodeRequire,
+  options: {
+    readonly appLocal: boolean;
+    readonly trustedExternal: boolean;
+    readonly referencePath?: string | undefined;
+  },
+): ResolvedProtocolInfo {
+  const packageDir = dirname(realpathSync(packageJsonPath));
+  const tree = computePackageTreeDigests(packageDir);
+
+  if (options.referencePath) {
+    const ref = JSON.parse(readFileSync(options.referencePath, "utf8")) as {
+      reviewedArchive?: { files?: Record<string, { size: number; sha256: string }> };
+    };
+    const expectedFiles = ref.reviewedArchive?.files ?? {};
+    for (const [name, pin] of Object.entries(expectedFiles)) {
+      const installed = tree.files.get(name);
+      if (!installed) {
+        throw new Error(`Trusted ${PROTOCOL_PACKAGE_NAME} is missing reviewed file: ${name}`);
+      }
+      if (installed.bytes !== pin.size || installed.sha256 !== pin.sha256) {
+        throw new Error(
+          `Trusted ${PROTOCOL_PACKAGE_NAME} file ${name} does not match reference.json reviewed digest.`,
+        );
+      }
+    }
   }
 
   const manifest = JSON.parse(readFileSync(packageJsonPath, "utf8")) as {
@@ -212,7 +262,8 @@ export function resolveAppProtocol(appDir: string): ResolvedProtocolInfo {
     throw new Error(`Unexpected manifest at ${packageJsonPath}`);
   }
 
-  const api = req(PROTOCOL_PACKAGE_NAME) as Partial<LoadedAppProtocolApi>;
+  const entrySpecifier = options.trustedExternal ? packageDir : PROTOCOL_PACKAGE_NAME;
+  const api = req(entrySpecifier) as Partial<LoadedAppProtocolApi>;
   if (
     !api.AppRouteIdSchema ||
     !api.AppLaunchCodeSchema ||
@@ -239,7 +290,10 @@ export function resolveAppProtocol(appDir: string): ResolvedProtocolInfo {
     }
   }
 
-  const botApiVectorsPath = req.resolve(`${PROTOCOL_PACKAGE_NAME}/vectors/bot-api-wire-1.json`);
+  const botApiVectorsPath = join(packageDir, "vectors", "bot-api-wire-1.json");
+  if (!existsSync(botApiVectorsPath)) {
+    throw new Error(`Missing vectors/bot-api-wire-1.json in ${packageDir}`);
+  }
   const vectorBytes = readFileSync(botApiVectorsPath);
   const botApiVectorsSha256 = createHash("sha256").update(vectorBytes).digest("hex");
   const botApiVectors = JSON.parse(vectorBytes.toString("utf8")) as BotApiWireVectors;
@@ -248,7 +302,10 @@ export function resolveAppProtocol(appDir: string): ResolvedProtocolInfo {
   const vectorsByName: Record<string, LoadedVectorFile> = {};
 
   if (supportsL2) {
-    const vectorManifestPath = req.resolve(`${PROTOCOL_PACKAGE_NAME}/vectors/manifest.json`);
+    const vectorManifestPath = join(packageDir, "vectors", "manifest.json");
+    if (!existsSync(vectorManifestPath)) {
+      throw new Error(`Missing vectors/manifest.json in ${packageDir}`);
+    }
     const manifestBytes = readFileSync(vectorManifestPath);
     const vectorManifest = JSON.parse(manifestBytes.toString("utf8")) as {
       files?: Record<string, { sha256: string; bytes: number }>;
@@ -256,7 +313,7 @@ export function resolveAppProtocol(appDir: string): ResolvedProtocolInfo {
     const names = Object.keys(vectorManifest.files ?? {}).sort();
     for (const fileName of names) {
       const pin = vectorManifest.files![fileName]!;
-      const resolvedFile = req.resolve(`${PROTOCOL_PACKAGE_NAME}/vectors/${fileName}`);
+      const resolvedFile = join(packageDir, "vectors", fileName);
       const raw = readFileSync(resolvedFile);
       const digest = createHash("sha256").update(raw).digest("hex");
       if (raw.byteLength !== pin.bytes || digest !== pin.sha256) {
@@ -288,7 +345,11 @@ export function resolveAppProtocol(appDir: string): ResolvedProtocolInfo {
     name: manifest.name,
     version: manifest.version,
     packageJsonPath,
-    appLocal,
+    packageDir,
+    appLocal: options.appLocal,
+    trustedExternal: options.trustedExternal,
+    installedTreeSha256: tree.treeSha256,
+    installedTreeIntegrity: tree.treeIntegrity,
     api: api as LoadedAppProtocolApi,
     botApiVectorsPath,
     botApiVectorsSha256,
@@ -296,6 +357,138 @@ export function resolveAppProtocol(appDir: string): ResolvedProtocolInfo {
     vectorFiles,
     vectorsByName,
     supportsL2,
+  };
+}
+
+/**
+ * The ONLY module that resolves `@atum-platform/app-protocol`.
+ * For developer `verify` / `handoff`, resolves from the target app's own `node_modules`
+ * and never falls back to built-in schema copies.
+ */
+export function resolveAppProtocol(appDir: string): ResolvedProtocolInfo {
+  const resolvedAppDir = resolve(appDir);
+  const appPackageJson = join(resolvedAppDir, "package.json");
+  if (!existsSync(appPackageJson)) {
+    throw new Error(
+      `No package.json found at ${resolvedAppDir}. Run "atum-app init <dir> --bootstrap-dir <dir>" first.`,
+    );
+  }
+
+  const req = createRequire(appPackageJson);
+  let packageJsonPath: string;
+  try {
+    packageJsonPath = req.resolve(`${PROTOCOL_PACKAGE_NAME}/package.json`);
+  } catch {
+    throw new Error(
+      `Cannot resolve ${PROTOCOL_PACKAGE_NAME} from ${resolvedAppDir}. ` +
+        `Run "npm ci --ignore-scripts" inside the app (or initialize with "atum-app init --bootstrap-dir <dir>").`,
+    );
+  }
+
+  const appNodeModules = join(resolvedAppDir, "node_modules");
+  const appLocal = existsSync(appNodeModules) && isPathInside(packageJsonPath, appNodeModules);
+  if (!appLocal) {
+    throw new Error(
+      `${PROTOCOL_PACKAGE_NAME} resolved outside the app's own node_modules (${packageJsonPath}). ` +
+        `Run "npm ci --ignore-scripts" inside ${resolvedAppDir} so the app owns its protocol installation.`,
+    );
+  }
+
+  return loadValidatedProtocolFromPackageJson(packageJsonPath, req, {
+    appLocal: true,
+    trustedExternal: false,
+  });
+}
+
+/**
+ * Resolves `@atum-platform/app-protocol` for `--attest` from an operator-controlled
+ * installation strictly OUTSIDE the target app checkout. Never executes untrusted code
+ * from `appDir/node_modules`.
+ */
+export function resolveTrustedAppProtocol(options: {
+  readonly appDir: string;
+  readonly trustedProtocolPath?: string | undefined;
+  readonly referencePath?: string | undefined;
+}): ResolvedProtocolInfo {
+  const resolvedAppDir = resolve(options.appDir);
+  let packageJsonPath: string;
+  let req: NodeRequire;
+
+  if (options.trustedProtocolPath) {
+    const candidate = resolve(options.trustedProtocolPath);
+    if (isPathInside(candidate, resolvedAppDir)) {
+      throw new Error(
+        `Refusing --attest: --trusted-protocol (${candidate}) must reside outside the target app checkout (${resolvedAppDir}).`,
+      );
+    }
+    const directPkgJson = join(candidate, "package.json");
+    const nestedPkgJson = join(candidate, "node_modules", ...PROTOCOL_PACKAGE_NAME.split("/"), "package.json");
+    if (existsSync(nestedPkgJson)) {
+      packageJsonPath = nestedPkgJson;
+      req = createRequire(directPkgJson);
+    } else if (existsSync(directPkgJson)) {
+      const parsed = JSON.parse(readFileSync(directPkgJson, "utf8")) as { name?: unknown };
+      if (parsed.name !== PROTOCOL_PACKAGE_NAME) {
+        throw new Error(
+          `Refusing --attest: --trusted-protocol path ${candidate} does not contain ${PROTOCOL_PACKAGE_NAME}.`,
+        );
+      }
+      packageJsonPath = directPkgJson;
+      req = createRequire(directPkgJson);
+    } else {
+      throw new Error(
+        `Refusing --attest: --trusted-protocol path ${candidate} does not contain ${PROTOCOL_PACKAGE_NAME}/package.json.`,
+      );
+    }
+  } else {
+    const executingDevkitPkgJson = resolve(import.meta.dirname, "..", "package.json");
+    req = createRequire(executingDevkitPkgJson);
+    try {
+      packageJsonPath = req.resolve(`${PROTOCOL_PACKAGE_NAME}/package.json`);
+    } catch {
+      throw new Error(
+        `Refusing --attest: executing devkit has no trusted ${PROTOCOL_PACKAGE_NAME} installation. ` +
+          `Install ${PROTOCOL_PACKAGE_NAME} alongside the operator devkit or pass --trusted-protocol <path>.`,
+      );
+    }
+  }
+
+  const realPkgJson = realpathSync(packageJsonPath);
+  if (isPathInside(realPkgJson, resolvedAppDir)) {
+    throw new Error(
+      `Refusing --attest: resolved ${PROTOCOL_PACKAGE_NAME} (${realPkgJson}) is inside target app checkout (${resolvedAppDir}). ` +
+        `Run --attest from an operator-controlled devkit outside the app checkout or pass --trusted-protocol <path>.`,
+    );
+  }
+
+  // Auto-detect adjacent reference.json if trustedProtocolPath is a release/app-protocol/package checkout.
+  const resolvedRefPath =
+    options.referencePath ??
+    (existsSync(resolve(dirname(realPkgJson), "..", "reference.json"))
+      ? resolve(dirname(realPkgJson), "..", "reference.json")
+      : undefined);
+
+  return loadValidatedProtocolFromPackageJson(realPkgJson, req, {
+    appLocal: false,
+    trustedExternal: true,
+    referencePath: resolvedRefPath,
+  });
+}
+
+/**
+ * Identifies the EXECUTING devkit package root (never the target app's installed copy)
+ * and computes its real SHA-512 integrity over the installed files.
+ */
+export function readRunningDevkitIdentity(): RunningDevkitIdentity {
+  const pkgPath = resolve(import.meta.dirname, "..", "package.json");
+  const pkgDir = dirname(realpathSync(pkgPath));
+  const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { name?: string; version?: string };
+  const tree = computePackageTreeDigests(pkgDir);
+  return {
+    name: typeof pkg.name === "string" && pkg.name.length > 0 ? pkg.name : DEVKIT_PACKAGE_NAME,
+    version: typeof pkg.version === "string" && pkg.version.length > 0 ? pkg.version : "0.2.0",
+    packageDir: pkgDir,
+    integrity: tree.treeIntegrity,
   };
 }
 

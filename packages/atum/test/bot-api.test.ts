@@ -240,4 +240,114 @@ describe("private Bot API", () => {
     await expect(bot.authorizeLaunch("not-a-uuid")).rejects.toThrow(TypeError);
     expect(fetchMock.mock.calls.length).toBe(callCountBefore);
   });
+
+  it("aligns UUID grammar, strict response envelope, and Retry-After edge cases with P4", async () => {
+    const fetchMock = vi.fn<typeof globalThis.fetch>();
+    const bot = createAtumBotClient({ token: "fixture", fetch: fetchMock });
+
+    // Differential UUID grammar check against P4 authorizeLaunch schema (Zod 4 RFC 9562)
+    const uuidCases: readonly [string, boolean][] = [
+      ["00000000-0000-0000-0000-000000000000", true],
+      ["ffffffff-ffff-ffff-ffff-ffffffffffff", true],
+      ["55555555-5555-4555-8555-555555555555", true],
+      ["55555555-5555-1555-9555-555555555555", true],
+      ["55555555-5555-0555-8555-555555555555", false], // invalid version 0
+      ["55555555-5555-9555-8555-555555555555", false], // invalid version 9
+      ["55555555-5555-4555-c555-555555555555", false], // invalid variant c
+      ["55555555-5555-4555-0555-555555555555", false], // invalid variant 0
+    ];
+    for (const [candidate, expectedValid] of uuidCases) {
+      if (protocolSchemas) {
+        const p4Ok = (
+          protocolSchemas.BotApiMethodRequestSchemas.authorizeLaunch as {
+            safeParse?: (v: unknown) => { success: boolean };
+          }
+        ).safeParse?.({ launch_id: candidate }).success;
+        if (p4Ok !== undefined) expect(p4Ok).toBe(expectedValid);
+      }
+      if (expectedValid) {
+        fetchMock.mockResolvedValueOnce(Response.json({ ok: true, result: true }));
+        expect(await bot.authorizeLaunch(candidate)).toEqual({ status: "accepted", value: true });
+      } else {
+        await expect(bot.authorizeLaunch(candidate)).rejects.toThrow(TypeError);
+      }
+    }
+
+    // Strict 2-key success envelope: extra top-level keys must NOT be accepted
+    fetchMock.mockResolvedValueOnce(Response.json({ ok: true, result: true, extra: "unexpected" }));
+    expect(await bot.authorizeLaunch(exchangeVector.authorize_true.request.body.launch_id)).toEqual({
+      status: "unknown",
+    });
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ ...exchangeVector.redeem.response.body, extra: 1 }),
+    );
+    expect(await bot.redeemLaunch(exchangeVector.redeem.request.body)).toEqual({
+      status: "unknown",
+    });
+
+    // Retry-After edge cases: 0, leading zeros, HTTP-date fallback, negative/non-finite fallback
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { ok: false, error_code: 503, description: "Pending", parameters: { retry_after: 0 } },
+        { status: 503 },
+      ),
+    );
+    expect(await bot.redeemLaunch(exchangeVector.redeem.request.body)).toEqual({
+      status: "pending",
+      code: 503,
+      retryAfterSeconds: 0,
+      description: "Pending",
+    });
+
+    fetchMock.mockResolvedValueOnce(
+      new Response("Service Unavailable", { status: 503, headers: { "Retry-After": "003" } }),
+    );
+    expect(await bot.redeemLaunch(exchangeVector.redeem.request.body)).toEqual({
+      status: "pending",
+      code: 503,
+      retryAfterSeconds: 3,
+    });
+
+    fetchMock.mockResolvedValueOnce(
+      new Response("Service Unavailable", { status: 503, headers: { "Retry-After": "0" } }),
+    );
+    expect(await bot.redeemLaunch(exchangeVector.redeem.request.body)).toEqual({
+      status: "pending",
+      code: 503,
+      retryAfterSeconds: 0,
+    });
+
+    const futureDate = new Date(Date.now() + 5_000).toUTCString();
+    fetchMock.mockResolvedValueOnce(
+      new Response("Service Unavailable", { status: 503, headers: { "Retry-After": futureDate } }),
+    );
+    const httpDateRes = await bot.redeemLaunch(exchangeVector.redeem.request.body);
+    expect(httpDateRes.status).toBe("pending");
+    if (httpDateRes.status === "pending") {
+      expect(httpDateRes.retryAfterSeconds).toBeGreaterThanOrEqual(1);
+      expect(httpDateRes.retryAfterSeconds).toBeLessThanOrEqual(10);
+    }
+
+    // Negative JSON retry_after falls back to valid positive header; invalid negative header is dropped
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { ok: false, error_code: 503, description: "Pending", parameters: { retry_after: -5 } },
+        { status: 503, headers: { "Retry-After": "4" } },
+      ),
+    );
+    expect(await bot.redeemLaunch(exchangeVector.redeem.request.body)).toEqual({
+      status: "pending",
+      code: 503,
+      retryAfterSeconds: 4,
+      description: "Pending",
+    });
+
+    fetchMock.mockResolvedValueOnce(
+      new Response("Service Unavailable", { status: 503, headers: { "Retry-After": "-2" } }),
+    );
+    expect(await bot.redeemLaunch(exchangeVector.redeem.request.body)).toEqual({
+      status: "pending",
+      code: 503,
+    });
+  });
 });

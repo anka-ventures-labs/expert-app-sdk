@@ -170,7 +170,7 @@ function copyTemplateTree(
 function readDevkitVersion(): string {
   const pkgPath = resolve(import.meta.dirname, "..", "package.json");
   const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { version?: string };
-  return pkg.version ?? "0.1.0";
+  return pkg.version ?? "0.2.0";
 }
 
 export function runInit(options: InitOptions): InitResult {
@@ -271,7 +271,7 @@ export function runInit(options: InitOptions): InitResult {
     const devkitVersion = readDevkitVersion();
     protocolMode = "registry";
     protocolSpec = "^0.2.0";
-    adapterSpec = "^0.1.0";
+    adapterSpec = "^0.2.0";
     devkitSpec = `^${devkitVersion}`;
     mkdirSync(targetDir, { recursive: true });
   }

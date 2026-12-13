@@ -16,3 +16,8 @@ ATUM_LIFECYCLE_PUBLIC_KEYS_JSON={}
 ATUM_BOT_API_TRANSPORT_URL=
 ATUM_LAUNCH_V1_BEARER_TOKEN=
 ATUM_LAUNCH_V1_TRANSPORT_URL=
+# Operator-declared open route and bot transport mode for static conformance checks (S5/S9).
+ATUM_OPEN_ROUTE_ID=chat
+ATUM_BOT_TRANSPORT_MODE=bot_api
+# Deployed revision identifier reported on /healthz (and X-Atum-App-Revision) for --attest.
+ATUM_APP_REVISION=

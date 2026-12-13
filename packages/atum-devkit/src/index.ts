@@ -8,5 +8,6 @@ export * from "./inputs.js";
 export * from "./mock-atum.js";
 export * from "./protocol.js";
 export * from "./report.js";
+export * from "./safe-io.js";
 export * from "./submission.js";
 export * from "./verify.js";

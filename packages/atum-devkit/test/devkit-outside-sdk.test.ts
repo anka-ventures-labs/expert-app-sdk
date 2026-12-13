@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { promisify } from "node:util";
 import {
@@ -6,17 +6,21 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer, type Server } from "node:http";
+import { createServer as createNetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { runHandoff } from "../src/handoff.js";
 import { isPathInside, resolveAppLocalPackage, resolveAppProtocol } from "../src/protocol.js";
 
 const repoRoot = resolve(import.meta.dirname, "..", "..", "..");
@@ -197,6 +201,45 @@ async function startLocalRegistry(tarballs: readonly RegistryPackageSpec[]): Pro
   };
 }
 
+async function allocateFreePort(): Promise<number> {
+  return await new Promise<number>((resolvePort, rejectPort) => {
+    const srv = createNetServer();
+    srv.once("error", rejectPort);
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      if (!addr || typeof addr === "string") {
+        srv.close(() => rejectPort(new Error("Could not allocate free port")));
+        return;
+      }
+      const { port } = addr;
+      srv.close((err) => (err ? rejectPort(err) : resolvePort(port)));
+    });
+  });
+}
+
+async function stopChild(child: ChildProcess | null): Promise<void> {
+  if (!child || child.exitCode !== null) return;
+  child.kill("SIGTERM");
+  await Promise.race([
+    new Promise<void>((r) => child.once("exit", () => r())),
+    new Promise<void>((r) =>
+      setTimeout(() => {
+        if (child.exitCode === null) child.kill("SIGKILL");
+        r();
+      }, 2_000),
+    ),
+  ]);
+}
+
+async function waitForFile(filePath: string, timeoutMs = 10_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (existsSync(filePath)) return;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  throw new Error(`Timed out waiting for file ${filePath}`);
+}
+
 function commitAllInGit(dir: string, message: string): string {
   if (!existsSync(join(dir, ".git"))) {
     run("git", ["init", "-q"], dir);
@@ -245,19 +288,25 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
     );
     const manifest = JSON.parse(
       readFileSync(join(bootstrapLocalDir, "BOOTSTRAP-MANIFEST.json"), "utf8"),
-    ) as { packages: { devkit: { filename: string } } };
+    ) as { packages: { devkit: { filename: string }; protocol: { filename: string } } };
     run(
       "npm",
-      ["install", "--ignore-scripts", "--no-package-lock", join(bootstrapLocalDir, manifest.packages.devkit.filename)],
+      [
+        "install",
+        "--ignore-scripts",
+        "--no-package-lock",
+        join(bootstrapLocalDir, manifest.packages.devkit.filename),
+        join(bootstrapLocalDir, manifest.packages.protocol.filename),
+      ],
       installerDir,
     );
   }, 120_000);
 
   afterAll(() => {
     rmSync(workRoot, { recursive: true, force: true });
-  });
+  }, 120_000);
 
-  it("scaffolds outside S, passes full L2 verify, emits strict AppSubmissionSchema bundle via handoff, refuses after any edit, and emits --attest evidence", () => {
+  it("scaffolds outside S, passes full L2 verify, enforces atomic safe handoff, and verifies isolated operator --attest", async () => {
     const appDir = join(workRoot, "app-local-pack");
     const devkitBin = join(installerDir, "node_modules", ".bin", "atum-app");
 
@@ -377,59 +426,254 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
     expect(existsSync(join(appDir, "atum", "submission", "MANIFEST.json"))).toBe(true);
     expect(existsSync(join(appDir, "atum", "submission", "SUMMARY.md"))).toBe(true);
 
-    // Run atum-app verify --attest -> emits atum.app-conformance-evidence/1
-    const evidenceFile = join(workRoot, "attested-evidence.json");
-    const appDevkitBin = join(appDir, "node_modules", ".bin", "atum-app");
-    run(
-      appDevkitBin,
-      [
-        "verify",
-        "--attest",
-        "--deployed-revision",
-        `git:${headSha}`,
-        "--runner",
-        "ci:test-runner",
-        "--out",
-        evidenceFile,
-      ],
+    // P0-2: Safe atomic handoff destination guards & rollback
+    // (a) Unowned non-empty directory MUST be refused untouched
+    const unownedOut = join(workRoot, "unowned-important-dir");
+    mkdirSync(unownedOut, { recursive: true });
+    writeFileSync(join(unownedOut, "keep.txt"), "precious user data\n");
+    const unownedRes = runHandoff({ appDir, outDir: unownedOut });
+    expect(unownedRes.ok).toBe(false);
+    expect(readFileSync(join(unownedOut, "keep.txt"), "utf8")).toBe("precious user data\n");
+
+    // (b) Symlinked output directory AND symlink in parent chain MUST be refused untouched
+    const realTargetDir = join(workRoot, "symlink-target-dir");
+    mkdirSync(realTargetDir, { recursive: true });
+    writeFileSync(join(realTargetDir, "untouched.txt"), "stay intact\n");
+    const symlinkOut = join(workRoot, "symlink-out");
+    symlinkSync(realTargetDir, symlinkOut);
+    const symRes = runHandoff({ appDir, outDir: symlinkOut });
+    expect(symRes.ok).toBe(false);
+    expect(readFileSync(join(realTargetDir, "untouched.txt"), "utf8")).toBe("stay intact\n");
+
+    const symParentChild = join(symlinkOut, "nested-bundle");
+    const symParentRes = runHandoff({ appDir, outDir: symParentChild });
+    expect(symParentRes.ok).toBe(false);
+    expect(existsSync(join(realTargetDir, "nested-bundle"))).toBe(false);
+
+    // (c) Checkout root & source directories MUST be refused untouched
+    expect(runHandoff({ appDir, outDir: appDir }).ok).toBe(false);
+    expect(runHandoff({ appDir, outDir: join(appDir, "src") }).ok).toBe(false);
+
+    // (d) Simulated write/swap failure over an existing valid bundle MUST preserve the previous bundle intact!
+    const safeBundleDir = join(workRoot, "atomic-bundle-out");
+    const firstBundle = runHandoff({ appDir, outDir: safeBundleDir });
+    expect(firstBundle.ok).toBe(true);
+    const prevManifestRaw = readFileSync(join(safeBundleDir, "MANIFEST.json"), "utf8");
+    const prevSubRaw = readFileSync(join(safeBundleDir, "submission.json"), "utf8");
+    const failedSwap = runHandoff({
       appDir,
-    );
+      outDir: safeBundleDir,
+      beforeSwap: () => {
+        throw new Error("simulated atomic swap failure");
+      },
+    });
+    expect(failedSwap.ok).toBe(false);
+    expect(readFileSync(join(safeBundleDir, "MANIFEST.json"), "utf8")).toBe(prevManifestRaw);
+    expect(readFileSync(join(safeBundleDir, "submission.json"), "utf8")).toBe(prevSubRaw);
+
+    // P0-1: Operator-controlled isolated --attest against an independently started deployed candidate!
+    const evidenceFile = join(workRoot, "attested-evidence.json");
+    const probeConfigFile = join(workRoot, "attest-probe-config.json");
+    const deployedPort = await allocateFreePort();
+    const deployedUrl = `http://127.0.0.1:${deployedPort}`;
+    const deployedRev = `git:${headSha}`;
+    let candidateServer: ChildProcess | null = null;
+
+    try {
+      const attestPromise = runAsync(
+        devkitBin,
+        [
+          "verify",
+          "--attest",
+          "--dir",
+          appDir,
+          "--url",
+          deployedUrl,
+          "--deployed-revision",
+          deployedRev,
+          "--runner",
+          "https://ci.example.test/runs/42",
+          "--trusted-protocol",
+          installerDir,
+          "--probe-config-out",
+          probeConfigFile,
+          "--wait-ready-ms",
+          "15000",
+          "--out",
+          evidenceFile,
+        ],
+        installerDir,
+      );
+
+      // Start the candidate server INDEPENDENTLY outside `verify` once probe config is written.
+      await waitForFile(probeConfigFile, 10_000);
+      const probeConfig = JSON.parse(readFileSync(probeConfigFile, "utf8")) as {
+        env: Record<string, string>;
+      };
+      candidateServer = spawn(process.execPath, [join(appDir, "src", "server.ts")], {
+        cwd: appDir,
+        env: {
+          ...process.env,
+          ...probeConfig.env,
+          PORT: String(deployedPort),
+          ATUM_APP_REVISION: deployedRev,
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+
+      await attestPromise;
+    } finally {
+      await stopChild(candidateServer);
+    }
+
     const evidence = JSON.parse(readFileSync(evidenceFile, "utf8")) as {
       profile: string;
       deployed_revision: string;
       submission_digest: string;
+      live_target: {
+        url: string;
+        verified_revision: string;
+        mock_interactions: { launch_redeems: number; launch_authorizes: number; webhook_replies: number };
+      };
       runner: { identity: string; devkit: { version: string; integrity: string } };
-      protocol: { version: string; integrity: string };
+      protocol: { version: string; integrity: string; trusted_external: boolean; installed_tree_sha256: string };
       vectors: { path: string; sha256: string }[];
       checks: { id: string; status: string }[];
     };
     expect(evidence.profile).toBe("atum.app-conformance-evidence/1");
-    expect(evidence.deployed_revision).toBe(`git:${headSha}`);
+    expect(evidence.deployed_revision).toBe(deployedRev);
     expect(evidence.submission_digest).toBe(report.submission_digest);
-    expect(evidence.runner.identity).toBe("ci:test-runner");
+    expect(evidence.live_target.url).toBe(deployedUrl);
+    expect(evidence.live_target.verified_revision).toBe(deployedRev);
+    expect(evidence.live_target.mock_interactions.launch_redeems).toBeGreaterThan(0);
+    expect(evidence.live_target.mock_interactions.launch_authorizes).toBeGreaterThan(0);
+    expect(evidence.live_target.mock_interactions.webhook_replies).toBeGreaterThan(0);
+    expect(evidence.runner.identity).toBe("https://ci.example.test/runs/42");
+    expect(evidence.runner.devkit.version).toBe("0.2.0");
     expect(evidence.runner.devkit.integrity).toMatch(/^sha512-/u);
     expect(evidence.protocol.version).toBe("0.2.0");
+    expect(evidence.protocol.trusted_external).toBe(true);
+    expect(evidence.protocol.installed_tree_sha256).toMatch(/^[0-9a-f]{64}$/u);
     expect(evidence.vectors.length).toBeGreaterThanOrEqual(9);
     expect(evidence.checks.filter((c) => c.status === "fail" || c.status === "unavailable")).toEqual([]);
 
-    // Handoff MUST refuse after ANY file edit (uncommitted change)
+    // P0-1 negative tests:
+    // 1. --attest MUST refuse local spawn (missing --url)
+    await expect(
+      runAsync(
+        devkitBin,
+        ["verify", "--attest", "--dir", appDir, "--deployed-revision", deployedRev, "--runner", "https://ci.example.test/runs/43"],
+        installerDir,
+      ),
+    ).rejects.toThrow();
+
+    // 2. --attest MUST refuse untrusted protocol inside appDir (invoking app-local devkit without external --trusted-protocol)
+    const appDevkitBin = join(appDir, "node_modules", ".bin", "atum-app");
+    await expect(
+      runAsync(
+        appDevkitBin,
+        ["verify", "--attest", "--dir", appDir, "--url", deployedUrl, "--deployed-revision", deployedRev, "--runner", "https://ci.example.test/runs/44"],
+        appDir,
+      ),
+    ).rejects.toThrow();
+    await expect(
+      runAsync(
+        devkitBin,
+        ["verify", "--attest", "--dir", appDir, "--url", deployedUrl, "--deployed-revision", deployedRev, "--runner", "https://ci.example.test/runs/45", "--trusted-protocol", appDir],
+        installerDir,
+      ),
+    ).rejects.toThrow();
+
+    // 3. --attest MUST refuse symlinked --out evidence path
+    const symlinkEvidencePath = join(symlinkOut, "evidence.json");
+    const mismatchPort = await allocateFreePort();
+    const mismatchServer = spawn(process.execPath, [join(appDir, "src", "server.ts")], {
+      cwd: appDir,
+      env: { ...process.env, PORT: String(mismatchPort), ATUM_APP_REVISION: "git:0000000deadbeef" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    try {
+      // Wait for healthz
+      await new Promise((r) => setTimeout(r, 400));
+      // 4. --attest MUST refuse mismatched live revision on /healthz
+      await expect(
+        runAsync(
+          devkitBin,
+          [
+            "verify",
+            "--attest",
+            "--dir",
+            appDir,
+            "--url",
+            `http://127.0.0.1:${mismatchPort}`,
+            "--deployed-revision",
+            deployedRev,
+            "--runner",
+            "https://ci.example.test/runs/46",
+            "--trusted-protocol",
+            installerDir,
+            "--out",
+            symlinkEvidencePath,
+          ],
+          installerDir,
+        ),
+      ).rejects.toThrow();
+    } finally {
+      await stopChild(mismatchServer);
+    }
+
+    // P1-4: Tampering with installed node_modules/@atum-platform/app-protocol/dist MUST be refused by handoff!
+    const protoDistFile = join(appDir, "node_modules", "@atum-platform", "app-protocol", "dist", "cjs", "index.js");
+    const origProtoDist = readFileSync(protoDistFile, "utf8");
+    writeFileSync(protoDistFile, `${origProtoDist}\n// tampered\n`);
+    expect(() => run("npm", ["run", "atum:handoff"], appDir)).toThrow();
+    writeFileSync(protoDistFile, origProtoDist);
+
+    // Handoff & --attest MUST refuse on dirty git tree (even with explicit --deployed-revision!)
     const aboutPath = join(appDir, "atum", "about.json");
     const origAbout = readFileSync(aboutPath, "utf8");
     writeFileSync(aboutPath, origAbout.replace("Alpha App", "Alpha App Edited"));
     expect(() => run("npm", ["run", "atum:handoff"], appDir)).toThrow();
+    await expect(
+      runAsync(
+        devkitBin,
+        [
+          "verify",
+          "--attest",
+          "--dir",
+          appDir,
+          "--url",
+          deployedUrl,
+          "--deployed-revision",
+          deployedRev,
+          "--runner",
+          "https://ci.example.test/runs/47",
+          "--trusted-protocol",
+          installerDir,
+        ],
+        installerDir,
+      ),
+    ).rejects.toThrow();
 
     // Handoff MUST also refuse after committing the edit without re-running atum:verify!
     commitAllInGit(appDir, "edit about without re-verify");
     expect(() => run("npm", ["run", "atum:handoff"], appDir)).toThrow();
 
-    // Doctor check passes cleanly.
+    // Doctor check passes cleanly and confirms S2 capabilities.
     const doctorOut = JSON.parse(run(appDevkitBin, ["doctor"], appDir)) as {
       ok: boolean;
+      capabilities: { l2Ready: boolean; protocolL2: boolean; adapterV2Launch: boolean; devkitL2: boolean };
       ownedFiles: { filename: string; status: string }[];
     };
     expect(doctorOut.ok).toBe(true);
+    expect(doctorOut.capabilities).toEqual({
+      protocolL2: true,
+      adapterV2Launch: true,
+      devkitL2: true,
+      l2Ready: true,
+    });
     expect(doctorOut.ownedFiles.every((f) => f.status === "intact")).toBe(true);
-  }, 120_000);
+  }, 150_000);
 
   it("supports release-archive mode and rejects tampered protocol archives", () => {
     const bootstrapReleaseDir = join(workRoot, "bootstrap-release");
@@ -702,8 +946,147 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
       expect(outC.ok).toBe(true);
       expect(outC.preservedModifiedFiles).toEqual([bootstrapManifest.packages.adapter.filename]);
       expect(readFileSync(join(replacedPath, "note.txt"), "utf8")).toBe("keep\n");
+
+      // Case D (P1-10): Registry offering a stripped adapter lacking redeemLaunch/authorizeLaunch
+      // MUST be refused by doctor --use-registry BEFORE modifying package.json!
+      const strippedAdapterDir = join(workRoot, "stripped-adapter-pkg");
+      mkdirSync(join(strippedAdapterDir, "dist"), { recursive: true });
+      writeFileSync(
+        join(strippedAdapterDir, "package.json"),
+        JSON.stringify({
+          name: "@anka-ventures/expert-atum",
+          version: "0.2.0",
+          type: "module",
+          exports: {
+            ".": "./dist/index.js",
+            "./bot-api": "./dist/bot-api.js",
+          },
+        }),
+      );
+      writeFileSync(join(strippedAdapterDir, "dist", "index.js"), "export {};\n");
+      writeFileSync(
+        join(strippedAdapterDir, "dist", "bot-api.js"),
+        "export function createAtumBotClient() { return { sendMessage() {} }; }\n",
+      );
+      const strippedPack = packDirectory(strippedAdapterDir, registryPacksDir);
+      const brokenRegistry = await startLocalRegistry([
+        {
+          name: bootstrapManifest.packages.protocol.name,
+          version: bootstrapManifest.packages.protocol.version,
+          path: regProtocol.path,
+          manifest: protocolManifest,
+        },
+        {
+          name: "@anka-ventures/expert-atum",
+          version: "0.2.0",
+          path: strippedPack.path,
+          manifest: strippedPack.manifest,
+        },
+        {
+          name: bootstrapManifest.packages.devkit.name,
+          version: bootstrapManifest.packages.devkit.version,
+          path: regDevkit.path,
+          manifest: devkitManifest,
+        },
+        {
+          name: String(runtimePack.manifest.name),
+          version: String(runtimePack.manifest.version),
+          path: runtimePack.path,
+          manifest: runtimePack.manifest,
+        },
+        {
+          name: String(zodPack.manifest.name),
+          version: String(zodPack.manifest.version),
+          path: zodPack.path,
+          manifest: zodPack.manifest,
+        },
+        {
+          name: String(nobleHashesPack.manifest.name),
+          version: String(nobleHashesPack.manifest.version),
+          path: nobleHashesPack.path,
+          manifest: nobleHashesPack.manifest,
+        },
+        {
+          name: String(specialistProtocolPack.manifest.name),
+          version: String(specialistProtocolPack.manifest.version),
+          path: specialistProtocolPack.path,
+          manifest: specialistProtocolPack.manifest,
+        },
+      ]);
+      try {
+        const appMissingExports = join(workRoot, "app-doctor-missing-s2");
+        await runAsync(
+          devkitBin,
+          ["init", appMissingExports, "--bootstrap-dir", bootstrapLocalDir, "--slug", "doctor-d", "--origin", "https://doctor-d.example.test"],
+          installerDir,
+        );
+        await runAsync("npm", ["ci", "--ignore-scripts"], appMissingExports);
+        const pkgBeforeD = readFileSync(join(appMissingExports, "package.json"), "utf8");
+        await expect(
+          runAsync(
+            join(appMissingExports, "node_modules", ".bin", "atum-app"),
+            ["doctor", "--use-registry", "--registry", brokenRegistry.url],
+            appMissingExports,
+          ),
+        ).rejects.toThrow(/redeemLaunch|authorizeLaunch/u);
+        expect(readFileSync(join(appMissingExports, "package.json"), "utf8")).toBe(pkgBeforeD);
+      } finally {
+        await brokenRegistry.close();
+      }
+
+      // Case H (S1 P2 restored): On macOS, a deny-search ACL persists across chmod during post-commit
+      // stage disposal. Conversion MUST still exit 0 with ok: true and a non-fatal cleanup warning.
+      if (process.platform === "darwin") {
+        const appAclDisposal = join(workRoot, "app-doctor-acl-disposal");
+        await runAsync(
+          devkitBin,
+          ["init", appAclDisposal, "--bootstrap-dir", bootstrapLocalDir, "--slug", "doctor-h", "--origin", "https://doctor-h.example.test"],
+          installerDir,
+        );
+        await runAsync("npm", ["ci", "--ignore-scripts"], appAclDisposal);
+        const aclNestedDir = join(appAclDisposal, "node_modules", ".acl-probe");
+        mkdirSync(aclNestedDir, { recursive: true });
+        writeFileSync(join(aclNestedDir, "nested.txt"), "acl-protected file\n");
+        const currentUser = (await runAsync("id", ["-un"], appAclDisposal)).trim();
+        await runAsync("chmod", ["+a", `user:${currentUser} deny search`, aclNestedDir], appAclDisposal);
+        try {
+          const outH = JSON.parse(
+            await runAsync(
+              join(appAclDisposal, "node_modules", ".bin", "atum-app"),
+              ["doctor", "--use-registry", "--registry", registry.url],
+              appAclDisposal,
+            ),
+          ) as {
+            ok: boolean;
+            removedOwnedFiles: string[];
+            removedVendorAtumDir: boolean;
+            warnings?: string[];
+          };
+          expect(outH.ok).toBe(true);
+          expect(outH.removedOwnedFiles).toHaveLength(3);
+          expect(outH.removedVendorAtumDir).toBe(true);
+          expect(outH.warnings?.length).toBeGreaterThan(0);
+          expect(outH.warnings?.[0]).toContain("Could not remove staging backup directory");
+          const freshCacheH = mkdtempSync(join(workRoot, "empty-cache-h-"));
+          await runAsync("npm", ["ci", "--ignore-scripts", "--cache", freshCacheH], appAclDisposal);
+          await runAsync("npm", ["run", "atum:verify"], appAclDisposal);
+        } finally {
+          for (const entry of readdirSync(appAclDisposal)) {
+            if (entry.startsWith(".atum-doctor-stage-")) {
+              const movedAclDir = join(appAclDisposal, entry, "node_modules.bak", ".acl-probe");
+              if (existsSync(movedAclDir)) {
+                await runAsync("chmod", ["-N", movedAclDir], appAclDisposal).catch(() => {});
+              }
+              rmSync(join(appAclDisposal, entry), { recursive: true, force: true });
+            }
+          }
+          if (existsSync(aclNestedDir)) {
+            await runAsync("chmod", ["-N", aclNestedDir], appAclDisposal).catch(() => {});
+          }
+        }
+      }
     } finally {
       await registry.close();
     }
-  }, 180_000);
+  }, 240_000);
 });

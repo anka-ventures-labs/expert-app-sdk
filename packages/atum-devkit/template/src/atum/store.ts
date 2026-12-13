@@ -2,12 +2,23 @@ import { randomBytes } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type { AppConfig } from "./config.ts";
 
+/**
+ * Persistence seam:
+ * This starter keeps sessions, bindings, and applied lifecycle event IDs in in-memory Maps
+ * for zero-dependency local conformance runs. Before deploying to production, replace this
+ * store implementation with durable storage (e.g. PostgreSQL / Redis) so session revocation,
+ * monotonic `link_epoch` fencing, and `appliedLifecycleEvents` replay protection survive restarts.
+ */
+
 export interface LocalBinding {
   readonly key: string;
   readonly accountId: string;
   readonly displayLabel: string;
   readonly protectedMarker: string;
   readonly pairwiseSubject?: string | undefined;
+  installationId?: string | undefined;
+  externalAccountRefHash?: string | undefined;
+  lastClaimedAt?: string | undefined;
   bindingRevision: number;
   linkEpoch: number;
   state: "linked" | "disconnected";
@@ -41,7 +52,14 @@ export interface AppliedLifecycleRecord {
   readonly eventId: string;
   readonly operation: "claim.redeemed" | "link.unlinked";
   readonly appVersionId: string;
+  readonly applied: boolean;
+  readonly linkEpoch: number;
   readonly appliedAt: string;
+}
+
+export interface LifecycleMutationResult {
+  readonly applied: boolean;
+  readonly reason: "applied" | "stale_epoch" | "account_not_found";
 }
 
 export interface AppStore {
@@ -61,7 +79,18 @@ export interface AppStore {
   activateProvisionalSession(launchId: string): ActiveSession;
   revokeProvisionalSession(launchId: string): void;
   getActiveSessionByLaunchId(launchId: string): ActiveSession | undefined;
-  disconnectByPairwiseSubject(pairwiseSubject: string, linkEpoch: number, revokedAt: string): boolean;
+  applyClaimRedeemed(params: {
+    pairwiseSubject: string;
+    installationId: string;
+    externalAccountRefHash: string;
+    linkEpoch: number;
+    occurredAt: string;
+  }): LifecycleMutationResult;
+  disconnectByPairwiseSubject(
+    pairwiseSubject: string,
+    linkEpoch: number,
+    revokedAt: string,
+  ): LifecycleMutationResult;
   readSessionFromRequest(req: IncomingMessage): RequestSessionState;
 }
 
@@ -217,23 +246,61 @@ export function createAppStore(config: AppConfig): AppStore {
     return session;
   }
 
+  function applyClaimRedeemed(params: {
+    pairwiseSubject: string;
+    installationId: string;
+    externalAccountRefHash: string;
+    linkEpoch: number;
+    occurredAt: string;
+  }): LifecycleMutationResult {
+    let foundAny = false;
+    let appliedAny = false;
+    for (const binding of bindings.values()) {
+      if (binding.pairwiseSubject !== params.pairwiseSubject) continue;
+      foundAny = true;
+      // Monotonic link_epoch fencing (spec/lifecycle/v2): only strictly higher epochs mutate state.
+      if (params.linkEpoch > binding.linkEpoch) {
+        binding.linkEpoch = params.linkEpoch;
+        binding.state = "linked";
+        binding.unlinkedAt = undefined;
+        binding.installationId = params.installationId;
+        binding.externalAccountRefHash = params.externalAccountRefHash;
+        binding.lastClaimedAt = params.occurredAt;
+        appliedAny = true;
+      }
+    }
+    if (!foundAny) {
+      return { applied: false, reason: "account_not_found" };
+    }
+    return appliedAny
+      ? { applied: true, reason: "applied" }
+      : { applied: false, reason: "stale_epoch" };
+  }
+
   function disconnectByPairwiseSubject(
     pairwiseSubject: string,
     linkEpoch: number,
     revokedAt: string,
-  ): boolean {
-    let matched = false;
+  ): LifecycleMutationResult {
+    let foundAny = false;
+    let appliedAny = false;
     for (const binding of bindings.values()) {
-      if (binding.pairwiseSubject === pairwiseSubject) {
-        if (linkEpoch >= binding.linkEpoch) {
-          binding.linkEpoch = linkEpoch;
-          binding.state = "disconnected";
-          binding.unlinkedAt = revokedAt;
-          matched = true;
-        }
+      if (binding.pairwiseSubject !== pairwiseSubject) continue;
+      foundAny = true;
+      // Monotonic link_epoch fencing: strictly higher epoch disconnects and advances epoch.
+      if (linkEpoch > binding.linkEpoch) {
+        binding.linkEpoch = linkEpoch;
+        binding.state = "disconnected";
+        binding.unlinkedAt = revokedAt;
+        appliedAny = true;
       }
     }
-    return matched;
+    if (!foundAny) {
+      return { applied: false, reason: "account_not_found" };
+    }
+    return appliedAny
+      ? { applied: true, reason: "applied" }
+      : { applied: false, reason: "stale_epoch" };
   }
 
   function readSessionFromRequest(req: IncomingMessage): RequestSessionState {
@@ -268,6 +335,7 @@ export function createAppStore(config: AppConfig): AppStore {
     activateProvisionalSession,
     revokeProvisionalSession,
     getActiveSessionByLaunchId,
+    applyClaimRedeemed,
     disconnectByPairwiseSubject,
     readSessionFromRequest,
   };

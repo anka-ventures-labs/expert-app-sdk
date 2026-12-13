@@ -9,7 +9,7 @@ Atum ecosystem apps with full Level 2 conformance (`@atum-platform/app-protocol@
 | --- | --- |
 | `atum-app init [dir] --bootstrap-dir <dir>` | Scaffold a new plain `node:http` Atum app, verify and vendor the three pre-npm bootstrap archives into `vendor/atum/`, write `vendor/atum/OWNED.json`, and generate `package-lock.json`. |
 | `atum-app verify [--url <base>]` | Run full L2 static (`S1`–`S10`, `S11` `platform_side`) and runtime (`H1`–`H8`) conformance checks against a dual-transport loopback mock Atum platform (v1 + v2 Bot API) and write strict `atum/conformance-report.json`. |
-| `atum-app verify --attest --deployed-revision <rev> [--runner <id>] [--out <file>]` | Emit independent `atum.app-conformance-evidence/1` bound to deployed revision, submission digest, runner identity, devkit/protocol integrity, and all vector SHA-256 digests (refuses if any required probe is not `pass`). |
+| `atum-app verify --attest --url <url> --deployed-revision <rev> --runner <id> [--trusted-protocol <path>] [--out <file>]` | Emit independent `atum.app-conformance-evidence/1` from an operator-controlled runner against a live deployed target, verifying its live revision, correlated mock interactions, clean git tree, trusted external protocol install, and full L2 pass set. |
 | `atum-app handoff [--out <dir>]` | Recompute every submission input hash, asset hash, vector hash, git revision/cleanliness, devkit version, and protocol version/integrity against `atum/conformance-report.json`; refuse on any mismatch or dirty tree; emit `atum/submission/` for `app-promote plan --submission`. |
 | `atum-app doctor [--use-registry]` | Verify app-local package resolution and `vendor/atum/OWNED.json` integrity, or switch vendored archives to npm registry specs safely after verification in a temporary directory. |
 
@@ -28,7 +28,7 @@ node scripts/build-devkit-bootstrap.mjs --out /tmp/atum-bootstrap --protocol-arc
 Then, in any clean directory outside the SDK checkout:
 
 ```sh
-npm install --ignore-scripts /tmp/atum-bootstrap/anka-ventures-expert-atum-devkit-0.1.0.tgz
+npm install --ignore-scripts /tmp/atum-bootstrap/anka-ventures-expert-atum-devkit-0.2.0.tgz
 npx atum-app init ./my-app --bootstrap-dir /tmp/atum-bootstrap
 cd my-app
 npm ci --ignore-scripts

@@ -80,7 +80,8 @@ export type AtumLaunchRedeemResult =
   | Result<AtumLaunchRedeemValue>
   | { readonly status: "pending"; readonly code: 503; readonly retryAfterSeconds?: number; readonly description?: string };
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+const UUID_RE =
+  /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/iu;
 const LAUNCH_CODE_RE = /^[A-Za-z0-9_-]{43,86}$/u;
 const ROUTE_ID_RE = /^[a-z][a-z0-9_-]{0,63}$/u;
 const KEY_ID_RE = /^[!-~]{1,128}$/u;
@@ -116,6 +117,24 @@ function isLaunchV2Wire(value: unknown): value is AtumLaunchV2Wire {
     && typeof obj.key_id === "string" && KEY_ID_RE.test(obj.key_id)
     && typeof obj.signature === "string" && SIGNATURE_RE.test(obj.signature)
     && typeof obj.payload_base64url === "string" && PAYLOAD_B64URL_RE.test(obj.payload_base64url);
+}
+
+function parseRetryAfterHeader(raw: string | null): number | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  // RFC 9110 delay-seconds: non-negative integer (0 and leading zeros allowed), bounded to 86400s.
+  if (/^[0-9]+$/u.test(trimmed)) {
+    const seconds = Number(trimmed);
+    return Number.isSafeInteger(seconds) && seconds >= 0 && seconds <= 86400 ? seconds : undefined;
+  }
+  // RFC 9110 HTTP-date fallback (IMF-fixdate / obsolete RFC 850 / asctime; rejects bare numbers like "-2").
+  if (!/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:,|[a-z]*,|\s)/iu.test(trimmed)) {
+    return undefined;
+  }
+  const parsedMs = Date.parse(trimmed);
+  if (!Number.isFinite(parsedMs)) return undefined;
+  const deltaSeconds = Math.max(0, Math.ceil((parsedMs - Date.now()) / 1000));
+  return deltaSeconds <= 86400 ? deltaSeconds : undefined;
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -169,11 +188,7 @@ export function createAtumBotClient(options: { token: string; fetch?: typeof fet
         headers: { "Content-Type": "application/json", ...(key && { "X-Atum-Idempotency-Key": key }) },
         body: encoded,
       });
-      const retryHeader = response.headers.get("retry-after")?.trim();
-      const parsedHeaderRetry = retryHeader && /^[1-9][0-9]{0,5}$/u.test(retryHeader)
-        ? Number.parseInt(retryHeader, 10) : undefined;
-      const retryAfterHeader = parsedHeaderRetry !== undefined && parsedHeaderRetry <= 86400
-        ? parsedHeaderRetry : undefined;
+      const retryAfterHeader = parseRetryAfterHeader(response.headers.get("retry-after"));
       let data: Record<string, unknown>;
       try {
         data = record(await response.json());
@@ -188,15 +203,16 @@ export function createAtumBotClient(options: { token: string; fetch?: typeof fet
 
   type Envelope = Awaited<ReturnType<typeof post>>;
   function success({ http, data }: Envelope) {
-    return http === 200 && data.ok === true;
+    return http === 200 && data.ok === true && Object.keys(data).length === 2 && "result" in data;
   }
 
-  function failure({ http, data }: Envelope): Failure {
+  function failure({ http, data, retryAfterHeader }: Envelope): Failure {
     if (http >= 400 && http < 500 && ![408, 409, 425].includes(http)
       && data.ok === false && data.error_code === http && typeof data.description === "string") {
       const retry = record(data.parameters).retry_after;
+      const retryAfterSeconds = revision(retry) && retry <= 86400 ? retry : retryAfterHeader;
       return { status: "rejected", code: http,
-        ...(revision(retry) && retry > 0 && retry <= 86400 && { retryAfterSeconds: retry }) };
+        ...(retryAfterSeconds !== undefined && { retryAfterSeconds }) };
     }
     return { status: "unknown" };
   }
@@ -292,7 +308,7 @@ export function createAtumBotClient(options: { token: string; fetch?: typeof fet
     // Handle 503 pending-signature explicitly BEFORE generic failure() discards retry metadata.
     if (response.http === 503) {
       const bodyRetry = record(response.data.parameters).retry_after;
-      const retryAfterSeconds = revision(bodyRetry) && bodyRetry > 0 && bodyRetry <= 86400
+      const retryAfterSeconds = revision(bodyRetry) && bodyRetry <= 86400
         ? bodyRetry
         : response.retryAfterHeader;
       return {

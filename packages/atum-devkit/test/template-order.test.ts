@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -68,9 +69,14 @@ describe("instrumented template launch order (verify-before-parse & reserve-befo
         createLaunchRuntime(
           cfg: unknown,
           store: unknown,
-          opts: { observer: { onStep(step: string): void }; retryDelayMs?: () => number },
+          opts: {
+            observer?: { onStep(step: string): void };
+            retryDelayMs?: (retryAfterSeconds: number) => number;
+            redeemBudgetMs?: number;
+          },
         ): {
           executeLaunch(params: { code: string; routeId?: string }): Promise<{ ok: boolean; status: number; error?: string }>;
+          handle(req: IncomingMessage, res: ServerResponse): Promise<void>;
         };
       };
 
@@ -264,6 +270,141 @@ describe("instrumented template launch order (verify-before-parse & reserve-befo
         "authorize",
         "activate_cookie",
       ]);
+
+      // 7. Default retry_after respects real seconds (>= 900ms for 1s) and enforces overall redeemBudgetMs
+      const realDelayRuntime = launchMod.createLaunchRuntime(cfgV2, storeV2, {});
+      const pendingReal = mock.issueV2Launch({
+        appId,
+        appVersionId,
+        botId,
+        userId,
+        bindingRevision: 2,
+        routeId: "settings",
+        audience: "https://order.example.test",
+        pendingSignatureCount: 1,
+        retryAfterSeconds: 1,
+      });
+      const t0 = Date.now();
+      const realPendingRes = await realDelayRuntime.executeLaunch({ code: pendingReal.code });
+      const elapsedRealMs = Date.now() - t0;
+      expect(realPendingRes.ok).toBe(true);
+      expect(elapsedRealMs).toBeGreaterThanOrEqual(900);
+
+      // Budget exhaustion: retry_after=30s exceeds 200ms budget -> refuses immediately without waiting 30s!
+      const tightBudgetRuntime = launchMod.createLaunchRuntime(cfgV2, storeV2, {
+        redeemBudgetMs: 200,
+      });
+      const pendingTooLong = mock.issueV2Launch({
+        appId,
+        appVersionId,
+        botId,
+        userId,
+        bindingRevision: 2,
+        routeId: "settings",
+        audience: "https://order.example.test",
+        pendingSignatureCount: 1,
+        retryAfterSeconds: 30,
+      });
+      const tBudget = Date.now();
+      const budgetRes = await tightBudgetRuntime.executeLaunch({ code: pendingTooLong.code });
+      expect(budgetRes.ok).toBe(false);
+      expect(Date.now() - tBudget).toBeLessThan(1_000);
+
+      // 8. Starter launch handler emits HttpOnly, SameSite=Lax, Path=/, Secure by default for HTTPS origin
+      const secureLaunch = mock.issueV2Launch({
+        appId,
+        appVersionId,
+        botId,
+        userId,
+        bindingRevision: 2,
+        routeId: "library",
+        audience: "https://order.example.test",
+      });
+      let capturedStatus = 0;
+      let capturedHeaders: Record<string, string | string[]> = {};
+      await realDelayRuntime.handle(
+        { method: "GET", url: `/atum/launch?code=${secureLaunch.code}`, headers: { host: "order.example.test" } } as IncomingMessage,
+        {
+          writeHead(status: number, headers: Record<string, string | string[]>) {
+            capturedStatus = status;
+            capturedHeaders = headers;
+            return this;
+          },
+          end() {
+            return this;
+          },
+        } as unknown as ServerResponse,
+      );
+      expect(capturedStatus).toBe(302);
+      const setCookie = String(capturedHeaders["Set-Cookie"] ?? "");
+      expect(setCookie).toContain("HttpOnly");
+      expect(setCookie).toContain("SameSite=Lax");
+      expect(setCookie).toContain("Path=/");
+      expect(setCookie).toContain("Secure");
+
+      // 9. Real parse-before-verify mutation (mutating ONLY JSON-parse ordering, keeping signature verification enabled!)
+      //    Must be caught by the instrumented order check!
+      const mutatedAppDir = join(workRoot, "order-app-parse-before-verify");
+      cpSync(appDir, mutatedAppDir, { recursive: true });
+      const mutatedLaunchPath = join(mutatedAppDir, "src", "atum", "launch.ts");
+      const origLaunchSrc = readFileSync(mutatedLaunchPath, "utf8");
+      const targetBlock = `      observe("verify_bytes");
+      if (!verifyLaunchSignature(appLaunchV2SigningInput(rawBytes), wireCheck.data.signature, wireCheck.data.key_id)) {
+        return { ok: false, status: 401, error: "launch_signature_invalid" };
+      }
+
+      observe("parse_payload");
+      let candidateRouteId: string;
+      try {
+        const frame = parsePreservedJsonFrame(rawBytes) as { launch?: { route_id?: unknown } };
+        candidateRouteId = AppRouteIdSchema.parse(frame?.launch?.route_id);
+      } catch {
+        return { ok: false, status: 401, error: "invalid_launch_payload" };
+      }`;
+      const swappedBlock = `      observe("parse_payload");
+      let candidateRouteId: string;
+      try {
+        const frame = parsePreservedJsonFrame(rawBytes) as { launch?: { route_id?: unknown } };
+        candidateRouteId = AppRouteIdSchema.parse(frame?.launch?.route_id);
+      } catch {
+        return { ok: false, status: 401, error: "invalid_launch_payload" };
+      }
+
+      observe("verify_bytes");
+      if (!verifyLaunchSignature(appLaunchV2SigningInput(rawBytes), wireCheck.data.signature, wireCheck.data.key_id)) {
+        return { ok: false, status: 401, error: "launch_signature_invalid" };
+      }`;
+      expect(origLaunchSrc).toContain(targetBlock);
+      writeFileSync(mutatedLaunchPath, origLaunchSrc.replace(targetBlock, swappedBlock), "utf8");
+
+      const mutatedLaunchMod = (await import(pathToFileURL(mutatedLaunchPath).href)) as typeof launchMod;
+      const mutatedSteps: string[] = [];
+      const mutatedRuntime = mutatedLaunchMod.createLaunchRuntime(cfgV2, storeV2, {
+        observer: { onStep: (s) => mutatedSteps.push(s) },
+      });
+      const badSigMalformed = mock.issueV2Launch({
+        appId,
+        appVersionId,
+        botId,
+        userId,
+        bindingRevision: 2,
+        routeId: "library",
+        audience: "https://order.example.test",
+        skipPlatformChecks: true,
+        customWire: {
+          ...valid.wire,
+          signature: `${badSigChar}${String(valid.wire.signature).slice(1)}`,
+          payload_base64url: Buffer.from("{not-valid-json", "utf8").toString("base64url"),
+        },
+      });
+      const mutatedRes = await mutatedRuntime.executeLaunch({ code: badSigMalformed.code });
+      // Signature verification stayed enabled, yet JSON parsing ran BEFORE verify_bytes!
+      expect(mutatedRes.ok).toBe(false);
+      expect(mutatedRes.error).toBe("invalid_launch_payload");
+      expect(mutatedSteps).toEqual(["redeem", "parse_payload"]);
+      expect(mutatedSteps.indexOf("parse_payload")).toBeLessThan(
+        mutatedSteps.indexOf("verify_bytes") === -1 ? Number.POSITIVE_INFINITY : mutatedSteps.indexOf("verify_bytes"),
+      );
     } finally {
       await mock.close();
     }

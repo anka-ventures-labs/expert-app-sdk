@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readFileSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { ADAPTER_PACKAGE_NAME, DEVKIT_PACKAGE_NAME, PROTOCOL_PACKAGE_NAME } from "./protocol.js";
 
@@ -220,6 +220,8 @@ export interface ProtocolProvenance {
   readonly integrity: string | null;
   readonly archiveSha256: string | null;
   readonly tarSha256: string | null;
+  readonly archivePath: string | null;
+  readonly lockIntegrityMismatch: boolean;
   readonly mode: "release" | "local-pack" | "registry" | "unknown";
   readonly resolved: string | null;
 }
@@ -234,6 +236,150 @@ function readRegularJson(filePath: string): unknown {
   }
 }
 
+/**
+ * Minimal ustar reader for verifying installed `node_modules/@atum-platform/app-protocol`
+ * files byte-for-byte against a local `.tgz` archive.
+ */
+export function readTgzPackageEntries(tgzBytes: Buffer): Map<string, Buffer> {
+  const tar = gunzipSync(tgzBytes);
+  const entries = new Map<string, Buffer>();
+  const field = (header: Buffer, start: number, length: number) =>
+    header.subarray(start, start + length).toString("utf8").replace(/\0.*$/su, "");
+  for (let offset = 0; offset + 512 <= tar.length;) {
+    const header = tar.subarray(offset, offset + 512);
+    if (header.every((byte) => byte === 0)) break;
+    const prefix = field(header, 345, 155);
+    const rawPath = prefix ? `${prefix}/${field(header, 0, 100)}` : field(header, 0, 100);
+    const type = field(header, 156, 1);
+    const size = Number.parseInt(field(header, 124, 12).trim(), 8);
+    if ((type !== "0" && type !== "") || !rawPath.startsWith("package/") || rawPath.includes("..")) {
+      throw new Error(`Unexpected tarball entry ${JSON.stringify(rawPath)} (type ${JSON.stringify(type)})`);
+    }
+    const name = rawPath.slice("package/".length);
+    if (entries.has(name)) {
+      throw new Error(`Duplicate tarball entry ${name}`);
+    }
+    entries.set(name, Buffer.from(tar.subarray(offset + 512, offset + 512 + size)));
+    offset += 512 + Math.ceil(size / 512) * 512;
+  }
+  return entries;
+}
+
+/**
+ * Computes a deterministic SHA-512 SRI digest over all regular files inside a package
+ * installation (`package.json`, `dist/**`, `vectors/**`), rejecting symlinks/non-regular files.
+ */
+export function hashInstalledPackageTree(packageRootDir: string): {
+  readonly fileCount: number;
+  readonly treeSha256: string;
+  readonly treeIntegrity: string;
+  readonly files: ReadonlyMap<string, { readonly sha256: string; readonly bytes: number }>;
+} {
+  const root = resolve(packageRootDir);
+  const files = new Map<string, { readonly sha256: string; readonly bytes: number }>();
+
+  function walkDir(dir: string): void {
+    const names = readdirSync(dir).sort();
+    for (const name of names) {
+      const fullPath = join(dir, name);
+      const rel = relative(root, fullPath).split("\\").join("/");
+      if (rel === "node_modules" || rel.startsWith("node_modules/")) continue;
+      const st = lstatSync(fullPath);
+      if (st.isSymbolicLink()) {
+        throw new Error(`Refusing symlink inside installed package tree: ${fullPath}`);
+      }
+      if (st.isDirectory()) {
+        walkDir(fullPath);
+      } else if (st.isFile()) {
+        const bytes = readFileSync(fullPath);
+        files.set(rel, { sha256: sha256Hex(bytes), bytes: bytes.byteLength });
+      } else {
+        throw new Error(`Refusing non-regular file inside installed package tree: ${fullPath}`);
+      }
+    }
+  }
+
+  walkDir(root);
+  const canonicalLines = [...files.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([rel, info]) => `${rel}:${info.bytes}:${info.sha256}\n`)
+    .join("");
+  const manifestBuf = Buffer.from(canonicalLines, "utf8");
+  return {
+    fileCount: files.size,
+    treeSha256: sha256Hex(manifestBuf),
+    treeIntegrity: sha512Integrity(manifestBuf),
+    files,
+  };
+}
+
+/**
+ * Verifies installed `@atum-platform/app-protocol` files on disk against a local archive
+ * (when present) and/or against `reference.json` `reviewedArchive.files` (when provided).
+ */
+export function verifyInstalledProtocolIntegrity(options: {
+  readonly protocolPackageDir: string;
+  readonly archivePath?: string | null | undefined;
+  readonly referencePath?: string | null | undefined;
+}): {
+  readonly treeSha256: string;
+  readonly treeIntegrity: string;
+  readonly fileCount: number;
+} {
+  const tree = hashInstalledPackageTree(options.protocolPackageDir);
+
+  if (options.archivePath) {
+    const archiveStat = lstatSync(options.archivePath);
+    if (archiveStat.isSymbolicLink() || !archiveStat.isFile()) {
+      throw new Error(`Protocol archive is not a regular file: ${options.archivePath}`);
+    }
+    const entries = readTgzPackageEntries(readFileSync(options.archivePath));
+    for (const [name, expectedBytes] of entries.entries()) {
+      const installed = tree.files.get(name);
+      if (!installed) {
+        throw new Error(`Installed @atum-platform/app-protocol is missing file from archive: ${name}`);
+      }
+      const expectedSha = sha256Hex(expectedBytes);
+      if (installed.bytes !== expectedBytes.byteLength || installed.sha256 !== expectedSha) {
+        throw new Error(
+          `Installed @atum-platform/app-protocol file ${name} does not match archive bytes (tampered node_modules).`,
+        );
+      }
+    }
+    for (const installedRel of tree.files.keys()) {
+      if (!entries.has(installedRel)) {
+        throw new Error(
+          `Installed @atum-platform/app-protocol contains unexpected extra file not in archive: ${installedRel}`,
+        );
+      }
+    }
+  }
+
+  if (options.referencePath) {
+    const ref = JSON.parse(readFileSync(options.referencePath, "utf8")) as {
+      reviewedArchive?: { files?: Record<string, { size: number; sha256: string }> };
+    };
+    const expectedFiles = ref.reviewedArchive?.files ?? {};
+    for (const [name, pin] of Object.entries(expectedFiles)) {
+      const installed = tree.files.get(name);
+      if (!installed) {
+        throw new Error(`Installed @atum-platform/app-protocol is missing reviewed file: ${name}`);
+      }
+      if (installed.bytes !== pin.size || installed.sha256 !== pin.sha256) {
+        throw new Error(
+          `Installed @atum-platform/app-protocol file ${name} does not match reference.json reviewed digest.`,
+        );
+      }
+    }
+  }
+
+  return {
+    treeSha256: tree.treeSha256,
+    treeIntegrity: tree.treeIntegrity,
+    fileCount: tree.fileCount,
+  };
+}
+
 function annotateLocalFileProtocol(
   resolvedAppDir: string,
   resolvedFileSpec: string,
@@ -244,53 +390,65 @@ function annotateLocalFileProtocol(
     .replace(/\\/gu, "/")
     .replace(/^\.\//u, "");
 
-  let owned: OwnedVendorManifest | null = null;
-  try {
-    owned = readOwnedVendorManifest(resolvedAppDir);
-  } catch {
-    owned = null;
-  }
-
-  if (owned && relPath.startsWith("vendor/atum/")) {
-    const filename = relPath.slice("vendor/atum/".length);
-    const ownedEntry = owned.files[filename];
-    if (
-      ownedEntry &&
-      ownedEntry.name === PROTOCOL_PACKAGE_NAME &&
-      (lockIntegrity === null || lockIntegrity === ownedEntry.integrity)
-    ) {
-      return {
-        integrity: lockIntegrity ?? ownedEntry.integrity,
-        archiveSha256: ownedEntry.sha256,
-        tarSha256: ownedEntry.tarSha256 ?? null,
-        mode: ownedEntry.mode ?? owned.protocol_mode,
-        resolved: resolvedFileSpec,
-      };
-    }
-  }
-
+  // ALWAYS read and SHA-256 / SHA-512 hash the actual archive bytes on disk.
+  // Never trust OWNED.json or lockfile metadata without reading the real tarball bytes!
   let archiveSha256: string | null = null;
   let tarSha256: string | null = null;
-  let computedIntegrity: string | null = lockIntegrity;
+  let actualIntegrity: string | null = null;
+  let archivePath: string | null = null;
   try {
     const candidatePath = resolve(resolvedAppDir, relPath);
     const stat = lstatSync(candidatePath);
-    if (stat.isFile()) {
+    if (!stat.isSymbolicLink() && stat.isFile()) {
       const bytes = readFileSync(candidatePath);
+      archivePath = candidatePath;
       archiveSha256 = sha256Hex(bytes);
       tarSha256 = sha256Hex(gunzipSync(bytes));
-      if (!computedIntegrity) computedIntegrity = sha512Integrity(bytes);
+      actualIntegrity = sha512Integrity(bytes);
     }
   } catch {
     archiveSha256 = null;
     tarSha256 = null;
+    actualIntegrity = null;
+    archivePath = null;
+  }
+
+  const lockIntegrityMismatch = Boolean(
+    lockIntegrity !== null && actualIntegrity !== null && lockIntegrity !== actualIntegrity,
+  );
+
+  // Only consult OWNED.json to recognize verified "release" mode when ALL recomputed
+  // archive digests (SHA-256, SHA-512 integrity, tar SHA-256) match OWNED.json verbatim.
+  let mode: "release" | "local-pack" = "local-pack";
+  if (archiveSha256 && actualIntegrity && !lockIntegrityMismatch && relPath.startsWith("vendor/atum/")) {
+    let owned: OwnedVendorManifest | null = null;
+    try {
+      owned = readOwnedVendorManifest(resolvedAppDir);
+    } catch {
+      owned = null;
+    }
+    if (owned) {
+      const filename = relPath.slice("vendor/atum/".length);
+      const ownedEntry = owned.files[filename];
+      if (
+        ownedEntry &&
+        ownedEntry.name === PROTOCOL_PACKAGE_NAME &&
+        ownedEntry.sha256 === archiveSha256 &&
+        ownedEntry.integrity === actualIntegrity &&
+        (ownedEntry.tarSha256 === undefined || ownedEntry.tarSha256 === tarSha256)
+      ) {
+        mode = ownedEntry.mode ?? owned.protocol_mode;
+      }
+    }
   }
 
   return {
-    integrity: computedIntegrity,
+    integrity: actualIntegrity,
     archiveSha256,
     tarSha256,
-    mode: "local-pack",
+    archivePath,
+    lockIntegrityMismatch,
+    mode,
     resolved: resolvedFileSpec,
   };
 }
@@ -359,6 +517,8 @@ export function resolveProtocolProvenance(appDir: string): ProtocolProvenance {
         integrity,
         archiveSha256: null,
         tarSha256: null,
+        archivePath: null,
+        lockIntegrityMismatch: false,
         mode: "registry",
         resolved,
       };
@@ -374,6 +534,8 @@ export function resolveProtocolProvenance(appDir: string): ProtocolProvenance {
       integrity,
       archiveSha256: null,
       tarSha256: null,
+      archivePath: null,
+      lockIntegrityMismatch: false,
       mode: "registry",
       resolved: null,
     };
@@ -389,6 +551,8 @@ export function resolveProtocolProvenance(appDir: string): ProtocolProvenance {
     integrity: null,
     archiveSha256: null,
     tarSha256: null,
+    archivePath: null,
+    lockIntegrityMismatch: false,
     mode: "unknown",
     resolved: null,
   };

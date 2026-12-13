@@ -19,6 +19,8 @@ import type { AppConfig } from "./config.ts";
 import { SESSION_COOKIE_NAME, type ActiveSession, type AppStore } from "./store.ts";
 
 const BOT_API_PRODUCTION_ORIGIN = "https://api.atumplatform.com";
+const DEFAULT_REDEEM_BUDGET_MS = 10_000;
+const V1_REQUEST_TIMEOUT_MS = 5_000;
 
 export type LaunchExecutionStep =
   | "redeem"
@@ -39,6 +41,7 @@ export interface LaunchRuntimeOptions {
   readonly observer?: LaunchObserver | undefined;
   readonly now?: (() => Date) | undefined;
   readonly retryDelayMs?: ((retryAfterSeconds: number) => number) | undefined;
+  readonly redeemBudgetMs?: number | undefined;
 }
 
 export interface LaunchOutcome {
@@ -89,6 +92,49 @@ function buildKeyRing(rawMap: ReadonlyMap<string, string>): ReadonlyMap<string, 
   return keys;
 }
 
+function parseRetryAfterSeconds(raw: string | null): number {
+  const trimmed = raw?.trim();
+  if (!trimmed) return 1;
+  if (/^[0-9]+$/u.test(trimmed)) {
+    const parsed = Number(trimmed);
+    if (Number.isSafeInteger(parsed) && parsed >= 0 && parsed <= 86_400) {
+      return parsed;
+    }
+  }
+  if (/^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:,|[a-z]*,|\s)/iu.test(trimmed)) {
+    const parsedMs = Date.parse(trimmed);
+    if (Number.isFinite(parsedMs)) {
+      return Math.min(86_400, Math.max(0, Math.ceil((parsedMs - Date.now()) / 1_000)));
+    }
+  }
+  return 1;
+}
+
+function shouldEmitSecureCookie(config: AppConfig, req: IncomingMessage): boolean {
+  const forwardedProtoRaw = req.headers["x-forwarded-proto"];
+  const forwardedProto = (Array.isArray(forwardedProtoRaw) ? forwardedProtoRaw[0] : forwardedProtoRaw)
+    ?.split(",")[0]
+    ?.trim()
+    .toLowerCase();
+  if (forwardedProto === "https") return true;
+
+  if (!config.allowInsecureLoopbackCookie) {
+    // Production default: Atum apps run on canonical HTTPS origins and MUST emit Secure cookies.
+    return config.appOrigin.startsWith("https://");
+  }
+
+  const hostRaw = req.headers.host;
+  const host = (Array.isArray(hostRaw) ? hostRaw[0] : hostRaw)?.trim().toLowerCase() ?? "";
+  const isLoopbackHost =
+    host === "127.0.0.1" ||
+    host.startsWith("127.0.0.1:") ||
+    host === "localhost" ||
+    host.startsWith("localhost:") ||
+    host === "[::1]" ||
+    host.startsWith("[::1]:");
+  return !isLoopbackHost;
+}
+
 function writeJsonRefusal(res: ServerResponse, status: number, error: string, message: string): void {
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
@@ -125,9 +171,12 @@ export function createLaunchRuntime(
     }
   };
 
+  const redeemBudgetMs = options.redeemBudgetMs ?? DEFAULT_REDEEM_BUDGET_MS;
+
   async function redeemV2(code: string, routeId?: string): Promise<unknown | null> {
     const idempotencyKey = randomUUID();
     const maxAttempts = 4;
+    const deadlineMs = Date.now() + redeemBudgetMs;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       observe("redeem");
       const result = await botClient.redeemLaunch({
@@ -139,10 +188,17 @@ export function createLaunchRuntime(
       });
       if (result.status === "pending" && result.code === 503) {
         if (attempt === maxAttempts) return null;
+        const retryAfterSeconds = result.retryAfterSeconds ?? 1;
         const delayMs = options.retryDelayMs
-          ? options.retryDelayMs(result.retryAfterSeconds ?? 1)
-          : Math.min((result.retryAfterSeconds ?? 1) * 50, 250);
-        await new Promise((r) => setTimeout(r, delayMs));
+          ? options.retryDelayMs(retryAfterSeconds)
+          : retryAfterSeconds * 1_000;
+        const remainingMs = deadlineMs - Date.now();
+        if (delayMs > remainingMs || remainingMs <= 0) {
+          return null;
+        }
+        if (delayMs > 0) {
+          await new Promise((r) => setTimeout(r, delayMs));
+        }
         continue;
       }
       if (result.status === "accepted" && result.value.outcome === "redeemed") {
@@ -159,6 +215,7 @@ export function createLaunchRuntime(
     const baseFetch = options.fetch ?? fetch;
     const url = `${config.launchV1TransportUrl.replace(/\/+$/u, "")}/api/platform/apps/launch/redeem`;
     const maxAttempts = 4;
+    const deadlineMs = Date.now() + redeemBudgetMs;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
       observe("redeem");
       let response: Response;
@@ -167,6 +224,7 @@ export function createLaunchRuntime(
           method: "POST",
           redirect: "error",
           cache: "no-store",
+          signal: AbortSignal.timeout(V1_REQUEST_TIMEOUT_MS),
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${config.launchV1BearerToken}`,
@@ -182,11 +240,17 @@ export function createLaunchRuntime(
       }
       if (response.status === 503) {
         if (attempt === maxAttempts) return null;
-        const retryHeader = Number.parseInt(response.headers.get("retry-after") ?? "1", 10);
+        const retryAfterSeconds = parseRetryAfterSeconds(response.headers.get("retry-after"));
         const delayMs = options.retryDelayMs
-          ? options.retryDelayMs(Number.isFinite(retryHeader) && retryHeader > 0 ? retryHeader : 1)
-          : 50;
-        await new Promise((r) => setTimeout(r, delayMs));
+          ? options.retryDelayMs(retryAfterSeconds)
+          : retryAfterSeconds * 1_000;
+        const remainingMs = deadlineMs - Date.now();
+        if (delayMs > remainingMs || remainingMs <= 0) {
+          return null;
+        }
+        if (delayMs > 0) {
+          await new Promise((r) => setTimeout(r, delayMs));
+        }
         continue;
       }
       if (response.status !== 200) return null;
@@ -208,6 +272,7 @@ export function createLaunchRuntime(
         method: "POST",
         redirect: "error",
         cache: "no-store",
+        signal: AbortSignal.timeout(V1_REQUEST_TIMEOUT_MS),
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${config.launchV1BearerToken}`,
@@ -394,6 +459,7 @@ export function createLaunchRuntime(
         launchId: verifiedLaunchId,
         bindingKey,
         routeId: verifiedRouteId,
+        ttlMs: config.sessionTtlMs,
       });
 
       // Step 5: Call authorizeLaunch (v2) or /api/platform/apps/launch/session (v1).
@@ -451,9 +517,10 @@ export function createLaunchRuntime(
       return;
     }
 
+    const secureAttr = shouldEmitSecureCookie(config, req) ? "; Secure" : "";
     res.writeHead(302, {
       Location: outcome.redirectTo,
-      "Set-Cookie": `${SESSION_COOKIE_NAME}=${outcome.session.sessionId}; Path=/; HttpOnly; SameSite=Lax`,
+      "Set-Cookie": `${SESSION_COOKIE_NAME}=${outcome.session.sessionId}; Path=/; HttpOnly; SameSite=Lax${secureAttr}`,
       "Cache-Control": "no-store",
     });
     res.end();

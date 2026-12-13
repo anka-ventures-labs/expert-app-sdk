@@ -391,10 +391,14 @@ function checkS4(appDir: string, protocol: ResolvedProtocolInfo): CheckResult {
   };
 }
 
+export type BotTransportMode = "bot_api" | "legacy_turn" | "none";
+
 function checkS5(
   appDir: string,
   surfaceWithoutOrigin: Record<string, unknown> | null,
   launch: ParsedLaunchDecl | null,
+  openRouteId: string | null,
+  transportMode: BotTransportMode | null,
   protocol: ResolvedProtocolInfo,
 ): { result: CheckResult; manage: ParsedManageDecl | null } {
   if (
@@ -443,23 +447,47 @@ function checkS5(
     };
   }
 
-  const openRouteId = "chat";
+  const errors: string[] = [];
   const desktopRoutes = protocol.api.projectAppSurfaceRoutes(surfaceCheck.data, {
     reviewed: false,
     sessionRouteIds: launch.session_route_ids,
   });
-  const routeCheck = protocol.api.appManageSchemaForRoutes(desktopRoutes, openRouteId).safeParse(loaded.value);
-  const errors: string[] = [];
-  if (!routeCheck.success) {
-    errors.push(...formatZodError(routeCheck.error));
+  const desktopCheck = protocol.api.appManageSchemaForRoutes(desktopRoutes, openRouteId).safeParse(loaded.value);
+  if (!desktopCheck.success) {
+    errors.push(...formatZodError(desktopCheck.error).map((m) => `desktop: ${m}`));
   }
 
-  const panelMenu = (surfaceCheck.data as { panel_menu: { id: string; ios_route?: { id: string } }[] }).panel_menu;
+  const surfaceObj = surfaceCheck.data as {
+    panel_menu: { id: string; ios_route?: { id: string } }[];
+    ios_non_commerce_route_ids?: string[];
+  };
+  let checkedReviewedProjection = false;
+  if (surfaceObj.ios_non_commerce_route_ids) {
+    checkedReviewedProjection = true;
+    const reviewedRoutes = protocol.api.projectAppSurfaceRoutes(surfaceCheck.data, {
+      reviewed: true,
+      sessionRouteIds: launch.session_route_ids,
+    });
+    const reviewedCheck = protocol.api.appManageSchemaForRoutes(reviewedRoutes, openRouteId).safeParse(loaded.value);
+    if (!reviewedCheck.success) {
+      errors.push(...formatZodError(reviewedCheck.error).map((m) => `reviewed: ${m}`));
+    }
+  }
+
   const variantByParent = new Map<string, string>();
-  for (const item of panelMenu) {
+  for (const item of surfaceObj.panel_menu) {
     if (item.ios_route) variantByParent.set(item.id, item.ios_route.id);
   }
   const sessionSet = new Set(launch.session_route_ids);
+  const hasAnyManageRole = Boolean(manageData.account_route_id || manageData.settings_route_id);
+
+  // Plan §3.5 / §4.3 S5: For a Bot API app, manage roles REQUIRE atum.app-launch/2.
+  if (transportMode === "bot_api" && hasAnyManageRole && launch.profile !== "atum.app-launch/2") {
+    errors.push(
+      `Bot API transport with manage roles requires launch profile atum.app-launch/2 (found ${launch.profile})`,
+    );
+  }
+
   for (const [role, routeId] of [
     ["account_route_id", manageData.account_route_id],
     ["settings_route_id", manageData.settings_route_id],
@@ -472,7 +500,7 @@ function checkS5(
       errors.push(`${role} (${routeId}) must be listed in launch.session_route_ids`);
     }
     const variantId = variantByParent.get(routeId);
-    if (launch.profile === "atum.app-launch/2" && variantId && !sessionSet.has(variantId)) {
+    if ((launch.profile === "atum.app-launch/2" || transportMode === "bot_api") && variantId && !sessionSet.has(variantId)) {
       errors.push(`v2 launch must include ${role} iOS variant ${variantId} in launch.session_route_ids`);
     }
   }
@@ -501,12 +529,23 @@ function checkS5(
     };
   }
 
+  const operatorNotes: string[] = [];
+  if (!openRouteId) operatorNotes.push("open_route operator-dependent");
+  if (!transportMode) operatorNotes.push("transport operator-dependent");
+  const noteSuffix = operatorNotes.length > 0 ? ` [${operatorNotes.join("; ")}]` : "";
+
   return {
     result: {
       id: "S5",
       level: "L2",
       status: "pass",
-      summary: `manage.json roles verified against desktop routes, launch (${launch.profile}), and ${manageVec!.cases.length} frozen vectors.`,
+      summary: `manage.json roles verified against desktop${checkedReviewedProjection ? " & reviewed" : ""} routes, launch (${launch.profile}${transportMode ? `, transport=${transportMode}` : ""}), and ${manageVec!.cases.length} frozen vectors${noteSuffix}.`,
+      details: {
+        open_route_id: openRouteId,
+        transport_mode: transportMode,
+        checked_reviewed_projection: checkedReviewedProjection,
+        operator_dependent: operatorNotes,
+      },
     },
     manage: parsedManage,
   };
@@ -521,13 +560,39 @@ function checkS6(
     return { id: "S6", level: "L2", status: "unavailable", summary: `${NEEDS_PROTOCOL_020_REASON} (look pack)` };
   }
 
+  const errors: string[] = [];
+
+  // Always replay frozen unsafe SVG vectors from look-pack-v1.json (even if optional look pack is omitted).
+  const lookVec = protocol.vectorsByName["look-pack-v1.json"]?.data as
+    | { svg_unsafe_cases?: { cases?: { name: string; svg: string }[] } }
+    | undefined;
+  const unsafeCases = lookVec?.svg_unsafe_cases?.cases ?? [];
+  if (unsafeCases.length === 0) {
+    errors.push("Missing frozen vectors/look-pack-v1.json unsafe SVG cases");
+  } else {
+    for (const c of unsafeCases) {
+      if (protocol.api.sanitizeLookPackSvg(c.svg).success) {
+        errors.push(`Frozen unsafe SVG vector was accepted: ${c.name}`);
+      }
+    }
+  }
+
   const lookSubPath = join(resolve(appDir), "atum", "look", "submission.json");
   if (!existsSync(lookSubPath)) {
+    if (errors.length > 0) {
+      return {
+        id: "S6",
+        level: "L2",
+        status: "fail",
+        summary: `Look pack vector check failed: ${errors[0]}`,
+        details: { errors },
+      };
+    }
     return {
       id: "S6",
       level: "L2",
       status: "pass",
-      summary: "No look pack declared (optional); unsafe SVG vectors replayed.",
+      summary: `No optional look pack declared; replayed ${unsafeCases.length} frozen unsafe SVG vectors.`,
     };
   }
 
@@ -537,8 +602,6 @@ function checkS6(
   }
 
   const assetsMap: Record<string, { bytes: Uint8Array }> = {};
-  const errors: string[] = [];
-
   for (const asset of assembled?.lookAssets ?? []) {
     assetsMap[asset.file] = { bytes: asset.rawBytes };
     if (asset.file.toLowerCase().endsWith(".svg")) {
@@ -562,21 +625,6 @@ function checkS6(
         continue;
       }
       errors.push(`${problem.reason} at ${problem.path || "(root)"}: ${problem.detail ?? "failed"}`);
-    }
-  }
-
-  // Replay frozen unsafe SVG vectors from look-pack-v1.json
-  const lookVec = protocol.vectorsByName["look-pack-v1.json"]?.data as
-    | { svg_unsafe_cases?: { cases?: { name: string; svg: string }[] } }
-    | undefined;
-  const unsafeCases = lookVec?.svg_unsafe_cases?.cases ?? [];
-  if (unsafeCases.length === 0) {
-    errors.push("Missing frozen vectors/look-pack-v1.json unsafe SVG cases");
-  } else {
-    for (const c of unsafeCases) {
-      if (protocol.api.sanitizeLookPackSvg(c.svg).success) {
-        errors.push(`Frozen unsafe SVG vector was accepted: ${c.name}`);
-      }
     }
   }
 
@@ -666,11 +714,62 @@ function checkS7(
       id: "S7",
       level: "L1",
       status: "pass",
-      summary: `launch.json (${parsed!.profile}, ${parsed!.path}) covers ${sessionRouteIds.length} declared session route(s).`,
+      summary: `Static consistency: launch.json (${parsed!.profile}, ${parsed!.path}) lists ${sessionRouteIds.length} declared route(s) present in surface.json (server-side session enforcement is verified at runtime by H1/H3).`,
       details: { profile: parsed!.profile, path: parsed!.path, session_route_ids: sessionRouteIds },
     },
     launch: parsed,
   };
+}
+
+interface ParsedMarkdownTable {
+  readonly headers: readonly string[];
+  readonly rows: readonly (readonly string[])[];
+}
+
+function splitMarkdownRow(line: string): string[] {
+  const trimmed = line.trim();
+  const inner = trimmed.startsWith("|") && trimmed.endsWith("|")
+    ? trimmed.slice(1, -1)
+    : trimmed;
+  return inner.split("|").map((cell) => cell.trim());
+}
+
+function parseMarkdownTables(lines: readonly string[]): ParsedMarkdownTable[] {
+  const tables: ParsedMarkdownTable[] = [];
+  for (let i = 0; i < lines.length - 1; i += 1) {
+    const headerLine = (lines[i] ?? "").trim();
+    const sepLine = (lines[i + 1] ?? "").trim();
+    if (
+      !headerLine.startsWith("|") ||
+      !headerLine.endsWith("|") ||
+      !/^\|(?:\s*:?-{3,}:?\s*\|)+$/u.test(sepLine)
+    ) {
+      continue;
+    }
+    const headers = splitMarkdownRow(headerLine).map((h) => h.toLowerCase());
+    const sepCols = splitMarkdownRow(sepLine);
+    if (headers.length === 0 || sepCols.length !== headers.length) continue;
+
+    const rows: string[][] = [];
+    let j = i + 2;
+    while (j < lines.length) {
+      const rowLine = (lines[j] ?? "").trim();
+      if (!rowLine.startsWith("|") || !rowLine.endsWith("|")) break;
+      if (/^\|(?:\s*:?-{3,}:?\s*\|)+$/u.test(rowLine)) break;
+      const cells = splitMarkdownRow(rowLine);
+      if (cells.length >= headers.length) {
+        rows.push(cells);
+      }
+      j += 1;
+    }
+    tables.push({ headers, rows });
+    i = j - 1;
+  }
+  return tables;
+}
+
+function stripBackticks(value: string): string {
+  return value.trim().replace(/^`+|`+$/gu, "").trim();
 }
 
 function checkS8(appDir: string, routes: readonly ParsedRouteDecl[] | null): CheckResult {
@@ -679,25 +778,66 @@ function checkS8(appDir: string, routes: readonly ParsedRouteDecl[] | null): Che
     return { id: "S8", level: "L1", status: "fail", summary: loaded.error };
   }
   const lines = loaded.content.split(/\r?\n/u);
-  const tableRows = lines
-    .map((line) => line.trim())
-    .filter((line) => line.startsWith("|") && line.endsWith("|"))
-    .filter((line) => !/^\|[\s|:-]+\|$/u.test(line));
 
   if (!routes || routes.length === 0) {
     return { id: "S8", level: "L1", status: "fail", summary: "Cannot verify inventory.md because surface.json routes failed to parse." };
   }
 
-  const missingRoutes: string[] = [];
-  for (const route of routes) {
-    const found = tableRows.some((row) => {
-      const cells = row
-        .slice(1, -1)
-        .split("|")
-        .map((cell) => cell.trim().replace(/^`|`$/gu, ""));
-      return cells.includes(route.id);
-    });
-    if (!found) missingRoutes.push(route.id);
+  const tables = parseMarkdownTables(lines);
+  // Find the declared-routes table with an explicit Route ID column and a placement/disposition column.
+  const routeTable = tables.find((t) => {
+    const hasRouteCol = t.headers.some((h) => /^route(?:\s+id)?$/u.test(h));
+    const hasDispositionCol = t.headers.some((h) =>
+      /(?:placement|disposition|required\s+account\s+state)/u.test(h),
+    );
+    return hasRouteCol && hasDispositionCol;
+  });
+
+  const errors: string[] = [];
+  if (!routeTable) {
+    errors.push(
+      'inventory.md must contain a Markdown table with a "Route ID" column and an "Atum placement" / "Disposition" column',
+    );
+  } else {
+    const routeIdCol = routeTable.headers.findIndex((h) => /^route(?:\s+id)?$/u.test(h));
+    const dispositionCol = routeTable.headers.findIndex((h) =>
+      /(?:atum\s+placement|placement|disposition)/u.test(h),
+    );
+    const pathCol = routeTable.headers.findIndex((h) => /^path$/u.test(h));
+
+    const rowByRouteId = new Map<string, readonly string[]>();
+    for (const row of routeTable.rows) {
+      const idCell = stripBackticks(row[routeIdCol] ?? "");
+      if (idCell) {
+        rowByRouteId.set(idCell, row);
+      }
+    }
+
+    const missingRoutes: string[] = [];
+    for (const route of routes) {
+      const row = rowByRouteId.get(route.id);
+      if (!row) {
+        missingRoutes.push(route.id);
+        continue;
+      }
+      if (dispositionCol >= 0) {
+        const disp = stripBackticks(row[dispositionCol] ?? "");
+        if (!disp || disp === "-" || disp === "—") {
+          errors.push(`inventory.md row for route ${JSON.stringify(route.id)} has empty placement/disposition column`);
+        }
+      }
+      if (pathCol >= 0) {
+        const listedPath = stripBackticks(row[pathCol] ?? "");
+        if (listedPath && listedPath !== route.path) {
+          errors.push(
+            `inventory.md row for route ${JSON.stringify(route.id)} lists path ${JSON.stringify(listedPath)} instead of declared ${JSON.stringify(route.path)}`,
+          );
+        }
+      }
+    }
+    if (missingRoutes.length > 0) {
+      errors.push(`Routes missing from inventory.md Route ID column: ${missingRoutes.join(", ")}`);
+    }
   }
 
   const heldBackHeadingIndex = lines.findIndex((line) =>
@@ -705,24 +845,41 @@ function checkS8(appDir: string, routes: readonly ParsedRouteDecl[] | null): Che
   );
   let hasHeldBackEntry = false;
   if (heldBackHeadingIndex >= 0) {
+    const sectionLines: string[] = [];
     for (let i = heldBackHeadingIndex + 1; i < lines.length; i += 1) {
       const trimmed = (lines[i] ?? "").trim();
       if (/^#{1,6}\s+/u.test(trimmed)) break;
-      if (trimmed === "" || /^\|[\s|:-]+\|$/u.test(trimmed)) continue;
-      if (/^\|\s*destination\b/iu.test(trimmed)) continue;
-      if (trimmed.startsWith("|") || trimmed.startsWith("-") || trimmed.startsWith("*") || trimmed.length >= 12) {
-        hasHeldBackEntry = true;
-        break;
+      sectionLines.push(lines[i] ?? "");
+    }
+    const heldBackTables = parseMarkdownTables(sectionLines);
+    for (const table of heldBackTables) {
+      if (table.headers.length >= 2) {
+        for (const row of table.rows) {
+          const dest = stripBackticks(row[0] ?? "");
+          const reason = stripBackticks(row[1] ?? "");
+          if (dest.length > 0 && reason.length >= 6) {
+            hasHeldBackEntry = true;
+            break;
+          }
+        }
+      }
+      if (hasHeldBackEntry) break;
+    }
+    if (!hasHeldBackEntry) {
+      for (const line of sectionLines) {
+        const trimmed = line.trim();
+        if (/^[-*]\s+\S+.*:\s*\S+/u.test(trimmed) || /^[-*]\s+\S{3,}\s+—\s+\S+/u.test(trimmed)) {
+          hasHeldBackEntry = true;
+          break;
+        }
       }
     }
   }
 
-  const errors: string[] = [];
-  if (missingRoutes.length > 0) {
-    errors.push(`Routes missing from inventory.md table: ${missingRoutes.join(", ")}`);
-  }
   if (!hasHeldBackEntry) {
-    errors.push('inventory.md must include a "Held back" / "Omitted" section listing held-back destinations and reasons');
+    errors.push(
+      'inventory.md must include a "Held back" / "Omitted" section listing held-back destinations and their reasons',
+    );
   }
 
   if (errors.length > 0) {
@@ -732,7 +889,7 @@ function checkS8(appDir: string, routes: readonly ParsedRouteDecl[] | null): Che
     id: "S8",
     level: "L1",
     status: "pass",
-    summary: `inventory.md lists all ${routes.length} declared route(s) and documents held-back destinations.`,
+    summary: `inventory.md table maps all ${routes.length} declared route(s) to dispositions/paths and documents held-back destinations.`,
   };
 }
 
@@ -740,6 +897,7 @@ function checkS9(
   appDir: string,
   surfaceWithoutOrigin: Record<string, unknown> | null,
   launch: ParsedLaunchDecl | null,
+  openRouteId: string | null,
   protocol: ResolvedProtocolInfo,
 ): CheckResult {
   if (!protocol.supportsL2 || !protocol.api.AppPanelSchema || !protocol.api.appPanelSchemaForRoutes || !protocol.api.projectAppSurfaceRoutes) {
@@ -785,7 +943,6 @@ function checkS9(
     return { id: "S9", level: "L2", status: "fail", summary: "Cannot validate panel.json because surface.json failed schema." };
   }
 
-  const openRouteId = "chat";
   const desktopRoutes = protocol.api.projectAppSurfaceRoutes(surfaceCheck.data, {
     reviewed: false,
     ...(launch ? { sessionRouteIds: launch.session_route_ids } : {}),
@@ -811,11 +968,16 @@ function checkS9(
     return { id: "S9", level: "L2", status: "fail", summary: `panel.json projection failed: ${errors[0]}`, details: { errors } };
   }
 
+  const openNote = openRouteId
+    ? ` (open_route=${openRouteId})`
+    : " [open_route operator-dependent; pass --open-route to enforce exclusion]";
+
   return {
     id: "S9",
     level: "L2",
     status: "pass",
-    summary: `panel.json validated against both desktop and iOS-reviewed projections and ${panelVec!.cases.length} frozen vectors.`,
+    summary: `panel.json validated against both desktop and iOS-reviewed projections and ${panelVec!.cases.length} frozen vectors${openNote}.`,
+    details: { open_route_id: openRouteId },
   };
 }
 
@@ -858,6 +1020,8 @@ function checkS10(
 export function runStaticChecks(options: {
   readonly appDir: string;
   readonly configuredOrigin: string | undefined;
+  readonly openRouteId?: string | null | undefined;
+  readonly transportMode?: BotTransportMode | null | undefined;
   readonly protocol: ResolvedProtocolInfo;
 }): StaticChecksOutput {
   const inputScan = inspectAtumInputs(options.appDir);
@@ -895,13 +1059,16 @@ export function runStaticChecks(options: {
     ? assembleAppSubmission(options.appDir, options.protocol)
     : null;
 
+  const openRouteId = options.openRouteId?.trim() || null;
+  const transportMode = options.transportMode ?? null;
+
   const s7 = checkS7(options.appDir, s1.routes, options.protocol);
   const s3 = checkS3(surfaceWithoutOrigin, options.protocol);
   const s4 = checkS4(options.appDir, options.protocol);
-  const s5 = checkS5(options.appDir, surfaceWithoutOrigin, s7.launch, options.protocol);
+  const s5 = checkS5(options.appDir, surfaceWithoutOrigin, s7.launch, openRouteId, transportMode, options.protocol);
   const s6 = checkS6(options.appDir, assembled, options.protocol);
   const s8 = checkS8(options.appDir, s1.routes);
-  const s9 = checkS9(options.appDir, surfaceWithoutOrigin, s7.launch, options.protocol);
+  const s9 = checkS9(options.appDir, surfaceWithoutOrigin, s7.launch, openRouteId, options.protocol);
   const s10 = checkS10(assembled, inputScan.violations, options.protocol);
   const s11: CheckResult = {
     id: "S11",

@@ -222,7 +222,9 @@ try {
   run("node", [
     "--input-type=module", "-e",
     `const { createAtumBotClient, readAtumStartParam } = await import("@anka-ventures/expert-atum/bot-api");
-    if (typeof createAtumBotClient !== "function" || readAtumStartParam("#atum_start_param=sample") !== "sample")
+    const client = createAtumBotClient({ token: "release_check_token" });
+    if (typeof createAtumBotClient !== "function" || typeof client.redeemLaunch !== "function" ||
+      typeof client.authorizeLaunch !== "function" || readAtumStartParam("#atum_start_param=sample") !== "sample")
       process.exit(1);`,
   ], full);
   const installedZod = JSON.parse(

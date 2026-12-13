@@ -20,7 +20,7 @@ node scripts/build-devkit-bootstrap.mjs --out /tmp/atum-bootstrap --local-pack
 # 2. Outside the SDK checkout, install the packed devkit and scaffold an app
 mkdir -p /tmp/installer && cd /tmp/installer
 npm init -y
-npm install --ignore-scripts /tmp/atum-bootstrap/anka-ventures-expert-atum-devkit-0.1.0.tgz
+npm install --ignore-scripts /tmp/atum-bootstrap/anka-ventures-expert-atum-devkit-0.2.0.tgz
 npx atum-app init /tmp/my-atum-app --bootstrap-dir /tmp/atum-bootstrap
 
 # 3. Install cleanly from the generated lockfile, verify full L2, commit, and hand off
@@ -40,9 +40,10 @@ and the official Node 24.21.0 gzip digest. Before `@atum-platform/app-protocol`
 is on npm, `scripts/build-devkit-bootstrap.mjs` supports two explicit modes:
 
 - **Release archive** (`--protocol-archive <tgz>`): verifies the exact archive
-  from the `verify / app-protocol release` CI job against both `release.sha256`
-  and `release.tarSha256` in `release/app-protocol/reference.json`, recording
-  `mode: "release"`.
+  produced by `node release/app-protocol/verify.mjs --out <dir>` on official
+  Node 24.21.0 (or uploaded by the `verify / app-protocol release` CI job)
+  against both `release.sha256` and `release.tarSha256` in
+  `release/app-protocol/reference.json`, recording `mode: "release"`.
 - **Local pack** (`--local-pack`, default): verifies the pinned source, manifest,
   file hashes, and `release.tarSha256` from `release/app-protocol/package/`,
   recording `mode: "local-pack"` with the local archive's own integrity.

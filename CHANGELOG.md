@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Complete **Slice S2** for `@atum-platform/app-protocol@0.2.0`,
-  `@anka-ventures/expert-atum/bot-api`, and `@anka-ventures/expert-atum-devkit`:
+  `@anka-ventures/expert-atum@0.2.0` (`/bot-api`), and `@anka-ventures/expert-atum-devkit@0.2.0`:
   - Export reviewed `@atum-platform/app-protocol@0.2.0` (105 tests, `@noble/hashes@1.8.0` +
     `zod@4.6.6`, signed launch v1/v2 & lifecycle v2 verifiers, surface/about/manage/panel/
     look/submission/report schemas, and all 9 pinned vector files) into `release/app-protocol/`.

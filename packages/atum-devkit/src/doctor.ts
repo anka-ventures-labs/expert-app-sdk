@@ -25,6 +25,7 @@ import {
   compareSemver,
   DEVKIT_PACKAGE_NAME,
   PROTOCOL_PACKAGE_NAME,
+  REQUIRED_L2_EXPORTS,
   resolveAppLocalPackage,
   resolveAppProtocol,
   S1_PARTIAL_NOTICE,
@@ -40,10 +41,18 @@ export interface DoctorOptions {
   readonly minAdapterVersion?: string | undefined;
 }
 
+export interface S2CapabilityProbe {
+  readonly protocolL2: boolean;
+  readonly adapterV2Launch: boolean;
+  readonly devkitL2: boolean;
+  readonly l2Ready: boolean;
+}
+
 export interface DoctorCheckResult {
   readonly ok: boolean;
   readonly mode: "check";
   readonly notice: string;
+  readonly capabilities: S2CapabilityProbe;
   readonly protocol: { readonly version: string; readonly appLocal: boolean; readonly sourceMode: string } | null;
   readonly adapter: { readonly version: string; readonly appLocal: boolean } | null;
   readonly devkit: { readonly version: string; readonly appLocal: boolean } | null;
@@ -62,6 +71,7 @@ export interface DoctorRegistryResult {
   readonly ok: true;
   readonly mode: "use-registry";
   readonly notice: string;
+  readonly capabilities: S2CapabilityProbe;
   readonly installed: {
     readonly protocol: VerifiedRegistryPackage;
     readonly adapter: VerifiedRegistryPackage;
@@ -482,6 +492,59 @@ function disposeStageDirBestEffort(stageDir: string): string | null {
   }
 }
 
+function probeInstalledS2Capabilities(targetDir: string): S2CapabilityProbe {
+  const probeScript = `
+    import { existsSync } from "node:fs";
+    import { createRequire } from "node:module";
+    import { join } from "node:path";
+    const requiredL2 = ${JSON.stringify(REQUIRED_L2_EXPORTS)};
+    const out = { protocolL2: false, adapterV2Launch: false, devkitL2: false };
+    try {
+      const req = createRequire(join(process.cwd(), "package.json"));
+      const protoPkg = req("@atum-platform/app-protocol/package.json");
+      const proto = await import("@atum-platform/app-protocol");
+      const hasManifest = existsSync(req.resolve("@atum-platform/app-protocol/vectors/manifest.json"));
+      const [maj = 0, min = 0] = String(protoPkg.version || "0.0.0").split(".").map((n) => Number.parseInt(n, 10) || 0);
+      out.protocolL2 = (maj > 0 || min >= 2) && hasManifest && requiredL2.every((k) => proto[k] !== undefined);
+    } catch {}
+    try {
+      const botApi = await import("@anka-ventures/expert-atum/bot-api");
+      const client = botApi.createAtumBotClient({ token: "probe_s2_token_0001" });
+      out.adapterV2Launch = typeof client.redeemLaunch === "function" && typeof client.authorizeLaunch === "function";
+    } catch {}
+    try {
+      const devkit = await import("@anka-ventures/expert-atum-devkit");
+      out.devkitL2 = typeof devkit.runVerify === "function"
+        && typeof devkit.runHandoff === "function"
+        && typeof devkit.buildConformanceEvidence === "function";
+    } catch {}
+    process.stdout.write(JSON.stringify(out));
+  `;
+  try {
+    const raw = execFileSync(process.execPath, ["--input-type=module", "-e", probeScript], {
+      cwd: targetDir,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    }).trim();
+    const parsed = JSON.parse(raw) as {
+      protocolL2?: boolean;
+      adapterV2Launch?: boolean;
+      devkitL2?: boolean;
+    };
+    const protocolL2 = parsed.protocolL2 === true;
+    const adapterV2Launch = parsed.adapterV2Launch === true;
+    const devkitL2 = parsed.devkitL2 === true;
+    return {
+      protocolL2,
+      adapterV2Launch,
+      devkitL2,
+      l2Ready: protocolL2 && adapterV2Launch && devkitL2,
+    };
+  } catch {
+    return { protocolL2: false, adapterV2Launch: false, devkitL2: false, l2Ready: false };
+  }
+}
+
 function runDoctorUseRegistry(options: DoctorOptions): DoctorRegistryResult {
   const appDir = resolve(options.appDir);
   const pkgJsonPath = join(appDir, "package.json");
@@ -511,11 +574,17 @@ function runDoctorUseRegistry(options: DoctorOptions): DoctorRegistryResult {
   const targetProtocolSpec =
     options.protocolVersion ?? ownedByName.get(PROTOCOL_PACKAGE_NAME) ?? "0.2.0";
   const targetAdapterSpec =
-    options.adapterVersion ?? ownedByName.get(ADAPTER_PACKAGE_NAME) ?? "0.1.0";
+    options.adapterVersion ?? ownedByName.get(ADAPTER_PACKAGE_NAME) ?? "0.2.0";
   const targetDevkitSpec =
-    options.devkitVersion ?? ownedByName.get(DEVKIT_PACKAGE_NAME) ?? "0.1.0";
+    options.devkitVersion ?? ownedByName.get(DEVKIT_PACKAGE_NAME) ?? "0.2.0";
+  const expectsL2 =
+    !options.protocolVersion || compareSemver(options.protocolVersion, "0.2.0") >= 0;
+  const effectiveMinAdapterVersion =
+    options.minAdapterVersion ?? (expectsL2 ? "0.2.0" : undefined);
+  const effectiveMinDevkitVersion = expectsL2 ? "0.2.0" : undefined;
 
-  // Step 1: Install into a clean temporary directory FIRST with a fresh cache and verify name, version, resolved URL, and integrity.
+  // Step 1: Install into a clean temporary directory FIRST with a fresh cache and verify
+  // name, version, resolved URL, integrity, AND actual S2 runtime exports!
   const tempDir = mkdtempSync(join(tmpdir(), "atum-doctor-registry-"));
   const tempCacheDir = join(tempDir, ".npm-cache");
   let verified: {
@@ -523,6 +592,7 @@ function runDoctorUseRegistry(options: DoctorOptions): DoctorRegistryResult {
     adapter: VerifiedRegistryPackage;
     devkit: VerifiedRegistryPackage;
   };
+  let capabilities: S2CapabilityProbe;
   try {
     writeFileSync(
       join(tempDir, "package.json"),
@@ -558,10 +628,33 @@ function runDoctorUseRegistry(options: DoctorOptions): DoctorRegistryResult {
         tempDir,
         lockPackages,
         ADAPTER_PACKAGE_NAME,
-        options.minAdapterVersion,
+        effectiveMinAdapterVersion,
       ),
-      devkit: verifyTempInstalledPackage(tempDir, lockPackages, DEVKIT_PACKAGE_NAME),
+      devkit: verifyTempInstalledPackage(
+        tempDir,
+        lockPackages,
+        DEVKIT_PACKAGE_NAME,
+        effectiveMinDevkitVersion,
+      ),
     };
+    capabilities = probeInstalledS2Capabilities(tempDir);
+    if (expectsL2) {
+      if (!capabilities.protocolL2) {
+        throw new Error(
+          `Registry verification failed: ${PROTOCOL_PACKAGE_NAME}@${verified.protocol.version} does not export required L2 protocol APIs and vector manifest.`,
+        );
+      }
+      if (!capabilities.adapterV2Launch) {
+        throw new Error(
+          `Registry verification failed: ${ADAPTER_PACKAGE_NAME}@${verified.adapter.version} does not export required S2 launch methods (redeemLaunch, authorizeLaunch).`,
+        );
+      }
+      if (!capabilities.devkitL2) {
+        throw new Error(
+          `Registry verification failed: ${DEVKIT_PACKAGE_NAME}@${verified.devkit.version} does not export required S2 L2 conformance APIs (runVerify, runHandoff, buildConformanceEvidence).`,
+        );
+      }
+    }
   } finally {
     rmSync(tempDir, { recursive: true, force: true });
   }
@@ -742,7 +835,8 @@ function runDoctorUseRegistry(options: DoctorOptions): DoctorRegistryResult {
   return {
     ok: true,
     mode: "use-registry",
-    notice: "full L2 conformance ready",
+    notice: capabilities.l2Ready ? "full L2 conformance ready" : S1_PARTIAL_NOTICE,
+    capabilities,
     installed: verified,
     removedOwnedFiles,
     preservedModifiedFiles,
@@ -871,11 +965,12 @@ export function runDoctor(options: DoctorOptions): DoctorCheckResult | DoctorReg
     }
   }
 
-  const isL2 = protocolInfo ? compareSemver(protocolInfo.version, "0.2.0") >= 0 : false;
+  const capabilities = probeInstalledS2Capabilities(appDir);
   return {
     ok: issues.length === 0,
     mode: "check",
-    notice: isL2 ? "full L2 conformance ready" : S1_PARTIAL_NOTICE,
+    notice: capabilities.l2Ready ? "full L2 conformance ready" : S1_PARTIAL_NOTICE,
+    capabilities,
     protocol: protocolInfo,
     adapter: adapter ? { version: adapter.version, appLocal: adapter.appLocal } : null,
     devkit: devkit ? { version: devkit.version, appLocal: devkit.appLocal } : null,

@@ -1,6 +1,6 @@
 {
   "name": "@anka-ventures/expert-atum-devkit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Development-only Atum app starter, local conformance harness and handoff CLI",
   "license": "Apache-2.0",
   "publishConfig": {

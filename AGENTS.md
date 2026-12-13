@@ -21,8 +21,9 @@ inventory and any omitted or blocked destinations in the handoff.
    (using `createAtumBotClient` from `@anka-ventures/expert-atum/bot-api`).
 5. Run `npm run atum:verify` until all L2 checks (`S1`–`S10`, `H1`–`H8`) pass
    with zero failures and zero unavailable checks.
-6. Commit cleanly and run `npm run atum:handoff` to emit the strict
-   `atum.app-submission/1` bundle under `atum/submission/`.
+6. Commit cleanly, re-run `npm run atum:verify` on the clean commit, and run
+   `npm run atum:handoff` to emit the strict `atum.app-submission/1` bundle
+   under `atum/submission/`.
 
 - Keep packages independently installable. The core runtime must install and
   import without Atum. Keep protocol integration in the Atum adapter.

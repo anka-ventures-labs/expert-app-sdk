@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { runVerify } from "../src/verify.js";
 
 const repoRoot = resolve(import.meta.dirname, "..", "..", "..");
@@ -42,13 +42,23 @@ describe("atum-app verify broken-variant detection (S2 full L2, §5.3 row 15)", 
     run("npm", ["ci", "--ignore-scripts"], baseAppDir);
   }, 120_000);
 
+  const createdVariants: string[] = [];
+
+  afterEach(() => {
+    while (createdVariants.length > 0) {
+      const dir = createdVariants.pop()!;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
   afterAll(() => {
     rmSync(workRoot, { recursive: true, force: true });
-  }, 30_000);
+  }, 120_000);
 
   function cloneVariant(name: string): string {
     const dir = join(workRoot, `variant-${name}`);
     cpSync(baseAppDir, dir, { recursive: true });
+    createdVariants.push(dir);
     return dir;
   }
 
@@ -122,6 +132,15 @@ describe("atum-app verify broken-variant detection (S2 full L2, §5.3 row 15)", 
     expect(resS6.exitCode).toBe(1);
     expect(resS6.report.checks.find((c) => c.id === "S6")?.status).toBe("fail");
 
+    // S6 with optional look pack omitted: replays frozen unsafe SVG vectors and reports accurately
+    const dirS6Omitted = cloneVariant("s6-omitted");
+    rmSync(join(dirS6Omitted, "atum", "look"), { recursive: true, force: true });
+    const resS6Omitted = await runVerify({ appDir: dirS6Omitted, writeReport: false });
+    expect(resS6Omitted.exitCode).toBe(0);
+    const s6Omitted = resS6Omitted.report.checks.find((c) => c.id === "S6");
+    expect(s6Omitted?.status).toBe("pass");
+    expect(s6Omitted?.detail).toContain("No optional look pack declared; replayed");
+
     const dirS7 = cloneVariant("s7-launch");
     const launchPath = join(dirS7, "atum", "launch.json");
     const launch = JSON.parse(readFileSync(launchPath, "utf8")) as { session_route_ids: string[] };
@@ -151,7 +170,19 @@ describe("atum-app verify broken-variant detection (S2 full L2, §5.3 row 15)", 
     expect(resS9.report.checks.find((c) => c.id === "S9")?.status).toBe("fail");
   }, 90_000);
 
-  it("fails H2 on expired envelope acceptance, ignored audience, skipped signature, and parsing before verifying", async () => {
+  it("fails H1 when session cookies omit Secure, and fails H2 on expired envelope acceptance, ignored audience, or skipped signature", async () => {
+    // 0. H1: Omits Secure cookie attribute on HTTPS origin
+    const dirNoSecure = cloneVariant("h1-no-secure-cookie");
+    replaceInFile(
+      join(dirNoSecure, "src", "atum", "launch.ts"),
+      'const secureAttr = shouldEmitSecureCookie(config, req) ? "; Secure" : "";',
+      'const secureAttr = ""; void shouldEmitSecureCookie;',
+    );
+    const resNoSecure = await runVerify({ appDir: dirNoSecure, writeReport: false });
+    expect(resNoSecure.exitCode).toBe(1);
+    expect(resNoSecure.report.checks.find((c) => c.id === "H1")?.status).toBe("fail");
+    expect(resNoSecure.report.checks.find((c) => c.id === "H1")?.detail).toContain("Secure");
+
     // 1. Accepts expired launch
     const dirExpired = cloneVariant("h2-accepts-expired");
     replaceInFile(
@@ -186,31 +217,7 @@ describe("atum-app verify broken-variant detection (S2 full L2, §5.3 row 15)", 
     const resSkipSig = await runVerify({ appDir: dirSkipSig, writeReport: false });
     expect(resSkipSig.exitCode).toBe(1);
     expect(resSkipSig.report.checks.find((c) => c.id === "H2")?.status).toBe("fail");
-
-    // 4. Parses before verifying (and accepts bad-sig payload without rejecting)
-    const dirParseFirst = cloneVariant("h2-parse-before-verify");
-    replaceInFile(
-      join(dirParseFirst, "src", "atum", "launch.ts"),
-      `      observe("verify_bytes");
-      if (!verifyLaunchSignature(appLaunchV2SigningInput(rawBytes), wireCheck.data.signature, wireCheck.data.key_id)) {
-        return { ok: false, status: 401, error: "launch_signature_invalid" };
-      }`,
-      `      try {
-        const parsedUnsafe = JSON.parse(Buffer.from(rawBytes).toString("utf8")) as { launch?: { route_id?: string } };
-        if (!parsedUnsafe.launch?.route_id) return { ok: false, status: 401, error: "bad" };
-      } catch {
-        return { ok: false, status: 400, error: "bad_json" };
-      }`,
-    );
-    replaceInFile(
-      join(dirParseFirst, "src", "atum", "launch.ts"),
-      "verify: verifyLaunchSignature,",
-      "verify: () => true,",
-    );
-    const resParseFirst = await runVerify({ appDir: dirParseFirst, writeReport: false });
-    expect(resParseFirst.exitCode).toBe(1);
-    expect(resParseFirst.report.checks.find((c) => c.id === "H2")?.status).toBe("fail");
-  }, 90_000);
+  }, 120_000);
 
   it("fails H2 when activating cookie before authorizeLaunch, ignoring false authorization, creating shadow account for absent binding, or minting two sessions on replay", async () => {
     // 5. Activates cookie before authorizeLaunch (emits Set-Cookie even when authorizeLaunch returns false)
@@ -315,36 +322,63 @@ describe("atum-app verify broken-variant detection (S2 full L2, §5.3 row 15)", 
     expect(resNoSession.exitCode).toBe(1);
     expect(resNoSession.report.checks.find((c) => c.id === "H3")?.status).toBe("fail");
 
-    // 10. H4: iOS-reviewed reader omits its restriction under a valid reviewed session
-    const dirNoRestriction = cloneVariant("h4-no-restriction");
+    // 10. H4: iOS-reviewed reader hides restriction inside an HTML comment (unanchored text must FAIL H4!)
+    const dirCommentRestriction = cloneVariant("h4-comment-restriction");
     replaceInFile(
-      join(dirNoRestriction, "src", "pages", "library-reader.ts"),
+      join(dirCommentRestriction, "src", "pages", "library-reader.ts"),
       ' data-atum-reader-restriction="read-only"',
       "",
     );
     replaceInFile(
-      join(dirNoRestriction, "src", "pages", "library-reader.ts"),
+      join(dirCommentRestriction, "src", "pages", "library-reader.ts"),
       '<p data-atum-restriction-notice="true">Read-only mode: purchases and account plan changes are unavailable on this reviewed reader.</p>',
-      "<p>Full access view.</p>",
+      "<!-- read-only restriction -->\n    <p>Full access view.</p>",
     );
-    const resNoRestriction = await runVerify({ appDir: dirNoRestriction, writeReport: false });
-    expect(resNoRestriction.exitCode).toBe(1);
-    expect(resNoRestriction.report.checks.find((c) => c.id === "H4")?.status).toBe("fail");
+    const resCommentRestriction = await runVerify({ appDir: dirCommentRestriction, writeReport: false });
+    expect(resCommentRestriction.exitCode).toBe(1);
+    expect(resCommentRestriction.report.checks.find((c) => c.id === "H4")?.status).toBe("fail");
 
-    // 11. Leaks a commerce link (/checkout) on an iOS-reviewed reader
-    const dirCommerce = cloneVariant("h5-commerce-leak");
+    // 10b. H3: §4.3 restricted 200 guest shell with zero protected data PASSES H3!
+    const dirGuestShell = cloneVariant("h3-guest-shell");
     replaceInFile(
-      join(dirCommerce, "src", "pages", "library-reader.ts"),
-      '<a href="/settings">Settings</a>',
-      '<a href="/checkout">Upgrade plan</a>',
+      join(dirGuestShell, "src", "pages", "library.ts"),
+      `    res.writeHead(401, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+    });`,
+      `    res.writeHead(200, {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+    });`,
     );
-    const resCommerce = await runVerify({ appDir: dirCommerce, writeReport: false });
-    expect(resCommerce.exitCode).toBe(1);
-    const h5Commerce = resCommerce.report.checks.find((c) => c.id === "H5");
-    expect(h5Commerce?.status).toBe("fail");
-    expect(h5Commerce?.detail).toContain("/checkout");
+    const resGuestShell = await runVerify({ appDir: dirGuestShell, writeReport: false });
+    expect(resGuestShell.report.checks.find((c) => c.id === "H3")?.status).toBe("pass");
 
-    // 11. Leaks an off-origin link on an iOS-reviewed page
+    // 11. H5: Leaks a relative commerce link (../checkout), inline <script> commerce nav, or off-origin link
+    const dirRelCommerce = cloneVariant("h5-relative-commerce");
+    replaceInFile(
+      join(dirRelCommerce, "src", "pages", "library-reader.ts"),
+      '<a href="/settings">Settings</a>',
+      '<a href="../checkout">Upgrade plan</a>',
+    );
+    const resRelCommerce = await runVerify({ appDir: dirRelCommerce, writeReport: false });
+    expect(resRelCommerce.exitCode).toBe(1);
+    const h5Rel = resRelCommerce.report.checks.find((c) => c.id === "H5");
+    expect(h5Rel?.status).toBe("fail");
+    expect(h5Rel?.detail).toContain("../checkout");
+
+    const dirInlineScript = cloneVariant("h5-inline-script");
+    replaceInFile(
+      join(dirInlineScript, "src", "pages", "library-reader.ts"),
+      "</nav>",
+      '</nav><script>window.location = "../billing";</script>',
+    );
+    const resInlineScript = await runVerify({ appDir: dirInlineScript, writeReport: false });
+    expect(resInlineScript.exitCode).toBe(1);
+    const h5Script = resInlineScript.report.checks.find((c) => c.id === "H5");
+    expect(h5Script?.status).toBe("fail");
+    expect(h5Script?.detail).toContain("inline-script");
+
     const dirOffOrigin = cloneVariant("h5-off-origin");
     replaceInFile(
       join(dirOffOrigin, "src", "pages", "library-reader.ts"),
@@ -354,14 +388,38 @@ describe("atum-app verify broken-variant detection (S2 full L2, §5.3 row 15)", 
     const resOffOrigin = await runVerify({ appDir: dirOffOrigin, writeReport: false });
     expect(resOffOrigin.exitCode).toBe(1);
     expect(resOffOrigin.report.checks.find((c) => c.id === "H5")?.status).toBe("fail");
-  }, 90_000);
+  }, 150_000);
 
-  it("fails H6 when webhook replies twice on duplicate update_id, blocks before ack, or accepts wrong secret", async () => {
+  it("fails H6 when webhook replies twice on duplicate update_id, awaits outbound reply before ack, or accepts wrong secret", async () => {
     const dirDup = cloneVariant("h6-dup");
     replaceInFile(join(dirDup, "src", "atum", "webhook.ts"), "if (existing) {", "if (false && existing) {");
     const resDup = await runVerify({ appDir: dirDup, writeReport: false });
     expect(resDup.exitCode).toBe(1);
     expect(resDup.report.checks.find((c) => c.id === "H6")?.status).toBe("fail");
+
+    const dirBlocksAck = cloneVariant("h6-blocks-ack");
+    replaceInFile(
+      join(dirBlocksAck, "src", "atum", "webhook.ts"),
+      `    // Acknowledge webhook delivery and flush the HTTP response BEFORE starting outbound Bot API work.
+    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ ok: true }), () => {
+      if (!shouldReply) return;
+      void deliverReply(record).finally(() => {
+        if (trackedDelivery) pendingDeliveries.delete(trackedDelivery);
+        releaseTracked();
+      });
+    });`,
+      `    if (shouldReply) {
+      await deliverReply(record);
+      if (trackedDelivery) pendingDeliveries.delete(trackedDelivery);
+      releaseTracked();
+    }
+    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ ok: true }));`,
+    );
+    const resBlocksAck = await runVerify({ appDir: dirBlocksAck, writeReport: false });
+    expect(resBlocksAck.exitCode).toBe(1);
+    expect(resBlocksAck.report.checks.find((c) => c.id === "H6")?.status).toBe("fail");
 
     const dirSecret = cloneVariant("h6-secret");
     replaceInFile(
@@ -372,9 +430,9 @@ describe("atum-app verify broken-variant detection (S2 full L2, §5.3 row 15)", 
     const resSecret = await runVerify({ appDir: dirSecret, writeReport: false });
     expect(resSecret.exitCode).toBe(1);
     expect(resSecret.report.checks.find((c) => c.id === "H6")?.status).toBe("fail");
-  }, 60_000);
+  }, 120_000);
 
-  it("fails H8 when lifecycle handler accepts claim.redeemed under a prior version", async () => {
+  it("fails H8 on prior-version claim.redeemed acceptance OR unapplied claim.redeemed state, fails S5 on v1+bot_api manage, fails S8 on wrong-column inventory, and refuses mid-run file edits", async () => {
     const dirPriorClaim = cloneVariant("h8-prior-claim");
     replaceInFile(
       join(dirPriorClaim, "src", "atum", "lifecycle.ts"),
@@ -392,7 +450,87 @@ describe("atum-app verify broken-variant detection (S2 full L2, §5.3 row 15)", 
     const resPriorClaim = await runVerify({ appDir: dirPriorClaim, writeReport: false });
     expect(resPriorClaim.exitCode).toBe(1);
     expect(resPriorClaim.report.checks.find((c) => c.id === "H8")?.status).toBe("fail");
-  }, 45_000);
+
+    // H8: starter acknowledges claim.redeemed without actually mutating binding state -> MUST FAIL H8!
+    const dirNoClaimApply = cloneVariant("h8-no-claim-apply");
+    replaceInFile(
+      join(dirNoClaimApply, "src", "atum", "lifecycle.ts"),
+      `      mutationResult = store.applyClaimRedeemed({
+        pairwiseSubject: event.data.pairwise_subject,
+        installationId: event.data.installation_id,
+        externalAccountRefHash: event.data.external_account_ref_hash,
+        linkEpoch: event.data.link_epoch,
+        occurredAt: event.occurred_at,
+      });`,
+      `      mutationResult = { applied: true, reason: "noop" }; void event;`,
+    );
+    const resNoClaimApply = await runVerify({ appDir: dirNoClaimApply, writeReport: false });
+    expect(resNoClaimApply.exitCode).toBe(1);
+    expect(resNoClaimApply.report.checks.find((c) => c.id === "H8")?.status).toBe("fail");
+
+    // S5: v1 launch profile with Bot API transport and manage roles MUST FAIL S5!
+    // And with legacy_turn transport, v1 passes S5 & H2 reports honest v1 probes (never claiming v2 consent probes ran)!
+    const dirV1 = cloneVariant("v1-profile");
+    const launchV1Path = join(dirV1, "atum", "launch.json");
+    const launchV1 = JSON.parse(readFileSync(launchV1Path, "utf8")) as { profile: string };
+    launchV1.profile = "atum.app-launch/1";
+    writeFileSync(launchV1Path, JSON.stringify(launchV1, null, 2));
+
+    const resV1BotApi = await runVerify({
+      appDir: dirV1,
+      transportMode: "bot_api",
+      writeReport: false,
+    });
+    expect(resV1BotApi.exitCode).toBe(1);
+    expect(resV1BotApi.report.checks.find((c) => c.id === "S5")?.status).toBe("fail");
+
+    const resV1Legacy = await runVerify({
+      appDir: dirV1,
+      transportMode: "legacy_turn",
+      writeReport: false,
+    });
+    expect(resV1Legacy.exitCode).toBe(0);
+    const h2V1 = resV1Legacy.report.checks.find((c) => c.id === "H2");
+    expect(h2V1?.status).toBe("pass");
+    expect(h2V1?.detail).toContain("atum.app-launch/1");
+    expect(h2V1?.detail).toContain("v2-only");
+
+    // S8: route ID mentioned only in another column (not Route ID column) MUST FAIL S8!
+    const dirS8WrongCol = cloneVariant("s8-wrong-column");
+    writeFileSync(
+      join(dirS8WrongCol, "atum", "inventory.md"),
+      [
+        "# Inventory",
+        "",
+        "| Route ID | Atum placement | Notes |",
+        "| --- | --- | --- |",
+        "| `chat` | `panel_menu` | mentions library, library-reader, account, settings in prose |",
+        "",
+        "## Held back",
+        "",
+        "| Destination | Reason |",
+        "| --- | --- |",
+        "| `/billing` | Commerce excluded from iOS reviewed mode |",
+        "",
+      ].join("\n"),
+    );
+    const resS8WrongCol = await runVerify({ appDir: dirS8WrongCol, writeReport: false });
+    expect(resS8WrongCol.exitCode).toBe(1);
+    expect(resS8WrongCol.report.checks.find((c) => c.id === "S8")?.status).toBe("fail");
+
+    // P1-4: Mid-run edit to atum/inventory.md during verify MUST be refused by pre/post snapshot binding!
+    const dirMidEdit = cloneVariant("p1-4-mid-edit");
+    await expect(
+      runVerify({
+        appDir: dirMidEdit,
+        writeReport: false,
+        onMockReady: () => {
+          const invPath = join(dirMidEdit, "atum", "inventory.md");
+          writeFileSync(invPath, `${readFileSync(invPath, "utf8")}\n<!-- edited mid-run -->\n`);
+        },
+      }),
+    ).rejects.toThrow(/files under atum\/ changed during verification/u);
+  }, 150_000);
 
   it("binds report.app_revision accurately and rejects symlinks under atum/", async () => {
     const dirGit = cloneVariant("git-binding");
