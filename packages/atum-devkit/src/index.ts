@@ -1,4 +1,5 @@
 export * from "./bootstrap.js";
+export * from "./checks/html.js";
 export * from "./checks/http.js";
 export * from "./checks/static.js";
 export * from "./doctor.js";

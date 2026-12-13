@@ -76,6 +76,11 @@ export type AtumLaunchRedeemValue =
   | { readonly outcome: "redeemed"; readonly replay: boolean; readonly wire: AtumLaunchV2Wire }
   | { readonly outcome: "invalid" };
 
+export interface AtumBotRequestOptions {
+  readonly timeoutMs?: number | undefined;
+  readonly signal?: AbortSignal | undefined;
+}
+
 export type AtumLaunchRedeemResult =
   | Result<AtumLaunchRedeemValue>
   | { readonly status: "pending"; readonly code: 503; readonly retryAfterSeconds?: number; readonly description?: string };
@@ -180,11 +185,23 @@ export function createAtumBotClient(options: { token: string; fetch?: typeof fet
   const base = "https://api.atumplatform.com/bot" + options.token + "/";
   const transport = options.fetch ?? fetch;
 
-  async function post(method: string, body: object, key?: string) {
+  async function post(method: string, body: object, key?: string, requestOptions?: AtumBotRequestOptions) {
+    if (requestOptions?.signal?.aborted) {
+      return { http: 0, data: record(null), retryAfterHeader: undefined };
+    }
+    const rawTimeout = requestOptions?.timeoutMs;
+    if (rawTimeout !== undefined && (!Number.isFinite(rawTimeout) || rawTimeout <= 0)) {
+      return { http: 0, data: record(null), retryAfterHeader: undefined };
+    }
+    const timeoutMs = rawTimeout !== undefined ? Math.max(1, Math.floor(rawTimeout)) : 5000;
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    const signal = requestOptions?.signal
+      ? AbortSignal.any([requestOptions.signal, timeoutSignal])
+      : timeoutSignal;
     const encoded = JSON.stringify(body);
     try {
       const response = await transport(base + method, {
-        method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(5000),
+        method: "POST", redirect: "error", cache: "no-store", signal,
         headers: { "Content-Type": "application/json", ...(key && { "X-Atum-Idempotency-Key": key }) },
         body: encoded,
       });
@@ -278,7 +295,10 @@ export function createAtumBotClient(options: { token: string; fetch?: typeof fet
   }
 
   /** Redeem a v2 panel launch code. Preserves 503 pending-signature retry metadata before generic failure handling. */
-  async function redeemLaunch(request: AtumLaunchRedeemRequest): Promise<AtumLaunchRedeemResult> {
+  async function redeemLaunch(
+    request: AtumLaunchRedeemRequest,
+    requestOptions?: AtumBotRequestOptions,
+  ): Promise<AtumLaunchRedeemResult> {
     if (typeof request.code !== "string" || !LAUNCH_CODE_RE.test(request.code)) {
       throw new TypeError("Invalid launch code");
     }
@@ -303,7 +323,7 @@ export function createAtumBotClient(options: { token: string; fetch?: typeof fet
       audience: request.audience,
       ...(request.route_id !== undefined ? { route_id: request.route_id } : {}),
     };
-    const response = await post("redeemLaunch", payload);
+    const response = await post("redeemLaunch", payload, undefined, requestOptions);
 
     // Handle 503 pending-signature explicitly BEFORE generic failure() discards retry metadata.
     if (response.http === 503) {
@@ -337,11 +357,14 @@ export function createAtumBotClient(options: { token: string; fetch?: typeof fet
   }
 
   /** Confirm launch authorization after reserving a provisional session. */
-  async function authorizeLaunch(launchId: string): Promise<Result<boolean>> {
+  async function authorizeLaunch(
+    launchId: string,
+    requestOptions?: AtumBotRequestOptions,
+  ): Promise<Result<boolean>> {
     if (typeof launchId !== "string" || !UUID_RE.test(launchId)) {
       throw new TypeError("Invalid launch_id");
     }
-    const response = await post("authorizeLaunch", { launch_id: launchId });
+    const response = await post("authorizeLaunch", { launch_id: launchId }, undefined, requestOptions);
     if (success(response) && typeof response.data.result === "boolean") {
       return { status: "accepted", value: response.data.result };
     }

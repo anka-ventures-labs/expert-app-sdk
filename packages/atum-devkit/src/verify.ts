@@ -126,12 +126,41 @@ async function probeLiveDeploymentRevision(
   const deadline = Date.now() + Math.max(0, waitMs);
   let lastError = "health endpoint unreachable";
 
+  const expectedOrigin = new URL(baseUrl).origin;
+
   while (true) {
     for (const healthPath of ["/healthz", "/api/atum/health"]) {
       try {
-        const res = await fetch(`${baseUrl}${healthPath}`, { signal: AbortSignal.timeout(1_500) });
+        const res = await fetch(`${baseUrl}${healthPath}`, {
+          redirect: "manual",
+          signal: AbortSignal.timeout(1_500),
+        });
+        if (res.status >= 300 && res.status < 400) {
+          const location = res.headers.get("location") ?? "(missing Location)";
+          throw new Error(
+            `Refusing --attest: deployed target at ${baseUrl}${healthPath} returned redirect HTTP ${res.status} to ${location} (health probe must respond directly with HTTP 200 without redirecting).`,
+          );
+        }
+        if (res.redirected) {
+          throw new Error(
+            `Refusing --attest: deployed target at ${baseUrl}${healthPath} redirected unexpectedly (must respond directly from ${expectedOrigin}).`,
+          );
+        }
+        if (res.url) {
+          let responseOrigin: string | null = null;
+          try {
+            responseOrigin = new URL(res.url).origin;
+          } catch {
+            responseOrigin = null;
+          }
+          if (responseOrigin && responseOrigin !== expectedOrigin) {
+            throw new Error(
+              `Refusing --attest: deployed target health response came from ${responseOrigin}, expected ${expectedOrigin}.`,
+            );
+          }
+        }
         if (res.status === 404) continue;
-        if (!res.ok) {
+        if (res.status !== 200) {
           lastError = `${healthPath} returned HTTP ${res.status}`;
           continue;
         }
@@ -452,10 +481,25 @@ export async function runVerify(options: VerifyOptions): Promise<VerifyRunResult
       surface: staticOut.surface,
       launch: staticOut.launch,
       manage: staticOut.manage,
+      inventoryRoutes: staticOut.inventoryRoutes,
       protocol,
       mock,
       context: httpContext,
     });
+
+    // Under --attest, re-probe live deployment revision AFTER HTTP probes complete so any mid-run deployment drift is refused!
+    if (options.attest) {
+      const postLiveRevision = await probeLiveDeploymentRevision(
+        appBaseUrl,
+        validatedAttestRevision!,
+        0,
+      );
+      if (postLiveRevision !== verifiedLiveRevision) {
+        throw new Error(
+          `Refusing --attest: deployed target revision changed during verification (before: ${JSON.stringify(verifiedLiveRevision)}, after: ${JSON.stringify(postLiveRevision)}).`,
+        );
+      }
+    }
 
     // Re-capture snapshot AFTER all static & HTTP checks complete and refuse if ANY input or git state mutated!
     const postSnapshot = captureVerifySnapshot(appDir, protocol);

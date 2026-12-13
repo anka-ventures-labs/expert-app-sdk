@@ -20,7 +20,7 @@ import { SESSION_COOKIE_NAME, type ActiveSession, type AppStore } from "./store.
 
 const BOT_API_PRODUCTION_ORIGIN = "https://api.atumplatform.com";
 const DEFAULT_REDEEM_BUDGET_MS = 10_000;
-const V1_REQUEST_TIMEOUT_MS = 5_000;
+const PER_REQUEST_TIMEOUT_MS = 5_000;
 
 export type LaunchExecutionStep =
   | "redeem"
@@ -178,26 +178,40 @@ export function createLaunchRuntime(
     const maxAttempts = 4;
     const deadlineMs = Date.now() + redeemBudgetMs;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      const remainingBeforeAttempt = deadlineMs - Date.now();
+      if (remainingBeforeAttempt <= 0) {
+        return null;
+      }
       observe("redeem");
-      const result = await botClient.redeemLaunch({
-        code,
-        idempotency_key: idempotencyKey,
-        app_version_id: config.appVersionId,
-        audience: config.appOrigin,
-        ...(routeId !== undefined ? { route_id: routeId } : {}),
-      });
+      const attemptTimeoutMs = Math.min(PER_REQUEST_TIMEOUT_MS, remainingBeforeAttempt);
+      const result = await botClient.redeemLaunch(
+        {
+          code,
+          idempotency_key: idempotencyKey,
+          app_version_id: config.appVersionId,
+          audience: config.appOrigin,
+          ...(routeId !== undefined ? { route_id: routeId } : {}),
+        },
+        { timeoutMs: attemptTimeoutMs },
+      );
+      if (Date.now() > deadlineMs) {
+        return null;
+      }
       if (result.status === "pending" && result.code === 503) {
         if (attempt === maxAttempts) return null;
         const retryAfterSeconds = result.retryAfterSeconds ?? 1;
         const delayMs = options.retryDelayMs
           ? options.retryDelayMs(retryAfterSeconds)
           : retryAfterSeconds * 1_000;
-        const remainingMs = deadlineMs - Date.now();
-        if (delayMs > remainingMs || remainingMs <= 0) {
+        const remainingBeforeSleep = deadlineMs - Date.now();
+        if (delayMs >= remainingBeforeSleep || remainingBeforeSleep <= 0) {
           return null;
         }
         if (delayMs > 0) {
           await new Promise((r) => setTimeout(r, delayMs));
+        }
+        if (deadlineMs - Date.now() <= 0) {
+          return null;
         }
         continue;
       }
@@ -217,14 +231,19 @@ export function createLaunchRuntime(
     const maxAttempts = 4;
     const deadlineMs = Date.now() + redeemBudgetMs;
     for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+      const remainingBeforeAttempt = deadlineMs - Date.now();
+      if (remainingBeforeAttempt <= 0) {
+        return null;
+      }
       observe("redeem");
+      const attemptTimeoutMs = Math.min(PER_REQUEST_TIMEOUT_MS, remainingBeforeAttempt);
       let response: Response;
       try {
         response = await baseFetch(url, {
           method: "POST",
           redirect: "error",
           cache: "no-store",
-          signal: AbortSignal.timeout(V1_REQUEST_TIMEOUT_MS),
+          signal: AbortSignal.timeout(attemptTimeoutMs),
           headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${config.launchV1BearerToken}`,
@@ -238,24 +257,31 @@ export function createLaunchRuntime(
       } catch {
         return null;
       }
+      if (Date.now() > deadlineMs) {
+        return null;
+      }
       if (response.status === 503) {
         if (attempt === maxAttempts) return null;
         const retryAfterSeconds = parseRetryAfterSeconds(response.headers.get("retry-after"));
         const delayMs = options.retryDelayMs
           ? options.retryDelayMs(retryAfterSeconds)
           : retryAfterSeconds * 1_000;
-        const remainingMs = deadlineMs - Date.now();
-        if (delayMs > remainingMs || remainingMs <= 0) {
+        const remainingBeforeSleep = deadlineMs - Date.now();
+        if (delayMs >= remainingBeforeSleep || remainingBeforeSleep <= 0) {
           return null;
         }
         if (delayMs > 0) {
           await new Promise((r) => setTimeout(r, delayMs));
         }
+        if (deadlineMs - Date.now() <= 0) {
+          return null;
+        }
         continue;
       }
       if (response.status !== 200) return null;
       try {
-        return await response.json();
+        const parsed = await response.json();
+        return Date.now() > deadlineMs ? null : parsed;
       } catch {
         return null;
       }
@@ -272,7 +298,7 @@ export function createLaunchRuntime(
         method: "POST",
         redirect: "error",
         cache: "no-store",
-        signal: AbortSignal.timeout(V1_REQUEST_TIMEOUT_MS),
+        signal: AbortSignal.timeout(PER_REQUEST_TIMEOUT_MS),
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${config.launchV1BearerToken}`,
@@ -481,6 +507,9 @@ export function createLaunchRuntime(
 
       observe("activate_cookie");
       const active = store.activateProvisionalSession(verifiedLaunchId);
+      if (!active) {
+        return { ok: false, status: 403, error: "binding_epoch_changed" };
+      }
       return {
         ok: true,
         status: 302,

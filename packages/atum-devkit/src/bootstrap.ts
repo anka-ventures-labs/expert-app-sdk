@@ -313,20 +313,103 @@ export function hashInstalledPackageTree(packageRootDir: string): {
   };
 }
 
+export interface BundledProtocolContentReference {
+  readonly name: string;
+  readonly version: string;
+  readonly files: Readonly<Record<string, { readonly size: number; readonly sha256: string }>>;
+  readonly manifest?: Readonly<Record<string, unknown>> | undefined;
+  readonly manifestChanges?: Readonly<Record<string, unknown>> | undefined;
+}
+
+function parseReferenceFile(filePath: string): BundledProtocolContentReference | null {
+  const raw = readRegularJson(filePath) as {
+    name?: unknown;
+    version?: unknown;
+    files?: Record<string, { size: number; sha256: string }>;
+    manifest?: Record<string, unknown>;
+    manifestChanges?: Record<string, unknown>;
+    reviewedArchive?: {
+      files?: Record<string, { size: number; sha256: string }>;
+      manifest?: Record<string, unknown>;
+    };
+  } | null;
+  if (!raw || typeof raw !== "object") return null;
+  const files = raw.files ?? raw.reviewedArchive?.files;
+  if (
+    raw.name !== PROTOCOL_PACKAGE_NAME ||
+    typeof raw.version !== "string" ||
+    !files ||
+    typeof files !== "object"
+  ) {
+    return null;
+  }
+  return {
+    name: raw.name,
+    version: raw.version,
+    files,
+    manifest: raw.manifest ?? raw.reviewedArchive?.manifest,
+    manifestChanges: raw.manifestChanges,
+  };
+}
+
+/**
+ * Loads the trusted installed-content file-hash reference bundled with the executing devkit
+ * (generated at build time from `release/app-protocol/reference.json`), matching the exact version.
+ */
+export function loadTrustedProtocolContentReference(
+  version: string,
+  explicitReferencePath?: string | null | undefined,
+): BundledProtocolContentReference | null {
+  const candidates = explicitReferencePath
+    ? [resolve(explicitReferencePath)]
+    : [
+        resolve(import.meta.dirname, "protocol-reference.json"),
+        resolve(import.meta.dirname, "..", "dist", "protocol-reference.json"),
+        resolve(import.meta.dirname, "..", "..", "..", "release", "app-protocol", "reference.json"),
+      ];
+
+  for (const candidate of candidates) {
+    if (!existsSync(candidate)) continue;
+    const parsed = parseReferenceFile(candidate);
+    if (parsed && parsed.version === version) {
+      return parsed;
+    }
+  }
+  return null;
+}
+
+const VERIFIED_PROTOCOL_MANIFEST_KEYS = [
+  "name",
+  "version",
+  "type",
+  "main",
+  "module",
+  "types",
+  "exports",
+  "dependencies",
+  "files",
+] as const;
+
 /**
  * Verifies installed `@atum-platform/app-protocol` files on disk against a local archive
- * (when present) and/or against `reference.json` `reviewedArchive.files` (when provided).
+ * (when present) and/or against a trusted installed-content reference (required in `registry`
+ * mode when no `.tgz` archive exists on disk, or whenever `referencePath` is provided).
  */
 export function verifyInstalledProtocolIntegrity(options: {
   readonly protocolPackageDir: string;
+  readonly protocolVersion?: string | undefined;
+  readonly mode?: "release" | "local-pack" | "registry" | "unknown" | undefined;
   readonly archivePath?: string | null | undefined;
   readonly referencePath?: string | null | undefined;
+  readonly trustedExternal?: boolean | undefined;
 }): {
   readonly treeSha256: string;
   readonly treeIntegrity: string;
   readonly fileCount: number;
+  readonly verifiedAgainstReference: boolean;
 } {
   const tree = hashInstalledPackageTree(options.protocolPackageDir);
+  let verifiedAgainstReference = false;
 
   if (options.archivePath) {
     const archiveStat = lstatSync(options.archivePath);
@@ -355,28 +438,64 @@ export function verifyInstalledProtocolIntegrity(options: {
     }
   }
 
-  if (options.referencePath) {
-    const ref = JSON.parse(readFileSync(options.referencePath, "utf8")) as {
-      reviewedArchive?: { files?: Record<string, { size: number; sha256: string }> };
-    };
-    const expectedFiles = ref.reviewedArchive?.files ?? {};
+  const requireTrustedReference = Boolean(
+    options.referencePath || (!options.trustedExternal && options.mode === "registry" && !options.archivePath),
+  );
+  if (requireTrustedReference) {
+    const installedManifestRaw = readRegularJson(join(resolve(options.protocolPackageDir), "package.json")) as
+      | Record<string, unknown>
+      | null;
+    const targetVersion =
+      options.protocolVersion ??
+      (typeof installedManifestRaw?.version === "string" ? installedManifestRaw.version : "0.2.0");
+    const ref = loadTrustedProtocolContentReference(targetVersion, options.referencePath);
+    if (!ref) {
+      throw new Error(
+        `Refusing unverified ${PROTOCOL_PACKAGE_NAME}@${targetVersion} installation: no trusted content reference available for registry-mode verification.`,
+      );
+    }
+
+    const expectedFiles = ref.files;
     for (const [name, pin] of Object.entries(expectedFiles)) {
       const installed = tree.files.get(name);
       if (!installed) {
-        throw new Error(`Installed @atum-platform/app-protocol is missing reviewed file: ${name}`);
+        throw new Error(`Installed ${PROTOCOL_PACKAGE_NAME} is missing reviewed file: ${name}`);
       }
       if (installed.bytes !== pin.size || installed.sha256 !== pin.sha256) {
         throw new Error(
-          `Installed @atum-platform/app-protocol file ${name} does not match reference.json reviewed digest.`,
+          `Installed ${PROTOCOL_PACKAGE_NAME} file ${name} does not match trusted content reference digest (tampered node_modules).`,
         );
       }
     }
+    for (const installedRel of tree.files.keys()) {
+      if (installedRel !== "package.json" && !(installedRel in expectedFiles)) {
+        throw new Error(
+          `Installed ${PROTOCOL_PACKAGE_NAME} contains unexpected extra file not in trusted content reference: ${installedRel}`,
+        );
+      }
+    }
+    if (!installedManifestRaw) {
+      throw new Error(`Installed ${PROTOCOL_PACKAGE_NAME} is missing readable package.json.`);
+    }
+    if (ref.manifest) {
+      for (const key of VERIFIED_PROTOCOL_MANIFEST_KEYS) {
+        if (key in ref.manifest) {
+          if (JSON.stringify(installedManifestRaw[key]) !== JSON.stringify(ref.manifest[key])) {
+            throw new Error(
+              `Installed ${PROTOCOL_PACKAGE_NAME} package.json field "${key}" does not match trusted content reference.`,
+            );
+          }
+        }
+      }
+    }
+    verifiedAgainstReference = true;
   }
 
   return {
     treeSha256: tree.treeSha256,
     treeIntegrity: tree.treeIntegrity,
     fileCount: tree.fileCount,
+    verifiedAgainstReference,
   };
 }
 

@@ -70,6 +70,7 @@ describe("instrumented template launch order (verify-before-parse & reserve-befo
           cfg: unknown,
           store: unknown,
           opts: {
+            fetch?: typeof fetch;
             observer?: { onStep(step: string): void };
             retryDelayMs?: (retryAfterSeconds: number) => number;
             redeemBudgetMs?: number;
@@ -309,6 +310,68 @@ describe("instrumented template launch order (verify-before-parse & reserve-befo
       const budgetRes = await tightBudgetRuntime.executeLaunch({ code: pendingTooLong.code });
       expect(budgetRes.ok).toBe(false);
       expect(Date.now() - tBudget).toBeLessThan(1_000);
+
+      // P1-8: Slow transport response MUST be bounded by remaining overall redeemBudgetMs on BOTH v2 and v1!
+      const makeDelayedFetch = (firstStatus503: boolean, slowDelayMs: number): { fetch: typeof fetch; attempts: () => number } => {
+        let count = 0;
+        const slowFetch: typeof fetch = (_input, init) => {
+          count += 1;
+          const attemptNum = count;
+          return new Promise<Response>((resolveResponse, rejectResponse) => {
+            if (firstStatus503 && attemptNum === 1) {
+              resolveResponse(
+                new Response(
+                  JSON.stringify({ ok: false, error_code: 503, description: "Pending", parameters: { retry_after: 1 } }),
+                  { status: 503, headers: { "Content-Type": "application/json", "Retry-After": "1" } },
+                ),
+              );
+              return;
+            }
+            const timer = setTimeout(() => {
+              resolveResponse(new Response(JSON.stringify({ ok: true, result: { outcome: "invalid" } }), { status: 200 }));
+            }, slowDelayMs);
+            const sig = init?.signal;
+            const onAbort = () => {
+              clearTimeout(timer);
+              rejectResponse(sig?.reason ?? new Error("aborted"));
+            };
+            if (sig?.aborted) {
+              onAbort();
+            } else {
+              sig?.addEventListener("abort", onAbort, { once: true });
+            }
+          });
+        };
+        return { fetch: slowFetch, attempts: () => count };
+      };
+
+      // v2 slow attempt after 503 retry: 180ms total budget, 80ms sleep -> second request aborted within ~100ms, NOT 5000ms!
+      const v2Slow = makeDelayedFetch(true, 4_000);
+      const v2BudgetRuntime = launchMod.createLaunchRuntime(cfgV2, storeV2, {
+        fetch: v2Slow.fetch,
+        retryDelayMs: () => 80,
+        redeemBudgetMs: 180,
+      });
+      const tV2Slow = Date.now();
+      const v2SlowRes = await v2BudgetRuntime.executeLaunch({ code: valid.code });
+      const v2SlowElapsed = Date.now() - tV2Slow;
+      expect(v2SlowRes.ok).toBe(false);
+      expect(v2Slow.attempts()).toBe(2);
+      expect(v2SlowElapsed).toBeLessThan(800);
+
+      // v1 slow attempt after 503 retry: 180ms total budget, 80ms sleep -> second request aborted within ~100ms, NOT 5000ms!
+      const v1Slow = makeDelayedFetch(true, 4_000);
+      const v1BudgetRuntime = launchMod.createLaunchRuntime(cfgV1, storeV1, {
+        fetch: v1Slow.fetch,
+        retryDelayMs: () => 80,
+        redeemBudgetMs: 180,
+      });
+      const tV1Slow = Date.now();
+      const v1SlowRes = await v1BudgetRuntime.executeLaunch({ code: validV1.code });
+      const v1SlowElapsed = Date.now() - tV1Slow;
+      expect(v1SlowRes.ok).toBe(false);
+      expect(v1Slow.attempts()).toBe(2);
+      expect(v1SlowElapsed).toBeLessThan(800);
 
       // 8. Starter launch handler emits HttpOnly, SameSite=Lax, Path=/, Secure by default for HTTPS origin
       const secureLaunch = mock.issueV2Launch({

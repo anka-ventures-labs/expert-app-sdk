@@ -18,6 +18,7 @@ export interface RecordedBotApiCall {
   readonly schemaError?: string | undefined;
   readonly receivedAt: number;
   readonly receivedAtHr: bigint;
+  readonly outboundStartNs: bigint;
   status?: number | undefined;
   responseBody?: unknown;
   responseSentAt?: number | undefined;
@@ -28,7 +29,11 @@ export interface RecordedBotApiCall {
 }
 
 export interface GateHandle {
-  readonly arrived: Promise<{ readonly method: string; readonly receivedAtHr: bigint }>;
+  readonly arrived: Promise<{
+    readonly method: string;
+    readonly receivedAtHr: bigint;
+    readonly outboundStartNs: bigint;
+  }>;
   isReleased(): boolean;
   release(): void;
 }
@@ -139,6 +144,8 @@ export const OUTBOUND_REPLY_METHODS = new Set([
   "sendPhoto",
   "setChatChips",
   "sendChatAction",
+  "editMessageText",
+  "answerCallbackQuery",
 ]);
 
 export interface MockAtumPlatform {
@@ -173,7 +180,7 @@ export interface MockAtumPlatform {
   setLaunchConsent(launchId: string, active: boolean): void;
   setLaunchAuthorizeBehavior(launchId: string, behavior: AuthorizeBehavior): void;
   signLifecycleV2(spec: LifecycleV2SignSpec): Record<string, unknown>;
-  holdNextOutboundReply(): GateHandle;
+  holdNextOutboundReply(predicate?: (method: string, body: unknown) => boolean): GateHandle;
   holdNextSendMessage(): GateHandle;
   waitForCallCount(method: string, count: number, timeoutMs?: number): Promise<void>;
   waitForMatchingCall(
@@ -297,7 +304,12 @@ export async function startMockAtumPlatform(options: {
   }
 
   let activeGate: {
-    resolveArrived: (info: { readonly method: string; readonly receivedAtHr: bigint }) => void;
+    predicate?: ((method: string, body: unknown) => boolean) | undefined;
+    resolveArrived: (info: {
+      readonly method: string;
+      readonly receivedAtHr: bigint;
+      readonly outboundStartNs: bigint;
+    }) => void;
     releasePromise: Promise<void>;
     release: () => void;
     released: boolean;
@@ -594,9 +606,19 @@ export async function startMockAtumPlatform(options: {
     };
   }
 
-  function holdNextOutboundReply(): GateHandle {
-    let resolveArrived!: (info: { readonly method: string; readonly receivedAtHr: bigint }) => void;
-    const arrived = new Promise<{ readonly method: string; readonly receivedAtHr: bigint }>((r) => {
+  function holdNextOutboundReply(
+    predicate?: (method: string, body: unknown) => boolean,
+  ): GateHandle {
+    let resolveArrived!: (info: {
+      readonly method: string;
+      readonly receivedAtHr: bigint;
+      readonly outboundStartNs: bigint;
+    }) => void;
+    const arrived = new Promise<{
+      readonly method: string;
+      readonly receivedAtHr: bigint;
+      readonly outboundStartNs: bigint;
+    }>((r) => {
       resolveArrived = r;
     });
     let releaseFn!: () => void;
@@ -604,6 +626,7 @@ export async function startMockAtumPlatform(options: {
       releaseFn = r;
     });
     const gateObj = {
+      predicate,
       resolveArrived,
       releasePromise,
       released: false,
@@ -677,6 +700,7 @@ export async function startMockAtumPlatform(options: {
           schemaValid: true,
           receivedAt,
           receivedAtHr,
+          outboundStartNs: receivedAtHr,
         };
         calls.push(record);
         notifyWaiters();
@@ -782,14 +806,19 @@ export async function startMockAtumPlatform(options: {
         schemaError,
         receivedAt,
         receivedAtHr,
+        outboundStartNs: receivedAtHr,
       };
       calls.push(record);
       notifyWaiters();
 
-      if (OUTBOUND_REPLY_METHODS.has(method) && activeGate) {
+      if (
+        OUTBOUND_REPLY_METHODS.has(method) &&
+        activeGate &&
+        (!activeGate.predicate || activeGate.predicate(method, body))
+      ) {
         const gate = activeGate;
         activeGate = null;
-        gate.resolveArrived({ method, receivedAtHr });
+        gate.resolveArrived({ method, receivedAtHr, outboundStartNs: receivedAtHr });
         await gate.releasePromise;
       }
 

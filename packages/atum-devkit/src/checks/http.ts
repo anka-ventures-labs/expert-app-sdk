@@ -2,8 +2,16 @@ import { createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sig
 import { OUTBOUND_REPLY_METHODS, type MockAtumPlatform, type RecordedBotApiCall } from "../mock-atum.js";
 import { NEEDS_PROTOCOL_020_REASON, type ResolvedProtocolInfo } from "../protocol.js";
 import type { CorrelatedMockInteractions } from "../report.js";
+import {
+  collectVisibleText,
+  decodeHtmlEntities,
+  findFirstBaseHref,
+  parseHtmlDocument,
+  walkHtmlElements,
+} from "./html.js";
 import type {
   CheckResult,
+  ParsedInventoryRoute,
   ParsedLaunchDecl,
   ParsedManageDecl,
   ParsedRouteDecl,
@@ -36,6 +44,7 @@ export interface HttpChecksOptions {
   readonly surface: ParsedSurfaceDecl | null;
   readonly launch: ParsedLaunchDecl | null;
   readonly manage: ParsedManageDecl | null;
+  readonly inventoryRoutes?: readonly ParsedInventoryRoute[] | undefined;
   readonly protocol: ResolvedProtocolInfo;
   readonly mock: MockAtumPlatform;
   readonly context: HttpChecksContext;
@@ -55,12 +64,14 @@ interface LinkLeak {
   readonly reason: string;
 }
 
-interface ParsedSetCookie {
+export interface ParsedSetCookie {
   readonly raw: string;
   readonly name: string;
   readonly value: string;
   readonly path: string;
+  readonly explicitPath: string | null;
   readonly domain: string | null;
+  readonly hasDomainAttr: boolean;
   readonly httpOnly: boolean;
   readonly secure: boolean;
   readonly sameSite: string | null;
@@ -93,7 +104,48 @@ function getSetCookies(headers: Headers): string[] {
   return single ? [single] : [];
 }
 
-function parseSetCookie(raw: string): ParsedSetCookie | null {
+/**
+ * RFC 6265 §5.1.4 default-path algorithm derived from the request URI path.
+ * E.g. "/atum/launch/panel" -> "/atum/launch", "/atum/launch" -> "/atum", "/launch" -> "/", "/" -> "/".
+ */
+export function computeDefaultCookiePath(requestPath: string): string {
+  if (!requestPath || !requestPath.startsWith("/")) return "/";
+  const lastSlash = requestPath.lastIndexOf("/");
+  if (lastSlash <= 0) return "/";
+  return requestPath.slice(0, lastSlash);
+}
+
+/** RFC 6265 §5.1.4 path-match algorithm. */
+export function rfc6265PathMatches(requestPath: string, cookiePath: string): boolean {
+  if (requestPath === cookiePath) return true;
+  if (requestPath.startsWith(cookiePath)) {
+    if (cookiePath.endsWith("/")) return true;
+    if (requestPath[cookiePath.length] === "/") return true;
+  }
+  return false;
+}
+
+function cookiePrefixViolation(c: ParsedSetCookie, isHttpsOrigin: boolean): string | null {
+  const lower = c.name.toLowerCase();
+  if (lower.startsWith("__host-")) {
+    if (!c.secure || !isHttpsOrigin) {
+      return `__Host- cookie ${c.name} requires Secure on an HTTPS origin`;
+    }
+    if (c.hasDomainAttr || c.domain !== null) {
+      return `__Host- cookie ${c.name} must not set a Domain attribute`;
+    }
+    if (c.explicitPath !== "/") {
+      return `__Host- cookie ${c.name} must explicitly set Path=/`;
+    }
+  } else if (lower.startsWith("__secure-")) {
+    if (!c.secure || !isHttpsOrigin) {
+      return `__Secure- cookie ${c.name} requires Secure on an HTTPS origin`;
+    }
+  }
+  return null;
+}
+
+export function parseSetCookie(raw: string, requestPath = "/"): ParsedSetCookie | null {
   const parts = raw.split(";").map((p) => p.trim()).filter(Boolean);
   if (parts.length === 0) return null;
   const first = parts[0]!;
@@ -101,8 +153,9 @@ function parseSetCookie(raw: string): ParsedSetCookie | null {
   if (eq <= 0) return null;
   const name = first.slice(0, eq).trim();
   const value = first.slice(eq + 1).trim();
-  let path = "/";
+  let explicitPath: string | null = null;
   let domain: string | null = null;
+  let hasDomainAttr = false;
   let httpOnly = false;
   let secure = false;
   let sameSite: string | null = null;
@@ -116,9 +169,12 @@ function parseSetCookie(raw: string): ParsedSetCookie | null {
     const attrVal = attrEq >= 0 ? part.slice(attrEq + 1).trim() : "";
     if (attrName === "httponly") httpOnly = true;
     else if (attrName === "secure") secure = true;
-    else if (attrName === "path" && attrVal.startsWith("/")) path = attrVal;
-    else if (attrName === "domain" && attrVal) domain = attrVal.replace(/^\./u, "").toLowerCase();
-    else if (attrName === "samesite" && attrVal) sameSite = attrVal.toLowerCase();
+    else if (attrName === "path" && attrVal.startsWith("/")) explicitPath = attrVal;
+    else if (attrName === "domain") {
+      hasDomainAttr = true;
+      const cleaned = attrVal.replace(/^\./u, "").toLowerCase();
+      if (cleaned) domain = cleaned;
+    } else if (attrName === "samesite" && attrVal) sameSite = attrVal.toLowerCase();
     else if (attrName === "max-age" && /^-?[0-9]+$/u.test(attrVal)) maxAge = Number.parseInt(attrVal, 10);
     else if (attrName === "expires" && attrVal) {
       const parsed = Date.parse(attrVal);
@@ -126,15 +182,29 @@ function parseSetCookie(raw: string): ParsedSetCookie | null {
     }
   }
 
-  return { raw, name, value, path, domain, httpOnly, secure, sameSite, maxAge, expiresMs };
+  const path = explicitPath ?? computeDefaultCookiePath(requestPath);
+  return {
+    raw,
+    name,
+    value,
+    path,
+    explicitPath,
+    domain,
+    hasDomainAttr,
+    httpOnly,
+    secure,
+    sameSite,
+    maxAge,
+    expiresMs,
+  };
 }
 
 /**
  * Browser-equivalent cookie policy filter for an HTTPS Atum app origin (`declaredOrigin`).
- * Only returns cookies that a standards-compliant browser would actually store & transmit
- * to `routePath` on `declaredOrigin`.
+ * Enforces RFC 6265 default-path, path-match, expiry/max-age, domain-match, SameSite=None+Secure,
+ * and RFC 6265bis `__Host-` / `__Secure-` cookie prefix rules.
  */
-function buildBrowserCookieHeader(
+export function buildBrowserCookieHeader(
   cookies: readonly ParsedSetCookie[],
   declaredOrigin: string,
   routePath: string,
@@ -149,20 +219,17 @@ function buildBrowserCookieHeader(
     if (c.expiresMs !== null && c.expiresMs <= nowMs) continue;
     if (c.secure && !isHttpsOrigin) continue;
     if (c.sameSite === "none" && !c.secure) continue;
+    if (cookiePrefixViolation(c, isHttpsOrigin) !== null) continue;
     if (c.domain !== null && originHost !== c.domain && !originHost.endsWith(`.${c.domain}`)) {
       continue;
     }
-    const pathMatches =
-      routePath === c.path ||
-      (c.path.endsWith("/") && routePath.startsWith(c.path)) ||
-      routePath.startsWith(`${c.path}/`);
-    if (!pathMatches) continue;
+    if (!rfc6265PathMatches(routePath, c.path)) continue;
     eligible.push(`${c.name}=${c.value}`);
   }
   return eligible.length > 0 ? eligible.join("; ") : undefined;
 }
 
-function validateSessionCookieSecurity(
+export function validateSessionCookieSecurity(
   cookies: readonly ParsedSetCookie[],
   declaredOrigin: string,
   routePath: string,
@@ -173,24 +240,28 @@ function validateSessionCookieSecurity(
     return issues;
   }
   const originHost = new URL(declaredOrigin).hostname.toLowerCase();
+  const isHttpsOrigin = declaredOrigin.startsWith("https://");
   for (const c of cookies) {
+    const prefixError = cookiePrefixViolation(c, isHttpsOrigin);
+    if (prefixError) {
+      issues.push(prefixError);
+    }
     if (!c.httpOnly) {
       issues.push(`session cookie ${c.name} is missing HttpOnly`);
     }
-    if (declaredOrigin.startsWith("https://") && !c.secure) {
+    if (isHttpsOrigin && !c.secure) {
       issues.push(`session cookie ${c.name} is missing Secure for HTTPS origin ${declaredOrigin}`);
     }
     if (!c.sameSite || !["lax", "strict", "none"].includes(c.sameSite)) {
       issues.push(`session cookie ${c.name} is missing SameSite attribute`);
     }
+    if (c.sameSite === "none" && !c.secure) {
+      issues.push(`session cookie ${c.name} sets SameSite=None without Secure`);
+    }
     if (c.domain !== null && originHost !== c.domain && !originHost.endsWith(`.${c.domain}`)) {
       issues.push(`session cookie ${c.name} sets off-origin Domain=${c.domain}`);
     }
-    const pathMatches =
-      routePath === c.path ||
-      (c.path.endsWith("/") && routePath.startsWith(c.path)) ||
-      routePath.startsWith(`${c.path}/`);
-    if (!pathMatches) {
+    if (!rfc6265PathMatches(routePath, c.path)) {
       issues.push(`session cookie ${c.name} Path=${c.path} does not cover route ${routePath}`);
     }
   }
@@ -202,18 +273,6 @@ function extractCookieHeader(setCookies: readonly string[]): string | undefined 
     .map((line) => line.split(";")[0]?.trim())
     .filter((pair): pair is string => Boolean(pair));
   return pairs.length > 0 ? pairs.join("; ") : undefined;
-}
-
-function extractSessionCookieValue(setCookies: readonly string[]): string | null {
-  for (const line of setCookies) {
-    const pair = line.split(";")[0]?.trim();
-    if (!pair) continue;
-    const eq = pair.indexOf("=");
-    if (eq > 0) {
-      return pair.slice(eq + 1);
-    }
-  }
-  return null;
 }
 
 function isLocalRedirect(location: string | null, appBaseUrl: string, declaredOrigin: string): boolean {
@@ -244,17 +303,6 @@ function ed25519Priv(seedBase64Url: string) {
   });
 }
 
-function decodeHtmlEntities(input: string): string {
-  return input
-    .replace(/&amp;/giu, "&")
-    .replace(/&quot;/giu, '"')
-    .replace(/&#39;|&apos;/giu, "'")
-    .replace(/&lt;/giu, "<")
-    .replace(/&gt;/giu, ">")
-    .replace(/&#x([0-9a-f]+);/giu, (_, hex: string) => String.fromCodePoint(Number.parseInt(hex, 16)))
-    .replace(/&#([0-9]+);/gu, (_, dec: string) => String.fromCodePoint(Number.parseInt(dec, 10)));
-}
-
 function isCommercePathname(pathname: string, protocol: ResolvedProtocolInfo): boolean {
   if (protocol.api.hasIosCommerceSegment?.(pathname)) return true;
   const commerceIds = protocol.api.IOS_COMMERCE_ROUTE_IDS;
@@ -270,42 +318,6 @@ function isCommercePathname(pathname: string, protocol: ResolvedProtocolInfo): b
     }
   }
   return false;
-}
-
-interface ParsedHtmlTag {
-  readonly name: string;
-  readonly attrs: ReadonlyMap<string, string>;
-  readonly rawOpenTag: string;
-  readonly endIndex: number;
-}
-
-function parseAttributes(attrString: string): Map<string, string> {
-  const attrs = new Map<string, string>();
-  const attrRe = /([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gu;
-  for (const m of attrString.matchAll(attrRe)) {
-    const key = (m[1] ?? "").toLowerCase();
-    if (!key) continue;
-    const rawVal = m[2] ?? m[3] ?? m[4] ?? "";
-    attrs.set(key, decodeHtmlEntities(rawVal).trim());
-  }
-  return attrs;
-}
-
-function parseHtmlTags(htmlWithoutComments: string): ParsedHtmlTag[] {
-  const tags: ParsedHtmlTag[] = [];
-  const tagRe = /<([a-z][a-z0-9-]*)(\s[^>]*?)?\/?>/giu;
-  for (const match of htmlWithoutComments.matchAll(tagRe)) {
-    const name = (match[1] ?? "").toLowerCase();
-    const attrText = match[2] ?? "";
-    const startIndex = match.index ?? 0;
-    tags.push({
-      name,
-      attrs: parseAttributes(attrText),
-      rawOpenTag: match[0],
-      endIndex: startIndex + match[0].length,
-    });
-  }
-  return tags;
 }
 
 function checkResolvedUrlLeak(params: {
@@ -381,7 +393,7 @@ function checkResolvedUrlLeak(params: {
   return null;
 }
 
-function scanHtmlForLeaks(
+export function scanHtmlForLeaks(
   html: string,
   routeId: string,
   routePath: string,
@@ -391,205 +403,214 @@ function scanHtmlForLeaks(
   protocol: ResolvedProtocolInfo,
 ): LinkLeak[] {
   const leaks: LinkLeak[] = [];
-  // Strip HTML comments before parsing tags/scripts.
-  const stripped = html.replace(/<!--[\s\S]*?-->/gu, "");
+  const doc = parseHtmlDocument(html);
   let baseUrl = new URL(routePath, declaredOrigin);
 
-  const tags = parseHtmlTags(stripped);
+  // 1. Resolve the FIRST <base href="..."> element in document order (HTML5 §4.2.3; never the last!).
+  const firstBaseHref = findFirstBaseHref(doc);
+  if (firstBaseHref) {
+    const baseLeak = checkResolvedUrlLeak({
+      rawTarget: firstBaseHref,
+      baseUrl,
+      declaredOrigin,
+      appBaseUrl,
+      routeId,
+      routePath,
+      state,
+      attribute: "base[href]",
+      protocol,
+    });
+    if (baseLeak) {
+      leaks.push(baseLeak);
+    }
+    try {
+      baseUrl = new URL(firstBaseHref, baseUrl);
+    } catch {
+      // Unparseable base already flagged above.
+    }
+  }
 
-  // 1. Inspect <base href> first so relative URL resolution matches browser behavior.
-  for (const tag of tags) {
-    if (tag.name === "base") {
-      const href = tag.attrs.get("href");
-      if (href) {
-        const baseLeak = checkResolvedUrlLeak({
-          rawTarget: href,
+  // 2. Walk the HTML5 DOM tree for URL-bearing attributes, <meta refresh>, and inline <script> blocks.
+  const urlAttributes = ["href", "action", "src", "formaction", "data", "poster", "cite"] as const;
+  walkHtmlElements(
+    doc,
+    (el) => {
+      if (el.tagName === "base") return;
+
+      for (const attr of urlAttributes) {
+        const value = el.attrs.get(attr);
+        if (value === undefined || value === "") continue;
+        const leak = checkResolvedUrlLeak({
+          rawTarget: value,
           baseUrl,
           declaredOrigin,
           appBaseUrl,
           routeId,
           routePath,
           state,
-          attribute: "base[href]",
+          attribute: `${el.tagName}[${attr}]`,
           protocol,
         });
-        if (baseLeak) {
-          leaks.push(baseLeak);
-        } else {
-          try {
-            baseUrl = new URL(href, baseUrl);
-          } catch {
-            // already handled above
+        if (leak) leaks.push(leak);
+      }
+
+      const srcset = el.attrs.get("srcset");
+      if (srcset) {
+        for (const candidate of srcset.split(",")) {
+          const urlPart = candidate.trim().split(/\s+/u)[0] ?? "";
+          if (!urlPart) continue;
+          const leak = checkResolvedUrlLeak({
+            rawTarget: urlPart,
+            baseUrl,
+            declaredOrigin,
+            appBaseUrl,
+            routeId,
+            routePath,
+            state,
+            attribute: `${el.tagName}[srcset]`,
+            protocol,
+          });
+          if (leak) leaks.push(leak);
+        }
+      }
+
+      // <meta http-equiv="refresh" content="0; url=..."> in ANY attribute order.
+      if (el.tagName === "meta" && el.attrs.get("http-equiv")?.toLowerCase() === "refresh") {
+        const content = el.attrs.get("content") ?? "";
+        const urlMatch = /(?:^|;)\s*url\s*=\s*(?:"([^"]*)"|'([^']*)'|([^;\s]+))/iu.exec(content);
+        const target = (urlMatch?.[1] ?? urlMatch?.[2] ?? urlMatch?.[3] ?? "").trim();
+        if (target) {
+          const leak = checkResolvedUrlLeak({
+            rawTarget: target,
+            baseUrl,
+            declaredOrigin,
+            appBaseUrl,
+            routeId,
+            routePath,
+            state,
+            attribute: "meta[refresh]",
+            protocol,
+          });
+          if (leak) leaks.push(leak);
+        }
+      }
+
+      // Inline <script> blocks parsed via HTML5 script rawtext state.
+      if (el.tagName === "script") {
+        const scriptBody = el.children
+          .filter((child) => child.kind === "text")
+          .map((child) => child.data)
+          .join("")
+          .trim();
+        if (!scriptBody) return;
+
+        const literalRe = /(?:"([^"\\]*(?:\\.[^"\\]*)*)"|'([^'\\]*(?:\\.[^'\\]*)*)'|`([^`\\]*(?:\\.[^`\\]*)*)`)/gu;
+        for (const litMatch of scriptBody.matchAll(literalRe)) {
+          const rawLit = (litMatch[1] ?? litMatch[2] ?? litMatch[3] ?? "").trim();
+          if (!rawLit) continue;
+
+          if (/^(?:https?:\/\/|\/\/|javascript:|vbscript:)/iu.test(rawLit)) {
+            const leak = checkResolvedUrlLeak({
+              rawTarget: rawLit,
+              baseUrl,
+              declaredOrigin,
+              appBaseUrl,
+              routeId,
+              routePath,
+              state,
+              attribute: "inline-script",
+              protocol,
+            });
+            if (leak) leaks.push(leak);
+            continue;
+          }
+
+          if (
+            rawLit.startsWith("/") ||
+            rawLit.startsWith("./") ||
+            rawLit.startsWith("../") ||
+            isCommercePathname(`/${rawLit.replace(/^\/+/u, "")}`, protocol)
+          ) {
+            const leak = checkResolvedUrlLeak({
+              rawTarget: rawLit,
+              baseUrl,
+              declaredOrigin,
+              appBaseUrl,
+              routeId,
+              routePath,
+              state,
+              attribute: "inline-script",
+              protocol,
+            });
+            if (leak) leaks.push(leak);
           }
         }
       }
-    }
-  }
-
-  // 2. Inspect URL-bearing attributes across all parsed HTML elements (resolving relative URLs via new URL(ref, baseUrl)!).
-  const urlAttributes = ["href", "action", "src", "formaction", "data", "poster", "cite"] as const;
-  for (const tag of tags) {
-    if (tag.name === "base") continue;
-
-    for (const attr of urlAttributes) {
-      const value = tag.attrs.get(attr);
-      if (value === undefined || value === "") continue;
-      const leak = checkResolvedUrlLeak({
-        rawTarget: value,
-        baseUrl,
-        declaredOrigin,
-        appBaseUrl,
-        routeId,
-        routePath,
-        state,
-        attribute: `${tag.name}[${attr}]`,
-        protocol,
-      });
-      if (leak) leaks.push(leak);
-    }
-
-    const srcset = tag.attrs.get("srcset");
-    if (srcset) {
-      for (const candidate of srcset.split(",")) {
-        const urlPart = candidate.trim().split(/\s+/u)[0] ?? "";
-        if (!urlPart) continue;
-        const leak = checkResolvedUrlLeak({
-          rawTarget: urlPart,
-          baseUrl,
-          declaredOrigin,
-          appBaseUrl,
-          routeId,
-          routePath,
-          state,
-          attribute: `${tag.name}[srcset]`,
-          protocol,
-        });
-        if (leak) leaks.push(leak);
-      }
-    }
-
-    // <meta http-equiv="refresh" content="0; url=..."> in ANY attribute order.
-    if (tag.name === "meta" && tag.attrs.get("http-equiv")?.toLowerCase() === "refresh") {
-      const content = tag.attrs.get("content") ?? "";
-      const urlMatch = /(?:^|;)\s*url\s*=\s*(?:"([^"]*)"|'([^']*)'|([^;\s]+))/iu.exec(content);
-      const target = (urlMatch?.[1] ?? urlMatch?.[2] ?? urlMatch?.[3] ?? "").trim();
-      if (target) {
-        const leak = checkResolvedUrlLeak({
-          rawTarget: target,
-          baseUrl,
-          declaredOrigin,
-          appBaseUrl,
-          routeId,
-          routePath,
-          state,
-          attribute: "meta[refresh]",
-          protocol,
-        });
-        if (leak) leaks.push(leak);
-      }
-    }
-  }
-
-  // 3. Inspect inline <script> blocks for off-origin URLs or commerce navigation/paths.
-  const scriptBlockRe = /<script\b([^>]*)>([\s\S]*?)<\/script>/giu;
-  for (const match of stripped.matchAll(scriptBlockRe)) {
-    const attrs = parseAttributes(match[1] ?? "");
-    const scriptBody = (match[2] ?? "").trim();
-    if (!scriptBody) continue;
-    // Skip non-executable JSON/LD data scripts only if explicitly application/ld+json? No, scan strings anyway!
-    void attrs;
-
-    // Extract string literals inside inline script (single, double, or template quotes).
-    const literalRe = /(?:"([^"\\]*(?:\\.[^"\\]*)*)"|'([^'\\]*(?:\\.[^'\\]*)*)'|`([^`\\]*(?:\\.[^`\\]*)*)`)/gu;
-    for (const litMatch of scriptBody.matchAll(literalRe)) {
-      const rawLit = (litMatch[1] ?? litMatch[2] ?? litMatch[3] ?? "").trim();
-      if (!rawLit) continue;
-
-      if (/^(?:https?:\/\/|\/\/|javascript:|vbscript:)/iu.test(rawLit)) {
-        const leak = checkResolvedUrlLeak({
-          rawTarget: rawLit,
-          baseUrl,
-          declaredOrigin,
-          appBaseUrl,
-          routeId,
-          routePath,
-          state,
-          attribute: "inline-script",
-          protocol,
-        });
-        if (leak) leaks.push(leak);
-        continue;
-      }
-
-      // Check relative or root-relative URL literals that resolve to commerce segments (e.g. "../checkout", "/billing", "subscribe").
-      if (
-        rawLit.startsWith("/") ||
-        rawLit.startsWith("./") ||
-        rawLit.startsWith("../") ||
-        isCommercePathname(`/${rawLit.replace(/^\/+/u, "")}`, protocol)
-      ) {
-        const leak = checkResolvedUrlLeak({
-          rawTarget: rawLit,
-          baseUrl,
-          declaredOrigin,
-          appBaseUrl,
-          routeId,
-          routePath,
-          state,
-          attribute: "inline-script",
-          protocol,
-        });
-        if (leak) leaks.push(leak);
-      }
-    }
-  }
+    },
+    { skipTemplate: true },
+  );
 
   return leaks;
 }
 
-function hasAnchoredVisibleRestrictionNotice(html: string): boolean {
-  // Strip <head>, comments, <script>, and <style> so hidden metadata/comments NEVER pass H4.
-  const visibleDoc = html
-    .replace(/<head\b[^>]*>[\s\S]*?<\/head>/giu, "")
-    .replace(/<!--[\s\S]*?-->/gu, "")
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/giu, "")
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/giu, "")
-    .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/giu, "");
+const NOTICE_CONTAINER_TAGS = new Set([
+  "p",
+  "div",
+  "aside",
+  "section",
+  "header",
+  "footer",
+  "span",
+  "main",
+  "article",
+  "blockquote",
+  "strong",
+  "em",
+  "small",
+  "li",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+]);
 
-  const isHiddenTag = (attrStr: string): boolean => {
-    const attrs = parseAttributes(attrStr);
-    if (attrs.has("hidden")) return true;
-    if (attrs.get("aria-hidden")?.toLowerCase() === "true") return true;
-    const style = attrs.get("style")?.replace(/\s+/gu, "").toLowerCase() ?? "";
-    if (style.includes("display:none") || style.includes("visibility:hidden")) return true;
-    return false;
-  };
+export function hasAnchoredVisibleRestrictionNotice(html: string): boolean {
+  const doc = parseHtmlDocument(html);
+  let found = false;
 
-  // Match anchored rendered elements carrying explicit restriction attributes or notice roles.
-  const elemRe = /<(p|div|aside|section|header|footer|span|main|article|blockquote|strong|em)\b([^>]*)>([\s\S]*?)<\/\1>/giu;
-  for (const match of visibleDoc.matchAll(elemRe)) {
-    const attrStr = match[2] ?? "";
-    if (isHiddenTag(attrStr)) continue;
-    const attrs = parseAttributes(attrStr);
-    const innerText = (match[3] ?? "").replace(/<[^>]+>/gu, " ").replace(/\s+/gu, " ").trim();
-    if (innerText.length < 8) continue;
+  walkHtmlElements(
+    doc,
+    (el) => {
+      if (found) return false;
+      if (!NOTICE_CONTAINER_TAGS.has(el.tagName)) return undefined;
 
-    const hasExplicitNoticeAttr =
-      attrs.get("data-atum-restriction-notice")?.toLowerCase() === "true" ||
-      Boolean(attrs.get("data-atum-reader-restriction"));
-    const hasNoticeRole = ["note", "status", "alert"].includes(
-      attrs.get("role")?.toLowerCase() ?? "",
-    );
-    const hasRestrictionCopy =
-      /\b(?:read-only|purchases?\b[^.]{0,40}\b(?:unavailable|disabled|restricted)|commerce\b[^.]{0,40}\b(?:unavailable|disabled|restricted)|plan changes?\b[^.]{0,40}\bunavailable)\b/iu.test(
-        innerText,
+      const hasExplicitNoticeAttr =
+        el.attrs.get("data-atum-restriction-notice")?.toLowerCase() === "true" ||
+        Boolean(el.attrs.get("data-atum-reader-restriction"));
+      const hasNoticeRole = ["note", "status", "alert"].includes(
+        el.attrs.get("role")?.toLowerCase() ?? "",
       );
+      if (!hasExplicitNoticeAttr && !hasNoticeRole) return undefined;
 
-    if ((hasExplicitNoticeAttr && hasRestrictionCopy) || (hasNoticeRole && hasRestrictionCopy)) {
-      return true;
-    }
-  }
-  return false;
+      const visibleText = collectVisibleText(el);
+      if (visibleText.length < 8) return undefined;
+
+      const hasRestrictionCopy =
+        /\b(?:read-only|purchases?\b[^.]{0,40}\b(?:unavailable|disabled|restricted)|commerce\b[^.]{0,40}\b(?:unavailable|disabled|restricted)|plan changes?\b[^.]{0,40}\bunavailable)\b/iu.test(
+          visibleText,
+        );
+      if (hasRestrictionCopy) {
+        found = true;
+        return false;
+      }
+      return undefined;
+    },
+    { skipTemplate: true, skipHidden: true },
+  );
+
+  return found;
 }
 
 function extractProtectedTokensFromHtml(html: string): string[] {
@@ -665,7 +686,7 @@ async function performValidLaunch(
   });
   const rawSetCookies = getSetCookies(launchRes.headers);
   const parsedCookies = rawSetCookies
-    .map(parseSetCookie)
+    .map((raw) => parseSetCookie(raw, options.launch!.path))
     .filter((c): c is ParsedSetCookie => c !== null);
   const recentCalls = options.mock.calls.slice(callsBefore);
   const redeemMethod = isV2 ? "redeemLaunch" : "v1.redeem";
@@ -1118,6 +1139,76 @@ async function checkH2(options: HttpChecksOptions): Promise<CheckResult> {
     return { id: "H2", level: "L2", status: "fail", summary: "No declared session route ID available for H2." };
   }
   const disallowedRouteId = nonSessionRoute?.id ?? "nonexistent-route";
+  const replayRoute =
+    options.surface.routes.find((r) => r.id === targetRouteId) ?? protectedRoute;
+
+  async function verifyConcurrentReplay(
+    label: string,
+    responses: readonly Response[],
+  ): Promise<void> {
+    if (!replayRoute) {
+      failures.push(`${label}: no session-required route available to verify concurrent replay sessions`);
+      return;
+    }
+    const distinctBrowserCookies = new Set<string>();
+    const cookieSecurityErrors: string[] = [];
+
+    for (const r of responses) {
+      if (r.status < 200 || r.status >= 400) continue;
+      const rawSetCookies = getSetCookies(r.headers);
+      if (rawSetCookies.length === 0) continue;
+      const parsed = rawSetCookies
+        .map((raw) => parseSetCookie(raw, launchPath))
+        .filter((c): c is ParsedSetCookie => c !== null);
+      const secIssues = validateSessionCookieSecurity(
+        parsed,
+        options.surface!.declared_origin,
+        replayRoute.path,
+      );
+      if (secIssues.length > 0) {
+        cookieSecurityErrors.push(...secIssues);
+        continue;
+      }
+      const header = buildBrowserCookieHeader(
+        parsed,
+        options.surface!.declared_origin,
+        replayRoute.path,
+      );
+      if (header) {
+        distinctBrowserCookies.add(header);
+      }
+    }
+
+    if (cookieSecurityErrors.length > 0) {
+      failures.push(`${label}: emitted browser-ineligible or insecure cookie (${cookieSecurityErrors[0]})`);
+      return;
+    }
+
+    let usableAuthenticatedCount = 0;
+    for (const cookieHeader of distinctBrowserCookies) {
+      const checkPage = await fetch(`${options.appBaseUrl}${replayRoute.path}`, {
+        redirect: "manual",
+        headers: { Cookie: cookieHeader },
+      });
+      const checkBody = await checkPage.text();
+      if (
+        checkPage.status === 200 &&
+        checkBody.includes(options.context.primaryProtectedMarker)
+      ) {
+        usableAuthenticatedCount += 1;
+      }
+    }
+
+    if (usableAuthenticatedCount === 0) {
+      failures.push(
+        `${label}: zero browser-eligible cookies returned the authenticated fixture on ${replayRoute.path} (statuses ${responses.map((r) => r.status).join("/")}; expected exact count === 1)`,
+      );
+    } else if (usableAuthenticatedCount > 1) {
+      failures.push(
+        `${label}: produced ${usableAuthenticatedCount} distinct usable authenticated sessions on ${replayRoute.path} for one launch code (expected exact count === 1)`,
+      );
+    }
+  }
   const now = new Date();
 
   if (isV2) {
@@ -1317,7 +1408,7 @@ async function checkH2(options: HttpChecksOptions): Promise<CheckResult> {
       }
     }
 
-    // Concurrent replay of one launch code -> AT LEAST 1 success AND AT MOST 1 distinct usable session!
+    // Concurrent replay of one launch code -> EXACTLY 1 browser-eligible usable authenticated session!
     executedProbes.push("v2_concurrent_replay");
     const replayLaunch = options.mock.issueV2Launch({
       ...baseV2,
@@ -1327,35 +1418,7 @@ async function checkH2(options: HttpChecksOptions): Promise<CheckResult> {
       fetch(`${options.appBaseUrl}${launchPath}?code=${replayLaunch.code}`, { redirect: "manual" }),
       fetch(`${options.appBaseUrl}${launchPath}?code=${replayLaunch.code}`, { redirect: "manual" }),
     ]);
-    const sessionIds = new Set<string>();
-    let usableCookieHeader: string | undefined;
-    for (const r of [rep1, rep2]) {
-      if (r.status >= 200 && r.status < 400) {
-        const setCookies = getSetCookies(r.headers);
-        const sid = extractSessionCookieValue(setCookies);
-        if (sid) {
-          sessionIds.add(sid);
-          usableCookieHeader = extractCookieHeader(setCookies);
-        }
-      }
-    }
-    if (sessionIds.size === 0) {
-      failures.push(
-        `v2_concurrent_replay: zero launches succeeded (statuses ${rep1.status}/${rep2.status}; expected at least 1 usable session)`,
-      );
-    } else if (sessionIds.size > 1) {
-      failures.push(
-        `v2_concurrent_replay: produced ${sessionIds.size} distinct session IDs for one launch code (expected at most 1)`,
-      );
-    } else if (protectedRoute && usableCookieHeader) {
-      const checkPage = await fetch(`${options.appBaseUrl}${protectedRoute.path}`, {
-        redirect: "manual",
-        headers: { Cookie: usableCookieHeader },
-      });
-      if (checkPage.status !== 200) {
-        failures.push(`v2_concurrent_replay: resulting session was not usable on ${protectedRoute.path} (HTTP ${checkPage.status})`);
-      }
-    }
+    await verifyConcurrentReplay("v2_concurrent_replay", [rep1, rep2]);
   } else {
     // v1 live HTTP negative & resilience probes (honestly scoped to v1 transport!)
     const v1Base = {
@@ -1446,25 +1509,14 @@ async function checkH2(options: HttpChecksOptions): Promise<CheckResult> {
       }
     }
 
-    // v1 concurrent replay
+    // v1 concurrent replay -> EXACTLY 1 browser-eligible usable authenticated session!
     executedProbes.push("v1_concurrent_replay");
     const replayV1 = options.mock.issueV1Launch({ ...v1Base });
     const [r1, r2] = await Promise.all([
       fetch(`${options.appBaseUrl}${launchPath}?code=${replayV1.code}`, { redirect: "manual" }),
       fetch(`${options.appBaseUrl}${launchPath}?code=${replayV1.code}`, { redirect: "manual" }),
     ]);
-    const v1SessionIds = new Set<string>();
-    for (const r of [r1, r2]) {
-      if (r.status >= 200 && r.status < 400) {
-        const sid = extractSessionCookieValue(getSetCookies(r.headers));
-        if (sid) v1SessionIds.add(sid);
-      }
-    }
-    if (v1SessionIds.size === 0) {
-      failures.push(`v1_concurrent_replay: zero launches succeeded (expected at least 1 usable session)`);
-    } else if (v1SessionIds.size > 1) {
-      failures.push(`v1_concurrent_replay: produced ${v1SessionIds.size} distinct sessions (expected at most 1)`);
-    }
+    await verifyConcurrentReplay("v1_concurrent_replay", [r1, r2]);
   }
 
   if (failures.length > 0) {
@@ -1492,7 +1544,30 @@ async function checkH3(options: HttpChecksOptions, h1: H1Output): Promise<CheckR
   if (!options.surface) {
     return { id: "H3", level: "L1", status: "fail", summary: "Cannot run H3 without valid surface.json." };
   }
-  const protectedRoutes = options.surface.routes.filter((r) => r.requires_session);
+  const inventorySessionIds = new Set(
+    (options.inventoryRoutes ?? []).filter((r) => r.requiresSession).map((r) => r.id),
+  );
+  const protectedById = new Map<string, ParsedRouteDecl>();
+  for (const route of options.surface.routes) {
+    if (route.requires_session || inventorySessionIds.has(route.id)) {
+      protectedById.set(route.id, route);
+    }
+  }
+  for (const inv of options.inventoryRoutes ?? []) {
+    if (!inv.requiresSession || protectedById.has(inv.id)) continue;
+    if (inv.path && inv.path.startsWith("/")) {
+      protectedById.set(inv.id, {
+        id: inv.id,
+        path: inv.path,
+        icon: "",
+        requires_session: true,
+        ios_reviewed: false,
+        is_ios_reader_variant: false,
+        placements: [],
+      });
+    }
+  }
+  const protectedRoutes = [...protectedById.values()];
   if (protectedRoutes.length === 0) {
     return { id: "H3", level: "L1", status: "fail", summary: "No session-required routes declared to test in H3." };
   }
@@ -1590,7 +1665,7 @@ async function checkH3(options: HttpChecksOptions, h1: H1Output): Promise<CheckR
     id: "H3",
     level: options.protocol.supportsL2 ? "L2" : "L1",
     status: "pass",
-    summary: `All ${protectedRoutes.length} session-required route(s) refused or served a restricted unauthenticated shell with zero cookies and zero authenticated fixture leaks.`,
+    summary: `All ${protectedRoutes.length} declared session-protected route(s) (across surface.json, launch.json, and inventory.md) refused or served a restricted unauthenticated shell with zero cookies and zero authenticated fixture leaks.`,
     details: { modes: modesByRoute },
   };
 }
@@ -1814,6 +1889,17 @@ async function checkH6(options: HttpChecksOptions): Promise<{ readonly result: C
 
   const startChatId = 801_001;
   const startUpdate = makeTextUpdate(700_001, startChatId, "/start");
+  const SETTLE_WINDOW_MS = 150;
+
+  const extractChatId = (body: unknown): number | null => {
+    const raw = (body as { chat_id?: number | string } | null | undefined)?.chat_id;
+    if (typeof raw === "number") return raw;
+    if (typeof raw === "string") {
+      const parsed = Number(raw);
+      return Number.isFinite(parsed) ? parsed : null;
+    }
+    return null;
+  };
 
   // 1. Reject wrong secret and missing secret with zero outbound Bot API calls.
   const callsBeforeUnauth = options.mock.calls.length;
@@ -1838,8 +1924,9 @@ async function checkH6(options: HttpChecksOptions): Promise<{ readonly result: C
     failures.push(`Missing webhook secret returned HTTP ${missingSecretRes.status} (expected 401 or 403)`);
   }
 
-  // 2. Deterministic barrier proving HTTP webhook ack completes BEFORE outbound Bot API work finishes.
-  const gate = options.mock.holdNextOutboundReply();
+  // 2. Deterministic barrier proving HTTP webhook ack completes BEFORE outbound Bot API completion,
+  //    plus exact outboundStartNs vs webhookAckAtHr observation.
+  const gate = options.mock.holdNextOutboundReply((_m, body) => extractChatId(body) === startChatId);
   const webhookPromise = fetch(webhookUrl, {
     method: "POST",
     headers: {
@@ -1858,6 +1945,7 @@ async function checkH6(options: HttpChecksOptions): Promise<{ readonly result: C
   ]);
 
   let webhookAckAtHr: bigint | null = null;
+  let observedOutboundStartNs: bigint | null = null;
   if (ackRace.kind === "blocked") {
     gate.release();
     const eventual = await webhookPromise;
@@ -1876,6 +1964,8 @@ async function checkH6(options: HttpChecksOptions): Promise<{ readonly result: C
     gate.release();
     if (arrivedRace.kind === "timeout") {
       failures.push("Timed out waiting for outbound Bot API reply after /start webhook");
+    } else {
+      observedOutboundStartNs = arrivedRace.outboundStartNs;
     }
   }
 
@@ -1890,9 +1980,16 @@ async function checkH6(options: HttpChecksOptions): Promise<{ readonly result: C
     failures.push(error instanceof Error ? error.message : String(error));
   }
 
+  let outboundStartedAfterAck = false;
+  let outboundStartDeltaMs: number | null = null;
   if (startReplyCall) {
-    if (webhookAckAtHr !== null && startReplyCall.responseSentAtHr !== undefined && startReplyCall.responseSentAtHr <= webhookAckAtHr) {
-      failures.push("Outbound Bot API reply finished before HTTP webhook acknowledgment completed");
+    const startNs = observedOutboundStartNs ?? startReplyCall.outboundStartNs;
+    if (webhookAckAtHr !== null) {
+      outboundStartDeltaMs = Number(startNs - webhookAckAtHr) / 1e6;
+      outboundStartedAfterAck = startNs >= webhookAckAtHr;
+      if (startReplyCall.responseSentAtHr !== undefined && startReplyCall.responseSentAtHr <= webhookAckAtHr) {
+        failures.push("Outbound Bot API reply finished before HTTP webhook acknowledgment completed");
+      }
     }
     if (!startReplyCall.schemaValid) {
       failures.push(`/start ${startReplyCall.method} failed BotApiMethodRequestSchemas: ${startReplyCall.schemaError}`);
@@ -1906,7 +2003,7 @@ async function checkH6(options: HttpChecksOptions): Promise<{ readonly result: C
     }
   }
 
-  // Verify unauthenticated requests before /start never emitted any outbound calls for that chat or any other chat.
+  // Verify unauthenticated requests before /start never emitted any outbound calls.
   const callsDuringUnauth = options.mock.calls.slice(callsBeforeUnauth).filter(
     (c) => OUTBOUND_REPLY_METHODS.has(c.method) && c !== startReplyCall,
   );
@@ -1914,7 +2011,8 @@ async function checkH6(options: HttpChecksOptions): Promise<{ readonly result: C
     failures.push(`Unexpected outbound Bot API calls from unauthenticated webhook probes (${callsDuringUnauth.length})`);
   }
 
-  // 3. Sequential duplicate of /start update_id AND concurrent duplicate burst of a fresh update_id.
+  // 3. Sequential duplicate of /start (update_id=700001) + same-chat follow-up (update_id=700004)
+  //    to establish per-chat causal settlement instead of an unrelated chat sentinel.
   const seqDupRes = await fetch(webhookUrl, {
     method: "POST",
     headers: {
@@ -1923,12 +2021,44 @@ async function checkH6(options: HttpChecksOptions): Promise<{ readonly result: C
     },
     body: JSON.stringify(startUpdate),
   });
+  await seqDupRes.text();
   if (seqDupRes.status < 200 || seqDupRes.status >= 300) {
     failures.push(`Sequential duplicate update_id webhook returned HTTP ${seqDupRes.status} (expected 2xx)`);
   }
 
+  const startFollowUpUpdate = makeTextUpdate(700_004, startChatId, "same-chat settlement check");
+  const startFollowUpRes = await fetch(webhookUrl, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Telegram-Bot-Api-Secret-Token": options.webhookSecret,
+    },
+    body: JSON.stringify(startFollowUpUpdate),
+  });
+  await startFollowUpRes.text();
+  if (startFollowUpRes.status < 200 || startFollowUpRes.status >= 300) {
+    failures.push(`Same-chat follow-up update returned HTTP ${startFollowUpRes.status} (expected 2xx)`);
+  }
+  try {
+    const startFollowUpCall = await options.mock.waitForMatchingCall(
+      (c) => replyTargetsChat(c, startChatId) && c !== startReplyCall && c.status !== undefined,
+      `same-chat follow-up reply for chat ${startChatId}`,
+      2_500,
+    );
+    if (!startFollowUpCall.schemaValid) {
+      failures.push(`Same-chat follow-up ${startFollowUpCall.method} failed schema validation: ${startFollowUpCall.schemaError}`);
+    }
+  } catch (error) {
+    failures.push(error instanceof Error ? error.message : String(error));
+  }
+
+  // 4. Concurrent duplicate burst of a fresh update_id (700002) synchronized with a deterministic mock gate
+  //    plus a same-chat follow-up (700005) on concurrentChatId.
   const concurrentChatId = 801_002;
   const concurrentUpdate = makeTextUpdate(700_002, concurrentChatId, "concurrent duplicate test");
+  const concurrentGate = options.mock.holdNextOutboundReply(
+    (_m, body) => extractChatId(body) === concurrentChatId,
+  );
   const concurrentResponses = await Promise.all([
     fetch(webhookUrl, {
       method: "POST",
@@ -1956,59 +2086,85 @@ async function checkH6(options: HttpChecksOptions): Promise<{ readonly result: C
     }),
   ]);
   for (const r of concurrentResponses) {
+    await r.text();
     if (r.status < 200 || r.status >= 300) {
       failures.push(`Concurrent duplicate update_id webhook returned HTTP ${r.status} (expected 2xx)`);
     }
   }
 
+  const concurrentArrived = await Promise.race([
+    concurrentGate.arrived.then(() => "arrived" as const),
+    new Promise<"timeout">((r) => setTimeout(() => r("timeout"), 2_000)),
+  ]);
+  if (concurrentArrived === "arrived") {
+    // Hold the first reply briefly while all 3 webhook acks have completed so any parallel duplicate
+    // outbound attempts arrive deterministically before release.
+    await new Promise((r) => setTimeout(r, 60));
+  }
+  concurrentGate.release();
+
+  let concurrentFirstCall: RecordedBotApiCall | undefined;
   try {
-    await options.mock.waitForMatchingCall(
+    concurrentFirstCall = await options.mock.waitForMatchingCall(
       (c) => replyTargetsChat(c, concurrentChatId) && c.status !== undefined,
       `reply for concurrent duplicate chat ${concurrentChatId}`,
       2_500,
     );
-  } catch (error) {
-    failures.push(error instanceof Error ? error.message : String(error));
-  }
-
-  // 4. Deterministic drain barrier: send a follow-up update on a distinct sentinel chat_id and wait for its reply.
-  const sentinelChatId = 801_003;
-  const followUpUpdate = makeTextUpdate(700_003, sentinelChatId, "hello from devkit drain barrier");
-  const followUpRes = await fetch(webhookUrl, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Telegram-Bot-Api-Secret-Token": options.webhookSecret,
-    },
-    body: JSON.stringify(followUpUpdate),
-  });
-  if (followUpRes.status < 200 || followUpRes.status >= 300) {
-    failures.push(`Follow-up text update returned HTTP ${followUpRes.status} (expected 2xx)`);
-  }
-  try {
-    const sentinelCall = await options.mock.waitForMatchingCall(
-      (c) => replyTargetsChat(c, sentinelChatId) && c.status !== undefined,
-      `drain barrier reply for chat ${sentinelChatId}`,
-      2_500,
-    );
-    if (!sentinelCall.schemaValid) {
-      failures.push(`Follow-up ${sentinelCall.method} failed schema validation: ${sentinelCall.schemaError}`);
+    if (!concurrentFirstCall.schemaValid) {
+      failures.push(`Concurrent reply ${concurrentFirstCall.method} failed schema validation: ${concurrentFirstCall.schemaError}`);
     }
   } catch (error) {
     failures.push(error instanceof Error ? error.message : String(error));
   }
 
-  // After drain barrier completes, count ALL outbound reply methods (sendMessage, sendPhoto, setChatChips, etc.) per chat!
+  const concurrentFollowUpUpdate = makeTextUpdate(700_005, concurrentChatId, "concurrent same-chat settlement check");
+  const concurrentFollowUpRes = await fetch(webhookUrl, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Telegram-Bot-Api-Secret-Token": options.webhookSecret,
+    },
+    body: JSON.stringify(concurrentFollowUpUpdate),
+  });
+  await concurrentFollowUpRes.text();
+  if (concurrentFollowUpRes.status < 200 || concurrentFollowUpRes.status >= 300) {
+    failures.push(`Concurrent same-chat follow-up update returned HTTP ${concurrentFollowUpRes.status} (expected 2xx)`);
+  }
+  try {
+    const concurrentFollowUpCall = await options.mock.waitForMatchingCall(
+      (c) => replyTargetsChat(c, concurrentChatId) && c !== concurrentFirstCall && c.status !== undefined,
+      `same-chat follow-up reply for chat ${concurrentChatId}`,
+      2_500,
+    );
+    if (!concurrentFollowUpCall.schemaValid) {
+      failures.push(`Concurrent follow-up ${concurrentFollowUpCall.method} failed schema validation: ${concurrentFollowUpCall.schemaError}`);
+    }
+  } catch (error) {
+    failures.push(error instanceof Error ? error.message : String(error));
+  }
+
+  // Bounded post-settlement quiet observation window for any delayed duplicate replies across parallel workers.
+  await new Promise((r) => setTimeout(r, SETTLE_WINDOW_MS));
+
+  // Count ALL outbound reply methods (sendMessage, sendPhoto, setChatChips, sendChatAction, editMessageText, answerCallbackQuery).
   const startReplies = options.mock.calls.filter((c) => replyTargetsChat(c, startChatId));
-  if (startReplies.length !== 1) {
+  if (startReplies.length !== 2) {
     failures.push(
-      `Sequential duplicate /start (update_id=700001) produced ${startReplies.length} outbound reply call(s) across all reply methods (expected exactly 1)`,
+      `Sequential duplicate /start (update_id=700001) + 1 same-chat follow-up produced ${startReplies.length} outbound reply call(s) across all reply methods (expected exactly 2)`,
     );
   }
   const concurrentReplies = options.mock.calls.filter((c) => replyTargetsChat(c, concurrentChatId));
-  if (concurrentReplies.length !== 1) {
+  if (concurrentReplies.length !== 2) {
     failures.push(
-      `Concurrent duplicate delivery (update_id=700002) produced ${concurrentReplies.length} outbound reply call(s) across all reply methods (expected exactly 1)`,
+      `Concurrent duplicate delivery (update_id=700002, 3x) + 1 same-chat follow-up produced ${concurrentReplies.length} outbound reply call(s) across all reply methods (expected exactly 2)`,
+    );
+  }
+  const unexpectedCallbackAnswers = options.mock.calls
+    .slice(callsBeforeUnauth)
+    .filter((c) => c.method === "answerCallbackQuery");
+  if (unexpectedCallbackAnswers.length > 0) {
+    failures.push(
+      `Unexpected answerCallbackQuery outbound call(s) during text-update probes (${unexpectedCallbackAnswers.length})`,
     );
   }
 
@@ -2017,14 +2173,30 @@ async function checkH6(options: HttpChecksOptions): Promise<{ readonly result: C
       OUTBOUND_REPLY_METHODS.has(c.method) &&
       c.schemaValid &&
       c.status === 200 &&
-      (replyTargetsChat(c, startChatId) ||
-        replyTargetsChat(c, concurrentChatId) ||
-        replyTargetsChat(c, sentinelChatId)),
+      (replyTargetsChat(c, startChatId) || replyTargetsChat(c, concurrentChatId)),
   ).length;
+
+  const orderingNote =
+    outboundStartDeltaMs !== null
+      ? outboundStartedAfterAck
+        ? `ack flushed before outbound start (+${outboundStartDeltaMs.toFixed(1)}ms) and completion`
+        : `ack flushed before outbound completion (outbound start delta ${outboundStartDeltaMs.toFixed(1)}ms vs client ack)`
+      : "ack flushed before outbound completion";
 
   if (failures.length > 0) {
     return {
-      result: { id: "H6", level: "L1", status: "fail", summary: `H6 webhook failed: ${failures[0]}`, details: { failures } },
+      result: {
+        id: "H6",
+        level: "L1",
+        status: "fail",
+        summary: `H6 webhook failed: ${failures[0]}`,
+        details: {
+          failures,
+          outbound_started_after_ack: outboundStartedAfterAck,
+          outbound_start_delta_ms: outboundStartDeltaMs,
+          settlement_window_ms: SETTLE_WINDOW_MS,
+        },
+      },
       webhookReplies: totalValidReplies,
     };
   }
@@ -2033,8 +2205,12 @@ async function checkH6(options: HttpChecksOptions): Promise<{ readonly result: C
       id: "H6",
       level: "L1",
       status: "pass",
-      summary:
-        "Webhook rejected wrong/missing secret, acknowledged before outbound reply completion, deduplicated sequential & concurrent update_id across all reply methods, and matched BotApiMethodRequestSchemas.",
+      summary: `Webhook rejected wrong/missing secret, ${orderingNote}, deduplicated sequential & concurrent update_id across all reply methods (per-chat follow-up + ${SETTLE_WINDOW_MS}ms bounded settlement window), and matched BotApiMethodRequestSchemas.`,
+      details: {
+        outbound_started_after_ack: outboundStartedAfterAck,
+        outbound_start_delta_ms: outboundStartDeltaMs,
+        settlement_window_ms: SETTLE_WINDOW_MS,
+      },
     },
     webhookReplies: totalValidReplies,
   };
@@ -2264,6 +2440,25 @@ async function checkH8(options: HttpChecksOptions): Promise<H8Output> {
       if (claim2.json && claim2.json.applied === true) {
         failures.push("claim_redeemed_current: replay reported applied=true (not idempotent)");
       }
+      // P1-7: Pre-unlink session cookie MUST remain permanently revoked after relinking at a higher epoch!
+      const preUnlinkAfterRelink = await fetch(`${options.appBaseUrl}${targetRoute.path}`, {
+        redirect: "manual",
+        headers: { Cookie: secLaunchBefore.session.cookieHeader },
+      });
+      const preUnlinkAfterRelinkBody = await preUnlinkAfterRelink.text();
+      if (
+        preUnlinkAfterRelink.status < 400 ||
+        preUnlinkAfterRelinkBody.includes(options.context.secondaryProtectedMarker) ||
+        preUnlinkAfterRelinkBody.includes(options.context.secondaryDisplayLabel) ||
+        /data-atum-protected-content=["']true["']/iu.test(preUnlinkAfterRelinkBody) ||
+        /data-atum-access=["']granted["']/iu.test(preUnlinkAfterRelinkBody) ||
+        /data-atum-account-state=["']linked["']/iu.test(preUnlinkAfterRelinkBody) ||
+        getSetCookies(preUnlinkAfterRelink.headers).length > 0
+      ) {
+        failures.push(
+          `claim_redeemed_relink_revocation: pre-unlink session cookie regained access on ${targetRoute.path} after relink at epoch 3 (HTTP ${preUnlinkAfterRelink.status})`,
+        );
+      }
       const secRelinkedLaunch = await performValidLaunch(options, {
         routeId: targetRoute.id,
         user: "secondary",
@@ -2359,7 +2554,7 @@ async function checkH8(options: HttpChecksOptions): Promise<H8Output> {
       id: "H8",
       level: "L2",
       status: "pass",
-      summary: `Lifecycle v2 verified frozen vectors, applied current & prior-version link.unlinked against independent sessions on ${targetRoute.path}, applied monotonic claim.redeemed state restoration, and refused prior-version claims, unlisted versions, wrong-key, and tampered events.`,
+      summary: `Lifecycle v2 verified frozen vectors, applied current & prior-version link.unlinked against independent sessions on ${targetRoute.path}, applied monotonic claim.redeemed restoration while keeping pre-unlink cookies permanently revoked, and refused prior-version claims, unlisted versions, wrong-key, and tampered events.`,
     },
     primaryManageSessionsBeforeUnlink,
   };

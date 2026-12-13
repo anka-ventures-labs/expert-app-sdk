@@ -183,6 +183,18 @@ describe("atum-app verify broken-variant detection (S2 full L2, §5.3 row 15)", 
     expect(resNoSecure.report.checks.find((c) => c.id === "H1")?.status).toBe("fail");
     expect(resNoSecure.report.checks.find((c) => c.id === "H1")?.detail).toContain("Secure");
 
+    // 0b. H1 (P1-3): Omits Path=/ so RFC 6265 default path (/atum) does not cover /library -> MUST FAIL H1!
+    const dirOmitPath = cloneVariant("h1-omit-cookie-path");
+    replaceInFile(
+      join(dirOmitPath, "src", "atum", "launch.ts"),
+      '"Set-Cookie": `${SESSION_COOKIE_NAME}=${outcome.session.sessionId}; Path=/; HttpOnly; SameSite=Lax${secureAttr}`,',
+      '"Set-Cookie": `${SESSION_COOKIE_NAME}=${outcome.session.sessionId}; HttpOnly; SameSite=Lax${secureAttr}`,',
+    );
+    const resOmitPath = await runVerify({ appDir: dirOmitPath, writeReport: false });
+    expect(resOmitPath.exitCode).toBe(1);
+    expect(resOmitPath.report.checks.find((c) => c.id === "H1")?.status).toBe("fail");
+    expect(resOmitPath.report.checks.find((c) => c.id === "H1")?.detail).toContain("Path=/atum");
+
     // 1. Accepts expired launch
     const dirExpired = cloneVariant("h2-accepts-expired");
     replaceInFile(
@@ -292,7 +304,7 @@ describe("atum-app verify broken-variant detection (S2 full L2, §5.3 row 15)", 
       `      observe("activate_cookie");
       const active = store.activateProvisionalSession(verifiedLaunchId);`,
       `      observe("activate_cookie");
-      const active = { sessionId: \`sess_dup_\${randomUUID()}\`, launchId: verifiedLaunchId, bindingKey, routeId: verifiedRouteId, expiresAtMs: Date.now() + 60_000, revoked: false };
+      const active = { sessionId: \`sess_dup_\${randomUUID()}\`, launchId: verifiedLaunchId, bindingKey, bindingEpoch: store.bindings.get(bindingKey)?.linkEpoch ?? 1, routeId: verifiedRouteId, expiresAtMs: Date.now() + 60_000, revoked: false };
       store.activeSessions.set(active.sessionId, active);`,
     );
     const resTwoSessions = await runVerify({ appDir: dirTwoSessions, writeReport: false });
@@ -467,6 +479,35 @@ describe("atum-app verify broken-variant detection (S2 full L2, §5.3 row 15)", 
     const resNoClaimApply = await runVerify({ appDir: dirNoClaimApply, writeReport: false });
     expect(resNoClaimApply.exitCode).toBe(1);
     expect(resNoClaimApply.report.checks.find((c) => c.id === "H8")?.status).toBe("fail");
+
+    // P1-7: Pre-unlink session cookie regaining access after relink at higher epoch MUST FAIL H8!
+    const dirRelinkRevivesOldCookie = cloneVariant("h8-relink-revives-cookie");
+    replaceInFile(
+      join(dirRelinkRevivesOldCookie, "src", "atum", "store.ts"),
+      `    if (session.revoked || session.bindingEpoch !== binding.linkEpoch) {
+      return { kind: "expired" };
+    }`,
+      `    if (false && (session.revoked || session.bindingEpoch !== binding.linkEpoch)) {
+      return { kind: "expired" };
+    }`,
+    );
+    const resRelinkRevives = await runVerify({ appDir: dirRelinkRevivesOldCookie, writeReport: false });
+    expect(resRelinkRevives.exitCode).toBe(1);
+    const h8Revive = resRelinkRevives.report.checks.find((c) => c.id === "H8");
+    expect(h8Revive?.status).toBe("fail");
+    expect(h8Revive?.detail).toContain("pre-unlink session cookie regained access");
+
+    // P1-9: Session-protected route in inventory.md omitted from launch.json session_route_ids MUST FAIL S7!
+    const dirOmittedProtected = cloneVariant("s7-inventory-omitted-route");
+    const launchOmitPath = join(dirOmittedProtected, "atum", "launch.json");
+    const launchOmit = JSON.parse(readFileSync(launchOmitPath, "utf8")) as { session_route_ids: string[] };
+    launchOmit.session_route_ids = launchOmit.session_route_ids.filter((id) => id !== "library");
+    writeFileSync(launchOmitPath, JSON.stringify(launchOmit, null, 2));
+    const resOmittedProtected = await runVerify({ appDir: dirOmittedProtected, writeReport: false });
+    expect(resOmittedProtected.exitCode).toBe(1);
+    const s7Omitted = resOmittedProtected.report.checks.find((c) => c.id === "S7");
+    expect(s7Omitted?.status).toBe("fail");
+    expect(s7Omitted?.detail).toContain("inventory.md");
 
     // S5: v1 launch profile with Bot API transport and manage roles MUST FAIL S5!
     // And with legacy_turn transport, v1 passes S5 & H2 reports honest v1 probes (never claiming v2 consent probes ran)!

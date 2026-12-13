@@ -45,11 +45,21 @@ export interface ParsedManageDecl {
   readonly settingsRouteId: string | null;
 }
 
+export interface ParsedInventoryRoute {
+  readonly id: string;
+  readonly path: string | null;
+  readonly accountState: string | null;
+  readonly placement: string | null;
+  readonly requiresSession: boolean;
+  readonly isExplicitSessionDisposition: boolean;
+}
+
 export interface StaticChecksOutput {
   readonly checks: readonly CheckResult[];
   readonly surface: ParsedSurfaceDecl | null;
   readonly launch: ParsedLaunchDecl | null;
   readonly manage: ParsedManageDecl | null;
+  readonly inventoryRoutes: readonly ParsedInventoryRoute[];
   readonly assembledSubmission: AssembledSubmissionResult | null;
 }
 
@@ -649,6 +659,7 @@ function checkS6(
 function checkS7(
   appDir: string,
   routes: readonly ParsedRouteDecl[] | null,
+  inventoryRoutes: readonly ParsedInventoryRoute[],
   protocol: ResolvedProtocolInfo,
 ): { result: CheckResult; launch: ParsedLaunchDecl | null } {
   const loaded = readJsonFile(appDir, "launch.json");
@@ -693,6 +704,20 @@ function checkS7(
         errors.push(`launch.json session_route_ids references undeclared route ${JSON.stringify(id)}`);
       }
     }
+    const sessionSet = new Set(sessionRouteIds);
+    for (const invRoute of inventoryRoutes) {
+      if (!invRoute.requiresSession) continue;
+      if (!declaredIds.has(invRoute.id)) {
+        errors.push(
+          `inventory.md marks route ${JSON.stringify(invRoute.id)} as session-protected (${invRoute.accountState ?? "session required"}), but surface.json omits it`,
+        );
+      }
+      if (!sessionSet.has(invRoute.id)) {
+        errors.push(
+          `inventory.md marks route ${JSON.stringify(invRoute.id)} as session-protected (${invRoute.accountState ?? "session required"}), but launch.json session_route_ids omits it`,
+        );
+      }
+    }
   } else {
     errors.push("Cannot verify launch.json against surface.json because surface routes failed to parse");
   }
@@ -714,8 +739,13 @@ function checkS7(
       id: "S7",
       level: "L1",
       status: "pass",
-      summary: `Static consistency: launch.json (${parsed!.profile}, ${parsed!.path}) lists ${sessionRouteIds.length} declared route(s) present in surface.json (server-side session enforcement is verified at runtime by H1/H3).`,
-      details: { profile: parsed!.profile, path: parsed!.path, session_route_ids: sessionRouteIds },
+      summary: `Static consistency: launch.json (${parsed!.profile}, ${parsed!.path}) aligns with surface.json and inventory.md across ${sessionRouteIds.length} declared session route(s) (H1/H3 test those declared routes at runtime; undeclared server routes are not automatically discovered).`,
+      details: {
+        profile: parsed!.profile,
+        path: parsed!.path,
+        session_route_ids: sessionRouteIds,
+        inventory_session_route_ids: inventoryRoutes.filter((r) => r.requiresSession).map((r) => r.id),
+      },
     },
     launch: parsed,
   };
@@ -770,6 +800,83 @@ function parseMarkdownTables(lines: readonly string[]): ParsedMarkdownTable[] {
 
 function stripBackticks(value: string): string {
   return value.trim().replace(/^`+|`+$/gu, "").trim();
+}
+
+function classifyInventoryAccountState(rawAccountState: string | null): {
+  readonly requiresSession: boolean;
+  readonly isExplicitSessionDisposition: boolean;
+} {
+  if (!rawAccountState) {
+    return { requiresSession: false, isExplicitSessionDisposition: false };
+  }
+  const norm = stripBackticks(rawAccountState).toLowerCase().replace(/\s+/gu, " ").trim();
+  if (!norm || norm === "-" || norm === "—") {
+    return { requiresSession: false, isExplicitSessionDisposition: false };
+  }
+  const primary = norm.replace(/\([^)]*\)/gu, "").trim();
+  if (
+    /^(?:guest(?:\s*(?:or|\/)\s*linked)?|public|none|no\s+session|unauthenticated|anonymous|optional(?:\s+session)?|open)$/u.test(
+      primary,
+    )
+  ) {
+    return { requiresSession: false, isExplicitSessionDisposition: true };
+  }
+  if (
+    /\b(?:linked\s+session|requires?\s*[- ]?session|session\s*[- ]?required|session\s*[- ]?protected|authenticated(?:\s+session)?|protected|linked\s+only|linked\s+account)\b/u.test(
+      primary,
+    ) ||
+    /\b(?:linked\s+session|requires?\s*[- ]?session|session\s*[- ]?required|session\s*[- ]?protected)\b/u.test(
+      norm,
+    )
+  ) {
+    return { requiresSession: true, isExplicitSessionDisposition: true };
+  }
+  return { requiresSession: false, isExplicitSessionDisposition: false };
+}
+
+export function parseInventoryRoutes(appDir: string): ParsedInventoryRoute[] {
+  const loaded = readSafeAtumFile(appDir, "inventory.md");
+  if (!loaded.ok) return [];
+  const lines = loaded.content.split(/\r?\n/u);
+  const tables = parseMarkdownTables(lines);
+  const routeTable = tables.find((t) => {
+    const hasRouteCol = t.headers.some((h) => /^route(?:\s+id)?$/u.test(h));
+    const hasDispositionCol = t.headers.some((h) =>
+      /(?:placement|disposition|required\s+account\s+state)/u.test(h),
+    );
+    return hasRouteCol && hasDispositionCol;
+  });
+  if (!routeTable) return [];
+
+  const routeIdCol = routeTable.headers.findIndex((h) => /^route(?:\s+id)?$/u.test(h));
+  const pathCol = routeTable.headers.findIndex((h) => /^path$/u.test(h));
+  const dispositionCol = routeTable.headers.findIndex((h) =>
+    /(?:atum\s+placement|placement|disposition)/u.test(h),
+  );
+  const accountStateCol = routeTable.headers.findIndex((h) =>
+    /(?:required\s+account\s+state|account\s+state|session(?:\s+requirement)?|auth(?:entication)?|protection)/u.test(
+      h,
+    ),
+  );
+
+  const parsed: ParsedInventoryRoute[] = [];
+  for (const row of routeTable.rows) {
+    const id = stripBackticks(row[routeIdCol] ?? "");
+    if (!id) continue;
+    const rawPath = pathCol >= 0 ? stripBackticks(row[pathCol] ?? "") : "";
+    const rawPlacement = dispositionCol >= 0 ? stripBackticks(row[dispositionCol] ?? "") : "";
+    const rawAccountState = accountStateCol >= 0 ? stripBackticks(row[accountStateCol] ?? "") : "";
+    const classification = classifyInventoryAccountState(rawAccountState || null);
+    parsed.push({
+      id,
+      path: rawPath || null,
+      accountState: rawAccountState || null,
+      placement: rawPlacement || null,
+      requiresSession: classification.requiresSession,
+      isExplicitSessionDisposition: classification.isExplicitSessionDisposition,
+    });
+  }
+  return parsed;
 }
 
 function checkS8(appDir: string, routes: readonly ParsedRouteDecl[] | null): CheckResult {
@@ -1061,8 +1168,9 @@ export function runStaticChecks(options: {
 
   const openRouteId = options.openRouteId?.trim() || null;
   const transportMode = options.transportMode ?? null;
+  const inventoryRoutes = parseInventoryRoutes(options.appDir);
 
-  const s7 = checkS7(options.appDir, s1.routes, options.protocol);
+  const s7 = checkS7(options.appDir, s1.routes, inventoryRoutes, options.protocol);
   const s3 = checkS3(surfaceWithoutOrigin, options.protocol);
   const s4 = checkS4(options.appDir, options.protocol);
   const s5 = checkS5(options.appDir, surfaceWithoutOrigin, s7.launch, openRouteId, transportMode, options.protocol);
@@ -1093,6 +1201,7 @@ export function runStaticChecks(options: {
     surface,
     launch: s7.launch,
     manage: s5.manage,
+    inventoryRoutes,
     assembledSubmission: assembled,
   };
 }

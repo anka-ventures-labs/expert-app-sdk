@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 export const PROTOCOL_PACKAGE_NAME = "@atum-platform/app-protocol";
 export const ADAPTER_PACKAGE_NAME = "@anka-ventures/expert-atum";
@@ -147,9 +147,25 @@ export function compareSemver(a: string, b: string): number {
   return aPat - bPat;
 }
 
+export function canonicalizePath(targetPath: string): string {
+  const abs = resolve(targetPath);
+  const trailing: string[] = [];
+  let cur = abs;
+  while (!existsSync(cur)) {
+    const parent = dirname(cur);
+    if (parent === cur) {
+      return abs;
+    }
+    trailing.unshift(basename(cur));
+    cur = parent;
+  }
+  const realBase = realpathSync(cur);
+  return trailing.length === 0 ? realBase : join(realBase, ...trailing);
+}
+
 export function isPathInside(childPath: string, parentDir: string): boolean {
-  const resolvedChild = existsSync(childPath) ? realpathSync(childPath) : resolve(childPath);
-  const resolvedParent = existsSync(parentDir) ? realpathSync(parentDir) : resolve(parentDir);
+  const resolvedChild = canonicalizePath(childPath);
+  const resolvedParent = canonicalizePath(parentDir);
   return resolvedChild === resolvedParent || resolvedChild.startsWith(`${resolvedParent}${sep}`);
 }
 
@@ -231,9 +247,21 @@ function loadValidatedProtocolFromPackageJson(
     readonly appLocal: boolean;
     readonly trustedExternal: boolean;
     readonly referencePath?: string | undefined;
+    readonly forbiddenRootDir?: string | undefined;
   },
 ): ResolvedProtocolInfo {
-  const packageDir = dirname(realpathSync(packageJsonPath));
+  const realPackageJsonPath = realpathSync(packageJsonPath);
+  const packageDir = realpathSync(dirname(realPackageJsonPath));
+  const canonicalForbidden = options.forbiddenRootDir ? realpathSync(options.forbiddenRootDir) : null;
+
+  if (canonicalForbidden) {
+    if (isPathInside(realPackageJsonPath, canonicalForbidden) || isPathInside(packageDir, canonicalForbidden)) {
+      throw new Error(
+        `Refusing --attest: resolved ${PROTOCOL_PACKAGE_NAME} (${packageDir}) is inside target app checkout (${canonicalForbidden}).`,
+      );
+    }
+  }
+
   const tree = computePackageTreeDigests(packageDir);
 
   if (options.referencePath) {
@@ -254,16 +282,29 @@ function loadValidatedProtocolFromPackageJson(
     }
   }
 
-  const manifest = JSON.parse(readFileSync(packageJsonPath, "utf8")) as {
+  const manifest = JSON.parse(readFileSync(realPackageJsonPath, "utf8")) as {
     name?: unknown;
     version?: unknown;
   };
   if (manifest.name !== PROTOCOL_PACKAGE_NAME || typeof manifest.version !== "string") {
-    throw new Error(`Unexpected manifest at ${packageJsonPath}`);
+    throw new Error(`Unexpected manifest at ${realPackageJsonPath}`);
   }
 
   const entrySpecifier = options.trustedExternal ? packageDir : PROTOCOL_PACKAGE_NAME;
-  const api = req(entrySpecifier) as Partial<LoadedAppProtocolApi>;
+  const resolvedEntryRaw = req.resolve(entrySpecifier);
+  const realEntryPath = realpathSync(resolvedEntryRaw);
+  if (!isPathInside(realEntryPath, packageDir)) {
+    throw new Error(
+      `Refusing to load ${PROTOCOL_PACKAGE_NAME}: resolved entry (${realEntryPath}) escapes package directory (${packageDir}).`,
+    );
+  }
+  if (canonicalForbidden && isPathInside(realEntryPath, canonicalForbidden)) {
+    throw new Error(
+      `Refusing --attest: resolved ${PROTOCOL_PACKAGE_NAME} entry (${realEntryPath}) is inside target app checkout (${canonicalForbidden}).`,
+    );
+  }
+
+  const api = req(realEntryPath) as Partial<LoadedAppProtocolApi>;
   if (
     !api.AppRouteIdSchema ||
     !api.AppLaunchCodeSchema ||
@@ -410,41 +451,46 @@ export function resolveTrustedAppProtocol(options: {
   readonly trustedProtocolPath?: string | undefined;
   readonly referencePath?: string | undefined;
 }): ResolvedProtocolInfo {
-  const resolvedAppDir = resolve(options.appDir);
+  const rawAppDir = resolve(options.appDir);
+  if (!existsSync(rawAppDir)) {
+    throw new Error(`Refusing --attest: target app directory does not exist (${rawAppDir}).`);
+  }
+  const canonicalAppDir = realpathSync(rawAppDir);
   let packageJsonPath: string;
-  let req: NodeRequire;
 
   if (options.trustedProtocolPath) {
-    const candidate = resolve(options.trustedProtocolPath);
-    if (isPathInside(candidate, resolvedAppDir)) {
+    const rawCandidate = resolve(options.trustedProtocolPath);
+    if (!existsSync(rawCandidate)) {
+      throw new Error(`Refusing --attest: --trusted-protocol path does not exist (${rawCandidate}).`);
+    }
+    const canonicalCandidate = realpathSync(rawCandidate);
+    if (isPathInside(canonicalCandidate, canonicalAppDir)) {
       throw new Error(
-        `Refusing --attest: --trusted-protocol (${candidate}) must reside outside the target app checkout (${resolvedAppDir}).`,
+        `Refusing --attest: --trusted-protocol (${canonicalCandidate}) must reside outside the target app checkout (${canonicalAppDir}).`,
       );
     }
-    const directPkgJson = join(candidate, "package.json");
-    const nestedPkgJson = join(candidate, "node_modules", ...PROTOCOL_PACKAGE_NAME.split("/"), "package.json");
+    const directPkgJson = join(canonicalCandidate, "package.json");
+    const nestedPkgJson = join(canonicalCandidate, "node_modules", ...PROTOCOL_PACKAGE_NAME.split("/"), "package.json");
     if (existsSync(nestedPkgJson)) {
       packageJsonPath = nestedPkgJson;
-      req = createRequire(directPkgJson);
     } else if (existsSync(directPkgJson)) {
       const parsed = JSON.parse(readFileSync(directPkgJson, "utf8")) as { name?: unknown };
       if (parsed.name !== PROTOCOL_PACKAGE_NAME) {
         throw new Error(
-          `Refusing --attest: --trusted-protocol path ${candidate} does not contain ${PROTOCOL_PACKAGE_NAME}.`,
+          `Refusing --attest: --trusted-protocol path ${canonicalCandidate} does not contain ${PROTOCOL_PACKAGE_NAME}.`,
         );
       }
       packageJsonPath = directPkgJson;
-      req = createRequire(directPkgJson);
     } else {
       throw new Error(
-        `Refusing --attest: --trusted-protocol path ${candidate} does not contain ${PROTOCOL_PACKAGE_NAME}/package.json.`,
+        `Refusing --attest: --trusted-protocol path ${canonicalCandidate} does not contain ${PROTOCOL_PACKAGE_NAME}/package.json.`,
       );
     }
   } else {
-    const executingDevkitPkgJson = resolve(import.meta.dirname, "..", "package.json");
-    req = createRequire(executingDevkitPkgJson);
+    const executingDevkitPkgJson = realpathSync(resolve(import.meta.dirname, "..", "package.json"));
+    const devkitReq = createRequire(executingDevkitPkgJson);
     try {
-      packageJsonPath = req.resolve(`${PROTOCOL_PACKAGE_NAME}/package.json`);
+      packageJsonPath = devkitReq.resolve(`${PROTOCOL_PACKAGE_NAME}/package.json`);
     } catch {
       throw new Error(
         `Refusing --attest: executing devkit has no trusted ${PROTOCOL_PACKAGE_NAME} installation. ` +
@@ -454,24 +500,29 @@ export function resolveTrustedAppProtocol(options: {
   }
 
   const realPkgJson = realpathSync(packageJsonPath);
-  if (isPathInside(realPkgJson, resolvedAppDir)) {
+  const canonicalPkgDir = realpathSync(dirname(realPkgJson));
+  if (isPathInside(realPkgJson, canonicalAppDir) || isPathInside(canonicalPkgDir, canonicalAppDir)) {
     throw new Error(
-      `Refusing --attest: resolved ${PROTOCOL_PACKAGE_NAME} (${realPkgJson}) is inside target app checkout (${resolvedAppDir}). ` +
+      `Refusing --attest: resolved ${PROTOCOL_PACKAGE_NAME} (${canonicalPkgDir}) is inside target app checkout (${canonicalAppDir}). ` +
         `Run --attest from an operator-controlled devkit outside the app checkout or pass --trusted-protocol <path>.`,
     );
   }
 
+  // Root require at the canonical trusted protocol manifest so entry & dependency resolution stay anchored there.
+  const trustedReq = createRequire(realPkgJson);
+
   // Auto-detect adjacent reference.json if trustedProtocolPath is a release/app-protocol/package checkout.
   const resolvedRefPath =
     options.referencePath ??
-    (existsSync(resolve(dirname(realPkgJson), "..", "reference.json"))
-      ? resolve(dirname(realPkgJson), "..", "reference.json")
+    (existsSync(resolve(canonicalPkgDir, "..", "reference.json"))
+      ? resolve(canonicalPkgDir, "..", "reference.json")
       : undefined);
 
-  return loadValidatedProtocolFromPackageJson(realPkgJson, req, {
+  return loadValidatedProtocolFromPackageJson(realPkgJson, trustedReq, {
     appLocal: false,
     trustedExternal: true,
     referencePath: resolvedRefPath,
+    forbiddenRootDir: canonicalAppDir,
   });
 }
 

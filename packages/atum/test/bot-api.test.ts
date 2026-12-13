@@ -350,4 +350,40 @@ describe("private Bot API", () => {
       code: 503,
     });
   });
+
+  it("bounds redeemLaunch and authorizeLaunch by caller timeoutMs and AbortSignal", async () => {
+    const slowFetch = vi.fn((_input: unknown, init?: RequestInit) => {
+      return new Promise<Response>((_resolve, reject) => {
+        const sig = init?.signal;
+        if (sig?.aborted) {
+          reject(sig.reason ?? new Error("aborted"));
+          return;
+        }
+        sig?.addEventListener("abort", () => reject(sig.reason ?? new Error("aborted")), { once: true });
+      });
+    });
+    const bot = createAtumBotClient({ token: "test_token_123", fetch: slowFetch as unknown as typeof fetch });
+
+    const t0 = Date.now();
+    const resTimeout = await bot.redeemLaunch(exchangeVector.redeem.request.body, { timeoutMs: 60 });
+    expect(resTimeout).toEqual({ status: "unknown" });
+    expect(Date.now() - t0).toBeLessThan(1_000);
+    expect(slowFetch).toHaveBeenCalledTimes(1);
+
+    // Exhausted budget (<= 0) returns unknown immediately without starting a transport call
+    const resZero = await bot.redeemLaunch(exchangeVector.redeem.request.body, { timeoutMs: 0 });
+    expect(resZero).toEqual({ status: "unknown" });
+    expect(slowFetch).toHaveBeenCalledTimes(1);
+
+    // Pre-aborted or external AbortController cancels authorizeLaunch promptly
+    const ac = new AbortController();
+    setTimeout(() => ac.abort(new Error("caller_cancelled")), 40);
+    const t1 = Date.now();
+    const authRes = await bot.authorizeLaunch(exchangeVector.authorize_true.request.body.launch_id, {
+      timeoutMs: 5_000,
+      signal: ac.signal,
+    });
+    expect(authRes).toEqual({ status: "unknown" });
+    expect(Date.now() - t1).toBeLessThan(1_000);
+  });
 });

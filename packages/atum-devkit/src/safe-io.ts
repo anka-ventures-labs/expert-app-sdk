@@ -158,6 +158,7 @@ export function replaceDirectoryAtomicSafe(options: {
   readonly validateExisting: (existingDir: string) => void;
   readonly populateStage: (stageDir: string) => void;
   readonly beforeSwap?: ((stageDir: string) => void) | undefined;
+  readonly afterBackupBeforeSwap?: ((info: { readonly stageDir: string; readonly backupDir: string | null }) => void) | undefined;
 }): string {
   const resolvedDest = assertNoSymlinksInPathChain(options.destDir);
   const existingStat = lstatOrNull(resolvedDest);
@@ -183,6 +184,9 @@ export function replaceDirectoryAtomicSafe(options: {
       if (currentStat.isSymbolicLink() || !currentStat.isDirectory()) {
         throw new Error(`Refusing unsafe output directory: ${resolvedDest} changed to non-directory.`);
       }
+      // Re-validate ownership IMMEDIATELY before moving destDir -> backupDir so an unowned directory
+      // created or modified during staging is refused completely untouched.
+      options.validateExisting(resolvedDest);
       backupDir = join(
         parentDir,
         `.atum-handoff-backup-${process.pid}-${randomBytes(8).toString("hex")}`,
@@ -191,6 +195,7 @@ export function replaceDirectoryAtomicSafe(options: {
       movedExistingToBackup = true;
     }
 
+    options.afterBackupBeforeSwap?.({ stageDir, backupDir });
     renameSync(stageDir, resolvedDest);
   } catch (error) {
     if (movedExistingToBackup && backupDir) {

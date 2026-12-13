@@ -8,6 +8,7 @@ import {
 } from "./bootstrap.js";
 import { inspectAtumInputs, readSafeAtumFile } from "./inputs.js";
 import {
+  canonicalizePath,
   isPathInside,
   NEEDS_PROTOCOL_020_REASON,
   readRunningDevkitIdentity,
@@ -26,6 +27,7 @@ export interface HandoffOptions {
   readonly appDir: string;
   readonly outDir?: string | undefined;
   readonly beforeSwap?: ((stageDir: string) => void) | undefined;
+  readonly afterBackupBeforeSwap?: ((info: { readonly stageDir: string; readonly backupDir: string | null }) => void) | undefined;
 }
 
 export interface HandoffSuccessResult {
@@ -52,6 +54,15 @@ export type HandoffResult = HandoffSuccessResult | HandoffRefusedResult;
 
 const HANDOFF_MARKER_FILE = ".atum-handoff-bundle";
 const HANDOFF_MARKER_CONTENT = "atum.app-submission-bundle/1\n";
+const ALLOWED_BUNDLE_ENTRIES = new Set([
+  HANDOFF_MARKER_FILE,
+  "MANIFEST.json",
+  "submission.json",
+  "conformance-report.json",
+  "SUMMARY.md",
+  "assets",
+  "atum",
+]);
 
 function refuse(reason: string, message: string, blocked = false): HandoffRefusedResult {
   return { ok: false, blocked, reason, message };
@@ -64,38 +75,42 @@ function validateSafeBundleDestination(appDir: string, bundleDir: string): strin
     return error instanceof Error ? error.message : String(error);
   }
 
-  const resolvedApp = resolve(appDir);
-  const resolvedOut = resolve(bundleDir);
-  const root = parse(resolvedOut).root;
-  if (resolvedOut === root || resolvedOut === resolve(homedir())) {
-    return `Refusing handoff: ${resolvedOut} is a protected root/home directory.`;
+  const canonicalApp = canonicalizePath(appDir);
+  const canonicalOut = canonicalizePath(bundleDir);
+  const canonicalHome = canonicalizePath(homedir());
+  const root = parse(canonicalOut).root;
+  if (canonicalOut === root || canonicalOut === canonicalHome) {
+    return `Refusing handoff: ${canonicalOut} is a protected root/home directory.`;
   }
 
   // Never allow writing over checkout root or any ancestor of the checkout.
-  if (resolvedOut === resolvedApp || isPathInside(resolvedApp, resolvedOut)) {
-    return `Refusing handoff: output directory ${resolvedOut} overlaps or contains the app checkout root ${resolvedApp}.`;
+  if (canonicalOut === canonicalApp || isPathInside(canonicalApp, canonicalOut)) {
+    return `Refusing handoff: output directory ${canonicalOut} overlaps or contains the app checkout root ${canonicalApp}.`;
   }
 
-  // Never allow overlapping protected app directories.
+  // Never allow overlapping protected app directories (comparing canonical paths).
+  const canonicalAtum = canonicalizePath(join(canonicalApp, "atum"));
+  const canonicalAtumLook = canonicalizePath(join(canonicalApp, "atum", "look"));
   const forbiddenDirs = [
-    join(resolvedApp, "atum"),
-    join(resolvedApp, "atum", "look"),
-    join(resolvedApp, "src"),
-    join(resolvedApp, "test"),
-    join(resolvedApp, "vendor"),
-    join(resolvedApp, "node_modules"),
-    join(resolvedApp, ".git"),
+    canonicalAtum,
+    canonicalAtumLook,
+    canonicalizePath(join(canonicalApp, "src")),
+    canonicalizePath(join(canonicalApp, "test")),
+    canonicalizePath(join(canonicalApp, "vendor")),
+    canonicalizePath(join(canonicalApp, "node_modules")),
+    canonicalizePath(join(canonicalApp, ".git")),
   ];
   for (const forbidden of forbiddenDirs) {
     if (
-      resolvedOut === forbidden ||
-      (forbidden !== join(resolvedApp, "atum") && isPathInside(resolvedOut, forbidden))
+      canonicalOut === forbidden ||
+      isPathInside(forbidden, canonicalOut) ||
+      (forbidden !== canonicalAtum && isPathInside(canonicalOut, forbidden))
     ) {
-      return `Refusing handoff: output directory ${resolvedOut} overlaps protected app directory ${forbidden}.`;
+      return `Refusing handoff: output directory ${canonicalOut} overlaps protected app directory ${forbidden}.`;
     }
   }
-  if (isPathInside(resolvedOut, join(resolvedApp, "atum", "look"))) {
-    return `Refusing handoff: output directory ${resolvedOut} overlaps atum/look/.`;
+  if (isPathInside(canonicalOut, canonicalAtumLook)) {
+    return `Refusing handoff: output directory ${canonicalOut} overlaps atum/look/.`;
   }
 
   return null;
@@ -105,44 +120,59 @@ function assertOwnedExistingBundleDir(existingDir: string): void {
   const entries = readdirSync(existingDir);
   if (entries.length === 0) return;
 
+  const unexpectedEntries = entries.filter((entry) => !ALLOWED_BUNDLE_ENTRIES.has(entry));
+  if (unexpectedEntries.length > 0) {
+    throw new Error(
+      `Refusing handoff: existing directory ${existingDir} contains unexpected unowned entry(ies): ${unexpectedEntries.join(", ")}.`,
+    );
+  }
+
+  const markerPath = join(existingDir, HANDOFF_MARKER_FILE);
   const manifestPath = join(existingDir, "MANIFEST.json");
   const submissionPath = join(existingDir, "submission.json");
+  let markerStat;
   let manifestStat;
   let submissionStat;
   try {
+    markerStat = lstatSync(markerPath);
     manifestStat = lstatSync(manifestPath);
     submissionStat = lstatSync(submissionPath);
   } catch {
     throw new Error(
-      `Refusing handoff: existing non-empty directory ${existingDir} is not an Atum handoff bundle (missing MANIFEST.json or submission.json).`,
+      `Refusing handoff: existing non-empty directory ${existingDir} is not an Atum handoff bundle (missing ${HANDOFF_MARKER_FILE}, MANIFEST.json, or submission.json).`,
     );
   }
   if (
+    markerStat.isSymbolicLink() ||
+    !markerStat.isFile() ||
     manifestStat.isSymbolicLink() ||
     !manifestStat.isFile() ||
     submissionStat.isSymbolicLink() ||
     !submissionStat.isFile()
   ) {
     throw new Error(
-      `Refusing handoff: existing directory ${existingDir} has non-regular MANIFEST.json or submission.json.`,
+      `Refusing handoff: existing directory ${existingDir} has non-regular ${HANDOFF_MARKER_FILE}, MANIFEST.json, or submission.json.`,
     );
   }
+  let markerContent: string;
   let manifestJson: { profile?: unknown };
   let submissionJson: { profile?: unknown };
   try {
+    markerContent = readFileSync(markerPath, "utf8");
     manifestJson = JSON.parse(readFileSync(manifestPath, "utf8")) as { profile?: unknown };
     submissionJson = JSON.parse(readFileSync(submissionPath, "utf8")) as { profile?: unknown };
   } catch {
     throw new Error(
-      `Refusing handoff: existing directory ${existingDir} contains unreadable MANIFEST.json or submission.json.`,
+      `Refusing handoff: existing directory ${existingDir} contains unreadable ${HANDOFF_MARKER_FILE}, MANIFEST.json, or submission.json.`,
     );
   }
   if (
+    markerContent !== HANDOFF_MARKER_CONTENT ||
     manifestJson.profile !== "atum.app-submission-bundle/1" ||
     submissionJson.profile !== "atum.app-submission/1"
   ) {
     throw new Error(
-      `Refusing handoff: existing non-empty directory ${existingDir} does not carry Atum handoff ownership proof.`,
+      `Refusing handoff: existing non-empty directory ${existingDir} does not carry valid Atum handoff ownership proof.`,
     );
   }
 }
@@ -252,9 +282,14 @@ export function runHandoff(options: HandoffOptions): HandoffResult {
       "Refusing handoff: on-disk protocol archive bytes do not match package-lock.json integrity.",
     );
   }
+  const currentMode: "release" | "local-pack" | "registry" =
+    provenance.mode === "release" || provenance.mode === "registry" ? provenance.mode : "local-pack";
+  let installedProtocol: ReturnType<typeof verifyInstalledProtocolIntegrity>;
   try {
-    verifyInstalledProtocolIntegrity({
+    installedProtocol = verifyInstalledProtocolIntegrity({
       protocolPackageDir: protocol.packageDir,
+      protocolVersion: protocol.version,
+      mode: currentMode,
       archivePath: provenance.archivePath,
     });
   } catch (error) {
@@ -263,9 +298,12 @@ export function runHandoff(options: HandoffOptions): HandoffResult {
       `Refusing handoff: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
-
-  const currentMode: "release" | "local-pack" | "registry" =
-    provenance.mode === "release" || provenance.mode === "registry" ? provenance.mode : "local-pack";
+  if (installedProtocol.treeSha256 !== protocol.installedTreeSha256) {
+    return refuse(
+      "protocol_installed_integrity_mismatch",
+      "Refusing handoff: installed @atum-platform/app-protocol tree changed during handoff.",
+    );
+  }
   if (report.protocol.version !== protocol.version) {
     return refuse(
       "protocol_version_mismatch",
@@ -378,6 +416,7 @@ export function runHandoff(options: HandoffOptions): HandoffResult {
       destDir: bundleDir,
       validateExisting: assertOwnedExistingBundleDir,
       beforeSwap: options.beforeSwap,
+      afterBackupBeforeSwap: options.afterBackupBeforeSwap,
       populateStage: (stageDir) => {
         writeFileSync(join(stageDir, HANDOFF_MARKER_FILE), HANDOFF_MARKER_CONTENT, "utf8");
         writeFileSync(join(stageDir, "submission.json"), submissionJson, "utf8");
@@ -413,6 +452,7 @@ export function runHandoff(options: HandoffOptions): HandoffResult {
           app_revision: report.app_revision,
           devkit: report.devkit,
           protocol: report.protocol,
+          protocol_installed_tree_sha256: installedProtocol.treeSha256,
           files: report.files,
           assets: copiedAssets,
         };

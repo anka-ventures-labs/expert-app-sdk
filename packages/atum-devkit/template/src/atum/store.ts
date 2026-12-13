@@ -29,6 +29,7 @@ export interface ProvisionalSession {
   readonly sessionId: string;
   readonly launchId: string;
   readonly bindingKey: string;
+  readonly bindingEpoch: number;
   readonly routeId: string;
   readonly expiresAtMs: number;
 }
@@ -37,6 +38,7 @@ export interface ActiveSession {
   readonly sessionId: string;
   readonly launchId: string;
   readonly bindingKey: string;
+  readonly bindingEpoch: number;
   readonly routeId: string;
   readonly expiresAtMs: number;
   revoked: boolean;
@@ -76,7 +78,7 @@ export interface AppStore {
     routeId: string;
     ttlMs?: number;
   }): ProvisionalSession;
-  activateProvisionalSession(launchId: string): ActiveSession;
+  activateProvisionalSession(launchId: string): ActiveSession | null;
   revokeProvisionalSession(launchId: string): void;
   getActiveSessionByLaunchId(launchId: string): ActiveSession | undefined;
   applyClaimRedeemed(params: {
@@ -161,19 +163,39 @@ export function createAppStore(config: AppConfig): AppStore {
     return bindings.get(pairwiseBindingKey(issuer, pairwiseSubject));
   }
 
+  function revokeSessionsForBinding(bindingKey: string, belowEpoch?: number): void {
+    for (const [launchId, prov] of provisionalSessions.entries()) {
+      if (prov.bindingKey !== bindingKey) continue;
+      if (belowEpoch !== undefined && prov.bindingEpoch >= belowEpoch) continue;
+      provisionalSessions.delete(launchId);
+    }
+    for (const session of activeSessions.values()) {
+      if (session.bindingKey !== bindingKey) continue;
+      if (belowEpoch !== undefined && session.bindingEpoch >= belowEpoch) continue;
+      session.revoked = true;
+    }
+  }
+
   function reserveProvisionalSession(params: {
     launchId: string;
     bindingKey: string;
     routeId: string;
     ttlMs?: number;
   }): ProvisionalSession {
+    const binding = bindings.get(params.bindingKey);
+    if (!binding || binding.state !== "linked") {
+      throw new Error(`Cannot reserve provisional session: binding ${params.bindingKey} is not linked`);
+    }
+    const currentEpoch = binding.linkEpoch;
+
     const existingSessionId = launchToSessionId.get(params.launchId);
     const existingActive = existingSessionId ? activeSessions.get(existingSessionId) : undefined;
-    if (existingActive && !existingActive.revoked) {
+    if (existingActive && !existingActive.revoked && existingActive.bindingEpoch === currentEpoch) {
       const reused: ProvisionalSession = {
         sessionId: existingActive.sessionId,
         launchId: existingActive.launchId,
         bindingKey: existingActive.bindingKey,
+        bindingEpoch: existingActive.bindingEpoch,
         routeId: existingActive.routeId,
         expiresAtMs: existingActive.expiresAtMs,
       };
@@ -182,7 +204,7 @@ export function createAppStore(config: AppConfig): AppStore {
     }
 
     const existingProvisional = provisionalSessions.get(params.launchId);
-    if (existingProvisional) {
+    if (existingProvisional && existingProvisional.bindingEpoch === currentEpoch) {
       return existingProvisional;
     }
 
@@ -190,6 +212,7 @@ export function createAppStore(config: AppConfig): AppStore {
       sessionId: `sess_${randomBytes(24).toString("base64url")}`,
       launchId: params.launchId,
       bindingKey: params.bindingKey,
+      bindingEpoch: currentEpoch,
       routeId: params.routeId,
       expiresAtMs: Date.now() + (params.ttlMs ?? 30 * 60 * 1000),
     };
@@ -197,20 +220,25 @@ export function createAppStore(config: AppConfig): AppStore {
     return session;
   }
 
-  function activateProvisionalSession(launchId: string): ActiveSession {
+  function activateProvisionalSession(launchId: string): ActiveSession | null {
     const provisional = provisionalSessions.get(launchId);
     if (!provisional) {
-      throw new Error(`No provisional session reserved for launch ${launchId}`);
+      return null;
     }
     provisionalSessions.delete(launchId);
+    const binding = bindings.get(provisional.bindingKey);
+    if (!binding || binding.state !== "linked" || provisional.bindingEpoch !== binding.linkEpoch) {
+      return null;
+    }
     const existing = activeSessions.get(provisional.sessionId);
-    if (existing && !existing.revoked) {
+    if (existing && !existing.revoked && existing.bindingEpoch === binding.linkEpoch) {
       return existing;
     }
     const active: ActiveSession = {
       sessionId: provisional.sessionId,
       launchId: provisional.launchId,
       bindingKey: provisional.bindingKey,
+      bindingEpoch: provisional.bindingEpoch,
       routeId: provisional.routeId,
       expiresAtMs: provisional.expiresAtMs,
       revoked: false,
@@ -243,6 +271,10 @@ export function createAppStore(config: AppConfig): AppStore {
     if (!id) return undefined;
     const session = activeSessions.get(id);
     if (!session || session.revoked || session.expiresAtMs <= Date.now()) return undefined;
+    const binding = bindings.get(session.bindingKey);
+    if (!binding || binding.state !== "linked" || session.bindingEpoch !== binding.linkEpoch) {
+      return undefined;
+    }
     return session;
   }
 
@@ -266,6 +298,8 @@ export function createAppStore(config: AppConfig): AppStore {
         binding.installationId = params.installationId;
         binding.externalAccountRefHash = params.externalAccountRefHash;
         binding.lastClaimedAt = params.occurredAt;
+        // Fence any prior-epoch active/provisional sessions so relinking NEVER restores old cookies.
+        revokeSessionsForBinding(binding.key, params.linkEpoch);
         appliedAny = true;
       }
     }
@@ -287,11 +321,12 @@ export function createAppStore(config: AppConfig): AppStore {
     for (const binding of bindings.values()) {
       if (binding.pairwiseSubject !== pairwiseSubject) continue;
       foundAny = true;
-      // Monotonic link_epoch fencing: strictly higher epoch disconnects and advances epoch.
+      // Monotonic link_epoch fencing: strictly higher epoch disconnects, advances epoch, and revokes sessions.
       if (linkEpoch > binding.linkEpoch) {
         binding.linkEpoch = linkEpoch;
         binding.state = "disconnected";
         binding.unlinkedAt = revokedAt;
+        revokeSessionsForBinding(binding.key);
         appliedAny = true;
       }
     }
@@ -310,7 +345,7 @@ export function createAppStore(config: AppConfig): AppStore {
       return { kind: "guest" };
     }
     const session = activeSessions.get(sessionId);
-    if (!session || session.revoked || session.expiresAtMs <= Date.now()) {
+    if (!session || session.expiresAtMs <= Date.now()) {
       return { kind: "expired" };
     }
     const binding = bindings.get(session.bindingKey);
@@ -319,6 +354,10 @@ export function createAppStore(config: AppConfig): AppStore {
     }
     if (binding.state === "disconnected") {
       return { kind: "disconnected", session, binding };
+    }
+    // Fence active authorization strictly by revoked status and bindingEpoch === binding.linkEpoch.
+    if (session.revoked || session.bindingEpoch !== binding.linkEpoch) {
+      return { kind: "expired" };
     }
     return { kind: "linked", session, binding };
   }

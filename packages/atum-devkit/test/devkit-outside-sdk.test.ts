@@ -454,22 +454,55 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
     expect(runHandoff({ appDir, outDir: appDir }).ok).toBe(false);
     expect(runHandoff({ appDir, outDir: join(appDir, "src") }).ok).toBe(false);
 
-    // (d) Simulated write/swap failure over an existing valid bundle MUST preserve the previous bundle intact!
+    // (d) Unexpected extra file inside an owned bundle dir AND missing ownership marker MUST be refused untouched!
     const safeBundleDir = join(workRoot, "atomic-bundle-out");
     const firstBundle = runHandoff({ appDir, outDir: safeBundleDir });
     expect(firstBundle.ok).toBe(true);
     const prevManifestRaw = readFileSync(join(safeBundleDir, "MANIFEST.json"), "utf8");
     const prevSubRaw = readFileSync(join(safeBundleDir, "submission.json"), "utf8");
-    const failedSwap = runHandoff({
+    const prevMarkerRaw = readFileSync(join(safeBundleDir, ".atum-handoff-bundle"), "utf8");
+
+    const strayFile = join(safeBundleDir, "stray-user-notes.txt");
+    writeFileSync(strayFile, "do not delete me\n");
+    const strayRes = runHandoff({ appDir, outDir: safeBundleDir });
+    expect(strayRes.ok).toBe(false);
+    expect(readFileSync(strayFile, "utf8")).toBe("do not delete me\n");
+    unlinkSync(strayFile);
+
+    // Missing marker must be refused even when MANIFEST.json and submission.json are valid
+    unlinkSync(join(safeBundleDir, ".atum-handoff-bundle"));
+    const missingMarkerRes = runHandoff({ appDir, outDir: safeBundleDir });
+    expect(missingMarkerRes.ok).toBe(false);
+    writeFileSync(join(safeBundleDir, ".atum-handoff-bundle"), prevMarkerRaw, "utf8");
+
+    // (e) Unowned directory appearing DURING staging MUST be refused untouched by pre-swap ownership recheck!
+    const raceUnownedDir = join(workRoot, "race-unowned-dir");
+    const raceRes = runHandoff({
       appDir,
-      outDir: safeBundleDir,
+      outDir: raceUnownedDir,
       beforeSwap: () => {
-        throw new Error("simulated atomic swap failure");
+        mkdirSync(raceUnownedDir, { recursive: true });
+        writeFileSync(join(raceUnownedDir, "appeared-mid-stage.txt"), "keep untouched\n");
       },
     });
-    expect(failedSwap.ok).toBe(false);
+    expect(raceRes.ok).toBe(false);
+    expect(readFileSync(join(raceUnownedDir, "appeared-mid-stage.txt"), "utf8")).toBe("keep untouched\n");
+
+    // (f) Real post-backup rollback: throw AFTER destDir is moved to backupDir and prove destDir is genuinely restored!
+    let sawBackupWithoutDest = false;
+    const failedPostBackupSwap = runHandoff({
+      appDir,
+      outDir: safeBundleDir,
+      afterBackupBeforeSwap: ({ backupDir }) => {
+        sawBackupWithoutDest = Boolean(backupDir && existsSync(backupDir) && !existsSync(safeBundleDir));
+        throw new Error("simulated failure after backup rename");
+      },
+    });
+    expect(failedPostBackupSwap.ok).toBe(false);
+    expect(sawBackupWithoutDest).toBe(true);
     expect(readFileSync(join(safeBundleDir, "MANIFEST.json"), "utf8")).toBe(prevManifestRaw);
     expect(readFileSync(join(safeBundleDir, "submission.json"), "utf8")).toBe(prevSubRaw);
+    expect(readFileSync(join(safeBundleDir, ".atum-handoff-bundle"), "utf8")).toBe(prevMarkerRaw);
 
     // P0-1: Operator-controlled isolated --attest against an independently started deployed candidate!
     const evidenceFile = join(workRoot, "attested-evidence.json");
@@ -583,6 +616,195 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
         installerDir,
       ),
     ).rejects.toThrow();
+
+    // 2b. P0-1: Symlinked checkout root MUST NOT bypass trusted-protocol containment!
+    const symlinkedAppDir = join(workRoot, "symlinked-app-checkout");
+    symlinkSync(appDir, symlinkedAppDir);
+    await expect(
+      runAsync(
+        devkitBin,
+        [
+          "verify",
+          "--attest",
+          "--dir",
+          symlinkedAppDir,
+          "--url",
+          deployedUrl,
+          "--deployed-revision",
+          deployedRev,
+          "--runner",
+          "https://ci.example.test/runs/45a",
+          "--trusted-protocol",
+          appDir,
+        ],
+        installerDir,
+      ),
+    ).rejects.toThrow(/outside the target app checkout|inside target app checkout/u);
+    await expect(
+      runAsync(
+        devkitBin,
+        [
+          "verify",
+          "--attest",
+          "--dir",
+          appDir,
+          "--url",
+          deployedUrl,
+          "--deployed-revision",
+          deployedRev,
+          "--runner",
+          "https://ci.example.test/runs/45b",
+          "--trusted-protocol",
+          symlinkedAppDir,
+        ],
+        installerDir,
+      ),
+    ).rejects.toThrow(/outside the target app checkout|inside target app checkout/u);
+
+    // 2c. P0-1: Health 3xx redirect MUST be refused in --attest even if the redirect target reports expected revision!
+    const redirectHealthTarget = createServer((_req, res) => {
+      res.writeHead(200, { "Content-Type": "application/json", "X-Atum-App-Revision": deployedRev });
+      res.end(JSON.stringify({ ok: true, status: "ready", revision: deployedRev }));
+    });
+    const redirectHealthTargetPort = await allocateFreePort();
+    await new Promise<void>((r) => redirectHealthTarget.listen(redirectHealthTargetPort, "127.0.0.1", r));
+    const redirectHealthServer = createServer((_req, res) => {
+      res.writeHead(302, { Location: `http://127.0.0.1:${redirectHealthTargetPort}/healthz` });
+      res.end();
+    });
+    const redirectHealthPort = await allocateFreePort();
+    await new Promise<void>((r) => redirectHealthServer.listen(redirectHealthPort, "127.0.0.1", r));
+    try {
+      await expect(
+        runAsync(
+          devkitBin,
+          [
+            "verify",
+            "--attest",
+            "--dir",
+            appDir,
+            "--url",
+            `http://127.0.0.1:${redirectHealthPort}`,
+            "--deployed-revision",
+            deployedRev,
+            "--runner",
+            "https://ci.example.test/runs/45c",
+            "--trusted-protocol",
+            installerDir,
+            "--wait-ready-ms",
+            "1000",
+          ],
+          installerDir,
+        ),
+      ).rejects.toThrow(/redirect HTTP 302/u);
+    } finally {
+      await new Promise<void>((r) => redirectHealthServer.close(() => r()));
+      await new Promise<void>((r) => redirectHealthTarget.close(() => r()));
+    }
+
+    // 2d. P0-1: Mid-run deployed revision drift MUST be refused by post-probe health re-check!
+    const driftBackendPort = await allocateFreePort();
+    const driftProxyPort = await allocateFreePort();
+    const driftProbeConfigFile = join(workRoot, "drift-probe-config.json");
+    let healthCheckCount = 0;
+    const driftProxy = createServer((req, res) => {
+      void (async () => {
+        const reqUrl = req.url ?? "/";
+        if (reqUrl === "/healthz" || reqUrl === "/api/atum/health") {
+          try {
+            const backendHealth = await fetch(`http://127.0.0.1:${driftBackendPort}/healthz`, {
+              signal: AbortSignal.timeout(500),
+            });
+            if (!backendHealth.ok) {
+              res.writeHead(503);
+              res.end("backend not ready");
+              return;
+            }
+          } catch {
+            res.writeHead(503);
+            res.end("backend starting");
+            return;
+          }
+          healthCheckCount += 1;
+          const rev = healthCheckCount === 1 ? deployedRev : "git:0000000drifted";
+          res.writeHead(200, { "Content-Type": "application/json", "X-Atum-App-Revision": rev });
+          res.end(JSON.stringify({ ok: true, status: "ready", revision: rev }));
+          return;
+        }
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) {
+          chunks.push(typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk);
+        }
+        const body = chunks.length > 0 ? Buffer.concat(chunks) : undefined;
+        const headers: Record<string, string> = {};
+        for (const [k, v] of Object.entries(req.headers)) {
+          if (v !== undefined && k.toLowerCase() !== "host" && k.toLowerCase() !== "content-length") {
+            headers[k] = Array.isArray(v) ? v.join(", ") : v;
+          }
+        }
+        const upstreamInit: RequestInit = {
+          method: req.method ?? "GET",
+          headers,
+          redirect: "manual",
+          ...(req.method !== "GET" && req.method !== "HEAD" && body ? { body } : {}),
+        };
+        const upstream = await fetch(`http://127.0.0.1:${driftBackendPort}${reqUrl}`, upstreamInit);
+        const outHeaders: Record<string, string | string[]> = {};
+        upstream.headers.forEach((val, key) => {
+          if (key.toLowerCase() === "set-cookie") return;
+          outHeaders[key] = val;
+        });
+        const setCookies = (upstream.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie?.() ?? [];
+        if (setCookies.length > 0) {
+          outHeaders["set-cookie"] = setCookies;
+        }
+        const respBuf = Buffer.from(await upstream.arrayBuffer());
+        res.writeHead(upstream.status, outHeaders);
+        res.end(respBuf);
+      })();
+    });
+    await new Promise<void>((r) => driftProxy.listen(driftProxyPort, "127.0.0.1", r));
+    let driftBackendServer: ChildProcess | null = null;
+    try {
+      const driftAttestPromise = runAsync(
+        devkitBin,
+        [
+          "verify",
+          "--attest",
+          "--dir",
+          appDir,
+          "--url",
+          `http://127.0.0.1:${driftProxyPort}`,
+          "--deployed-revision",
+          deployedRev,
+          "--runner",
+          "https://ci.example.test/runs/45d",
+          "--trusted-protocol",
+          installerDir,
+          "--probe-config-out",
+          driftProbeConfigFile,
+          "--wait-ready-ms",
+          "15000",
+          "--out",
+          join(workRoot, "drift-evidence.json"),
+        ],
+        installerDir,
+      );
+      await waitForFile(driftProbeConfigFile, 10_000);
+      const driftProbeCfg = JSON.parse(readFileSync(driftProbeConfigFile, "utf8")) as { env: Record<string, string> };
+      driftBackendServer = spawn(process.execPath, [join(appDir, "src", "server.ts")], {
+        cwd: appDir,
+        env: { ...process.env, ...driftProbeCfg.env, PORT: String(driftBackendPort), ATUM_APP_REVISION: deployedRev },
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      // Wait briefly for backend to bind before HTTP probes hit it
+      await new Promise((r) => setTimeout(r, 400));
+      await expect(driftAttestPromise).rejects.toThrow(/0000000drifted|revision/u);
+      expect(healthCheckCount).toBeGreaterThanOrEqual(2);
+    } finally {
+      await stopChild(driftBackendServer);
+      await new Promise<void>((r) => driftProxy.close(() => r()));
+    }
 
     // 3. --attest MUST refuse symlinked --out evidence path
     const symlinkEvidencePath = join(symlinkOut, "evidence.json");
@@ -884,6 +1106,7 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
 
       const freshCacheA = mkdtempSync(join(workRoot, "empty-cache-a-"));
       await runAsync("npm", ["ci", "--ignore-scripts", "--cache", freshCacheA], appModified);
+      commitAllInGit(appModified, "registry mode baseline");
       await runAsync("npm", ["run", "atum:verify"], appModified);
       const reportA = JSON.parse(readFileSync(join(appModified, "atum", "conformance-report.json"), "utf8")) as {
         level: string;
@@ -896,6 +1119,37 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
       expect(reportA.protocol.mode).toBe("registry");
       expect(reportA.protocol.integrity).toBe(regProtocol.integrity);
       expect(reportA.checks.filter((c) => c.status === "fail")).toEqual([]);
+
+      // Clean registry handoff succeeds before tampering
+      const regHandoffOk = runHandoff({ appDir: appModified, outDir: join(workRoot, "registry-handoff-ok") });
+      expect(regHandoffOk.ok).toBe(true);
+
+      // P1-4: Modifying an installed file under node_modules/@atum-platform/app-protocol/dist/ in registry mode
+      // MUST cause BOTH verify AND handoff to refuse (even though no .tgz archive exists on disk)!
+      const regProtoDistFile = join(
+        appModified,
+        "node_modules",
+        "@atum-platform",
+        "app-protocol",
+        "dist",
+        "cjs",
+        "index.js",
+      );
+      const origRegProtoDist = readFileSync(regProtoDistFile, "utf8");
+      writeFileSync(regProtoDistFile, `${origRegProtoDist}\n// registry-mode tampering\n`);
+      try {
+        await expect(runAsync("npm", ["run", "atum:verify"], appModified)).rejects.toThrow();
+        const regHandoffTampered = runHandoff({
+          appDir: appModified,
+          outDir: join(workRoot, "registry-handoff-tampered"),
+        });
+        expect(regHandoffTampered.ok).toBe(false);
+        if (!regHandoffTampered.ok) {
+          expect(regHandoffTampered.reason).toBe("protocol_installed_integrity_mismatch");
+        }
+      } finally {
+        writeFileSync(regProtoDistFile, origRegProtoDist);
+      }
 
       // Case B: read-only vendor/atum triggers rollback leaving package.json, package-lock.json, and vendor intact
       const appFail = join(workRoot, "app-doctor-fail");

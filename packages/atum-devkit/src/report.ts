@@ -191,7 +191,10 @@ export function captureVerifySnapshot(
 
   const installed = verifyInstalledProtocolIntegrity({
     protocolPackageDir: protocol.packageDir,
+    protocolVersion: protocol.version,
+    mode: protocolProvenance.mode,
     archivePath: protocol.trustedExternal ? null : protocolProvenance.archivePath,
+    trustedExternal: protocol.trustedExternal,
   });
 
   const vectors: ReportFileHash[] = protocol.vectorFiles.map((v) => ({
