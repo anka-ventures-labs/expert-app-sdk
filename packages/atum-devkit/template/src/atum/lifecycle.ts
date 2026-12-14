@@ -1,4 +1,4 @@
-import { createPublicKey, verify, type KeyObject } from "node:crypto";
+import { createHash, createPublicKey, timingSafeEqual, verify, type KeyObject } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   LifecycleEnvelopeV2WireSchema,
@@ -31,6 +31,28 @@ function buildKeyRing(rawMap: ReadonlyMap<string, string>): ReadonlyMap<string, 
     );
   }
   return keys;
+}
+
+function sha256Digest(value: string): Buffer {
+  return createHash("sha256").update(value, "utf8").digest();
+}
+
+function constantTimeTokenMatch(candidate: string, allowedDigests: readonly Buffer[]): boolean {
+  const candidateDigest = sha256Digest(candidate);
+  let matched = false;
+  for (const allowed of allowedDigests) {
+    if (timingSafeEqual(candidateDigest, allowed)) {
+      matched = true;
+    }
+  }
+  return matched;
+}
+
+function extractBearerToken(authorizationHeader: string | string[] | undefined): string | null {
+  const raw = Array.isArray(authorizationHeader) ? authorizationHeader[0] : authorizationHeader;
+  if (!raw || !raw.startsWith("Bearer ")) return null;
+  const token = raw.slice("Bearer ".length).trim();
+  return token.length > 0 ? token : null;
 }
 
 function decodeBase64UrlStrict(value: string): Uint8Array {
@@ -72,6 +94,13 @@ function writeJson(res: ServerResponse, status: number, body: unknown): void {
 export function createLifecycleRuntime(config: AppConfig, store: AppStore): LifecycleRuntime {
   const lifecycleKeyRing = buildKeyRing(config.lifecycleKeys);
   const priorUnlinkVersions = new Set(config.lifecyclePriorAppVersionIds);
+  const allowedBearerDigests: Buffer[] = [];
+  if (config.lifecycleBearer) {
+    allowedBearerDigests.push(sha256Digest(config.lifecycleBearer));
+  }
+  for (const priorBearer of config.lifecyclePriorBearers) {
+    allowedBearerDigests.push(sha256Digest(priorBearer));
+  }
 
   const verifyLifecycleSignature = (signingInput: Uint8Array, signature: string, keyId: string): boolean => {
     const publicKey = lifecycleKeyRing.get(keyId);
@@ -85,7 +114,15 @@ export function createLifecycleRuntime(config: AppConfig, store: AppStore): Life
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (req.method !== "POST") {
-      writeJson(res, 405, { ok: false, error: "method_not_allowed" });
+      writeJson(res, 405, { error: "method_not_allowed" });
+      return;
+    }
+
+    // P0-3: Constant-time bearer check BEFORE accepting any lifecycle event,
+    // even when the Ed25519 envelope signature is valid.
+    const bearer = extractBearerToken(req.headers.authorization);
+    if (!bearer || allowedBearerDigests.length === 0 || !constantTimeTokenMatch(bearer, allowedBearerDigests)) {
+      writeJson(res, 401, { error: "lifecycle_bearer_invalid" });
       return;
     }
 
@@ -93,13 +130,13 @@ export function createLifecycleRuntime(config: AppConfig, store: AppStore): Life
     try {
       rawJson = JSON.parse(await readBody(req));
     } catch {
-      writeJson(res, 400, { ok: false, error: "invalid_json" });
+      writeJson(res, 400, { error: "invalid_json" });
       return;
     }
 
     const wireCheck = LifecycleEnvelopeV2WireSchema.safeParse(rawJson);
     if (!wireCheck.success) {
-      writeJson(res, 400, { ok: false, error: "invalid_lifecycle_wire" });
+      writeJson(res, 400, { error: "invalid_lifecycle_wire" });
       return;
     }
 
@@ -108,12 +145,12 @@ export function createLifecycleRuntime(config: AppConfig, store: AppStore): Life
     try {
       rawBytes = decodeBase64UrlStrict(wireCheck.data.payload_base64url);
     } catch {
-      writeJson(res, 400, { ok: false, error: "invalid_lifecycle_encoding" });
+      writeJson(res, 400, { error: "invalid_lifecycle_encoding" });
       return;
     }
 
     if (!verifyLifecycleSignature(lifecycleV2SigningInput(rawBytes), wireCheck.data.signature, wireCheck.data.key_id)) {
-      writeJson(res, 401, { ok: false, error: "lifecycle_signature_invalid" });
+      writeJson(res, 401, { error: "lifecycle_signature_invalid" });
       return;
     }
 
@@ -124,7 +161,7 @@ export function createLifecycleRuntime(config: AppConfig, store: AppStore): Life
     try {
       frame = parsePreservedJsonFrame(rawBytes) as { operation?: unknown; app_version_id?: unknown };
     } catch {
-      writeJson(res, 400, { ok: false, error: "invalid_lifecycle_payload" });
+      writeJson(res, 400, { error: "invalid_lifecycle_payload" });
       return;
     }
 
@@ -141,7 +178,7 @@ export function createLifecycleRuntime(config: AppConfig, store: AppStore): Life
     }
 
     if (!expectedVersionId) {
-      writeJson(res, 403, { ok: false, error: "lifecycle_version_not_allowed" });
+      writeJson(res, 403, { error: "lifecycle_version_not_allowed" });
       return;
     }
 
@@ -156,19 +193,18 @@ export function createLifecycleRuntime(config: AppConfig, store: AppStore): Life
         verify: verifyLifecycleSignature,
       });
     } catch {
-      writeJson(res, 401, { ok: false, error: "lifecycle_envelope_invalid" });
+      writeJson(res, 401, { error: "lifecycle_envelope_invalid" });
       return;
     }
 
+    // P1-12: Exact receipt required by Atum Shell lifecycle-delivery:
+    // `{ "event_id": ..., "outcome": "replayed" }` for duplicates,
+    // `{ "event_id": ..., "outcome": "applied" }` for first delivery.
     const existing = store.appliedLifecycleEvents.get(parsed.event_id);
     if (existing) {
       writeJson(res, 200, {
-        ok: true,
-        applied: false,
-        duplicate: true,
         event_id: parsed.event_id,
-        operation: existing.operation,
-        link_epoch: existing.linkEpoch,
+        outcome: "replayed",
       });
       return;
     }
@@ -188,6 +224,7 @@ export function createLifecycleRuntime(config: AppConfig, store: AppStore): Life
       const event = parsed.payload.event;
       eventLinkEpoch = event.data.link_epoch;
       mutationResult = store.applyClaimRedeemed({
+        claimId: event.data.claim_id,
         pairwiseSubject: event.data.pairwise_subject,
         installationId: event.data.installation_id,
         externalAccountRefHash: event.data.external_account_ref_hash,
@@ -196,8 +233,9 @@ export function createLifecycleRuntime(config: AppConfig, store: AppStore): Life
       });
     }
 
-    store.appliedLifecycleEvents.set(parsed.event_id, {
+    store.recordAppliedLifecycleEvent({
       eventId: parsed.event_id,
+      pairwiseSubject: parsed.payload.event.data.pairwise_subject,
       operation: parsed.payload.operation,
       appVersionId: parsed.payload.app_version_id,
       applied: mutationResult.applied,
@@ -206,13 +244,8 @@ export function createLifecycleRuntime(config: AppConfig, store: AppStore): Life
     });
 
     writeJson(res, 200, {
-      ok: true,
-      applied: mutationResult.applied,
-      duplicate: false,
-      reason: mutationResult.reason,
       event_id: parsed.event_id,
-      operation: parsed.payload.operation,
-      link_epoch: eventLinkEpoch,
+      outcome: "applied",
     });
   }
 

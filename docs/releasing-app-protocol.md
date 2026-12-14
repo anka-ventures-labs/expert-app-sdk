@@ -25,7 +25,7 @@ This repository keeps that source unchanged, isolated from the SDK workspaces.
   `repository`. That field is added because npm trusted publishing requires
   `repository.url` to match the publishing GitHub repository exactly. In CI it
   must name `GITHUB_REPOSITORY`.
-- All 105 tests pass. The build and typecheck use the reviewed direct
+- All 440 tests pass. The build and typecheck use the reviewed direct
   versions: Zod 4.6.6, `@noble/hashes` 1.8.0, TypeScript 5.9.3, Vitest 4.0.3
   and `@types/node` 24.10.0. The transitive versions match the reviewed build.
 - The archive from `npm pack` holds exactly the reviewed files. Every file
@@ -37,11 +37,23 @@ This repository keeps that source unchanged, isolated from the SDK workspaces.
   Zod 4.6.6 and `@noble/hashes` 1.8.0 from the npm registry. It checks the
   shipped vectors (including `bot-api-wire-1.json`, `app-launch-v1.json`,
   `app-launch-v2-exchange.json`, `lifecycle-v2.json`, `public-urls.json`,
-  `app-manage-v1.json`, `app-panel-v1.json`, and `look-pack-v1.json`) through
-  ESM and CommonJS, and typechecks with `nodenext` (ESM and CommonJS) and
-  `bundler` resolution.
+  `app-manage-v1.json`, `app-panel-v1.json`, `look-pack-v1.json`,
+  `manifest-submission-v2.json`, `app-submission-v2.json`, and
+  `app-intake-v1.json`) plus `chat.tokens_dark` through ESM and CommonJS, and
+  typechecks with `nodenext` (ESM and CommonJS) and `bundler` resolution.
 
-The reviewed and release digests for 0.2.0 (current):
+The reviewed and release digests for 0.3.0 (current):
+
+| Archive | SHA-256 |
+| --- | --- |
+| Reviewed archive | `78dd1081d37cd8fd425e5c2359bb9753d87469210a32fe30075658c97e6609af` |
+| Release archive (`npm pack`, official Node.js 24.21.0) | `bfe7cf7431426b2c7689e00cc7556cf795a3e5ab039e5fef2cc8cb27671eb2b4` |
+| Release tar stream (uncompressed) | `872943023e827fdb85cc85765c0721e346d13cfa5a521e8e24a4a68e8bde4eb2` |
+
+The 0.3.0 release integrity is
+`sha512-Fh4chV9aShu9su8qzw8EpUgF8W6Jtf1lcslJR91M7Ev5w+tgCXXSmuB3KIs6uHKbyTH7IyYUrdvzCzJ9k73Niw==`.
+
+Historical reviewed and release digests for 0.2.0:
 
 | Archive | SHA-256 |
 | --- | --- |

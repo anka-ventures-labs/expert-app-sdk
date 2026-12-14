@@ -204,14 +204,19 @@ function ed25519Pub(raw) {
   });
 }
 
-// 1. Vector manifest & subpath resolution
-const manifest = require("@atum-platform/app-protocol/vectors/manifest.json");
-for (const [file, pin] of Object.entries(manifest.files)) {
-  const filePath = require.resolve("@atum-platform/app-protocol/vectors/" + file);
-  const raw = readFileSync(filePath);
-  const digest = createHash("sha256").update(raw).digest("hex");
-  if (raw.byteLength !== pin.bytes || digest !== pin.sha256) {
-    throw new Error("vector manifest mismatch for " + file);
+// 1. Vector manifests & subpath resolution
+for (const manifestFile of [
+  "@atum-platform/app-protocol/vectors/manifest.json",
+  "@atum-platform/app-protocol/vectors/manifest-submission-v2.json",
+]) {
+  const manifest = require(manifestFile);
+  for (const [file, pin] of Object.entries(manifest.files)) {
+    const filePath = require.resolve("@atum-platform/app-protocol/vectors/" + file);
+    const raw = readFileSync(filePath);
+    const digest = createHash("sha256").update(raw).digest("hex");
+    if (raw.byteLength !== pin.bytes || digest !== pin.sha256) {
+      throw new Error("vector manifest mismatch for " + file);
+    }
   }
 }
 
@@ -223,6 +228,8 @@ const publicUrls = require("@atum-platform/app-protocol/vectors/public-urls.json
 const manageVec = require("@atum-platform/app-protocol/vectors/app-manage-v1.json");
 const panelVec = require("@atum-platform/app-protocol/vectors/app-panel-v1.json");
 const lookVec = require("@atum-platform/app-protocol/vectors/look-pack-v1.json");
+const submissionV2Vec = require("@atum-platform/app-protocol/vectors/app-submission-v2.json");
+const intakeV1Vec = require("@atum-platform/app-protocol/vectors/app-intake-v1.json");
 
 function replayBehavioralVectors(mod, label) {
   let checked = 0;
@@ -244,10 +251,11 @@ function replayBehavioralVectors(mod, label) {
   for (const { update } of Object.values(vectors.updates)) mod.BotApiUpdateSchema.parse(update);
   if (checked === 0) throw new Error(label + ": no bot-api vectors");
 
-  // 3. app-launch-v1 vectors
+  // 3. app-launch-v1 vectors (audience read from signed frozen payload; negative example uses https://app.example)
   const launchV1Pub = ed25519Pub(launchV1.fixture_key.public_key_base64url);
   for (const f of launchV1.fixtures) {
     const routeId = f.subject === "linked" ? "readings" : "chat";
+    const signedPayload = JSON.parse(Buffer.from(f.payload_base64url, "base64url").toString("utf8"));
     mod.parseAppLaunchEnvelope(
       {
         profile: mod.APP_LAUNCH_PROFILE,
@@ -257,10 +265,10 @@ function replayBehavioralVectors(mod, label) {
         payload_base64url: f.payload_base64url,
       },
       {
-        issuer: "https://atum.example",
-        audience: "https://moon.example",
-        appId: "55555555-5555-4555-8555-555555555555",
-        appVersionId: "66666666-6666-4666-8666-666666666666",
+        issuer: signedPayload.issuer,
+        audience: signedPayload.audience,
+        appId: signedPayload.app_id,
+        appVersionId: signedPayload.app_version_id,
         routeId,
         now: new Date("2026-09-02T10:00:30.000Z"),
         verify: (input, sig, keyId) =>
@@ -268,6 +276,35 @@ function replayBehavioralVectors(mod, label) {
       },
     );
     checked += 1;
+  }
+  {
+    const first = launchV1.fixtures[0];
+    const signedPayload = JSON.parse(Buffer.from(first.payload_base64url, "base64url").toString("utf8"));
+    let wrongAudienceThrew = false;
+    try {
+      mod.parseAppLaunchEnvelope(
+        {
+          profile: mod.APP_LAUNCH_PROFILE,
+          launch_id: first.launch_id,
+          key_id: launchV1.fixture_key.key_id,
+          signature: first.signature_base64url,
+          payload_base64url: first.payload_base64url,
+        },
+        {
+          issuer: signedPayload.issuer,
+          audience: "https://app.example",
+          appId: signedPayload.app_id,
+          appVersionId: signedPayload.app_version_id,
+          routeId: "readings",
+          now: new Date("2026-09-02T10:00:30.000Z"),
+          verify: (input, sig, keyId) =>
+            keyId === launchV1.fixture_key.key_id && verify(null, input, launchV1Pub, Buffer.from(sig, "base64url")),
+        },
+      );
+    } catch {
+      wrongAudienceThrew = true;
+    }
+    if (!wrongAudienceThrew) throw new Error(label + " launch-v1 accepted mismatched audience https://app.example");
   }
 
   // 4. app-launch-v2-exchange captured vectors
@@ -300,6 +337,7 @@ function replayBehavioralVectors(mod, label) {
   // 5. lifecycle-v2 vectors
   const lcPub = ed25519Pub(lifecycleV2.fixture_key.public_key_base64url);
   for (const f of lifecycleV2.fixtures) {
+    const signedPayload = JSON.parse(Buffer.from(f.payload_base64url, "base64url").toString("utf8"));
     mod.parseLifecycleV2Envelope(
       {
         profile: mod.APP_LIFECYCLE_V2_PROFILE,
@@ -309,10 +347,10 @@ function replayBehavioralVectors(mod, label) {
         payload_base64url: f.payload_base64url,
       },
       {
-        issuer: "https://atum.example",
-        audience: "https://moon.example",
-        appId: "55555555-5555-4555-8555-555555555555",
-        appVersionId: "66666666-6666-4666-8666-666666666666",
+        issuer: signedPayload.issuer,
+        audience: signedPayload.audience,
+        appId: signedPayload.app_id,
+        appVersionId: signedPayload.app_version_id,
         now: new Date("2026-08-20T05:03:00.000Z"),
         verify: (input, sig, keyId) =>
           keyId === lifecycleV2.fixture_key.key_id && verify(null, input, lcPub, Buffer.from(sig, "base64url")),
@@ -351,6 +389,51 @@ function replayBehavioralVectors(mod, label) {
   if (!mod.AppAboutSchema || !mod.AppSubmissionSchema || !mod.AppConformanceReportSchema) {
     throw new Error(label + " missing 0.2.0 schemas");
   }
+
+  // 7. 0.3.0 app-submission-v2, app-intake-v1, and chat.tokens_dark smoke checks
+  for (const [profileName, entry] of Object.entries(submissionV2Vec.submissions)) {
+    const parsedSub = mod.AppSubmissionV2Schema.parse(entry.value);
+    if (mod.appSubmissionV2Digest(parsedSub) !== entry.digest) {
+      throw new Error(label + " submission-v2 digest mismatch: " + profileName);
+    }
+    if (mod.appSubmissionV2EndpointProfile(parsedSub) !== entry.endpoint_profile) {
+      throw new Error(label + " submission-v2 endpoint_profile mismatch: " + profileName);
+    }
+    checked += 1;
+  }
+  for (const [reqName, reqBody] of Object.entries(intakeV1Vec.begin.requests)) {
+    const parsedReq = mod.AppIntakeBeginRequestSchema.parse(reqBody);
+    if (mod.appSubmissionBundleV2Id(parsedReq.manifest) !== parsedReq.manifest.bundle_id) {
+      throw new Error(label + " intake-v1 bundle_id mismatch: " + reqName);
+    }
+    checked += 1;
+  }
+  const darkLookRes = mod.validateLookPackSubmission({
+    profile: "atum.look-pack/1",
+    name: { vi: "Mẫu", en: "Sample" },
+    accent: { light: "#1D4ED8", dark: "#2563EB" },
+    chat: {
+      background: null,
+      tokens: {
+        colors: { foreground: "#151515", background: "#F7F6F2", owner_bubble: "#F0F1F5", app_bubble: "#FFFFFF", bubble_foreground: "#151515", border: "#DDDFE7" },
+        radii: { owner_bubble: "xl-tail-end", app_bubble: "xl-tail-start", composer: "pill" },
+        fonts: { ui: "be-vietnam-pro", body: "literata" },
+        composer: { fill: "#FFFFFF", ink: "#151515", action: "#1D4ED8", action_ink: "#FFFFFF" },
+      },
+      tokens_dark: {
+        colors: { foreground: "#F2F2F2", background: "#121318", owner_bubble: "#2A2D36", app_bubble: "#1E2028", bubble_foreground: "#F2F2F2", border: "#30333C" },
+        radii: { owner_bubble: "xl-tail-end", app_bubble: "xl-tail-start", composer: "pill" },
+        fonts: { ui: "be-vietnam-pro", body: "literata" },
+        composer: { fill: "#1E2028", ink: "#F2F2F2", action: "#2563EB", action_ink: "#FFFFFF" },
+      },
+    },
+    start_card: null,
+    regions: {},
+  });
+  if (!darkLookRes.success || !darkLookRes.data.chat?.tokens_dark) {
+    throw new Error(label + " chat.tokens_dark smoke failed");
+  }
+  checked += 1;
   return checked;
 }
 
@@ -362,8 +445,13 @@ console.log("consumer: replayed " + esmChecked + " vectors via ESM and " + cjsCh
 
 const consumerTs = `import {
   AppConformanceReportSchema,
+  AppIntakeBeginRequestSchema,
+  AppSubmissionBundleV2Schema,
   AppSubmissionSchema,
+  AppSubmissionV2Schema,
   BotApiMethodRequestSchemas,
+  appSubmissionBundleV2Id,
+  appSubmissionV2Digest,
   classifyBotApiRejection,
   parseAppLaunchEnvelope,
   parseAppLaunchV2Envelope,
@@ -371,7 +459,10 @@ const consumerTs = `import {
   sanitizeLookPackSvg,
   validateLookPackSubmission,
   type AppConformanceReport,
+  type AppIntakeBeginRequest,
   type AppSubmission,
+  type AppSubmissionBundleV2,
+  type AppSubmissionV2,
   type BotApiRejectionReason,
 } from "@atum-platform/app-protocol";
 const body = BotApiMethodRequestSchemas.sendMessage.parse({ chat_id: 101, text: "Ready" });
@@ -389,8 +480,16 @@ export const sample: [
   typeof validateLookPackSubmission,
   typeof sanitizeLookPackSvg,
   typeof AppSubmissionSchema,
+  typeof AppSubmissionV2Schema,
+  typeof AppSubmissionBundleV2Schema,
+  typeof AppIntakeBeginRequestSchema,
   typeof AppConformanceReportSchema,
+  typeof appSubmissionV2Digest,
+  typeof appSubmissionBundleV2Id,
   AppSubmission | null,
+  AppSubmissionV2 | null,
+  AppSubmissionBundleV2 | null,
+  AppIntakeBeginRequest | null,
   AppConformanceReport | null,
 ] = [
   body.text,
@@ -402,7 +501,15 @@ export const sample: [
   validateLookPackSubmission,
   sanitizeLookPackSvg,
   AppSubmissionSchema,
+  AppSubmissionV2Schema,
+  AppSubmissionBundleV2Schema,
+  AppIntakeBeginRequestSchema,
   AppConformanceReportSchema,
+  appSubmissionV2Digest,
+  appSubmissionBundleV2Id,
+  null,
+  null,
+  null,
   null,
   null,
 ];

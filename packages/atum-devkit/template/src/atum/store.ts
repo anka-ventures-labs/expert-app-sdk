@@ -1,13 +1,14 @@
 import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
+import { dirname, join } from "node:path";
 import type { AppConfig } from "./config.ts";
 
 /**
  * Persistence seam:
- * This starter keeps sessions, bindings, and applied lifecycle event IDs in in-memory Maps
- * for zero-dependency local conformance runs. Before deploying to production, replace this
- * store implementation with durable storage (e.g. PostgreSQL / Redis) so session revocation,
- * monotonic `link_epoch` fencing, and `appliedLifecycleEvents` replay protection survive restarts.
+ * Keeps sessions, bindings, monotonic `link_epoch`, and applied lifecycle event IDs in memory
+ * for zero-dependency runs, and persists them atomically via write-and-rename when
+ * `ATUM_STORE_PATH` is configured so replay protection and epoch fencing survive restarts.
  */
 
 export interface LocalBinding {
@@ -52,6 +53,7 @@ export type RequestSessionState =
 
 export interface AppliedLifecycleRecord {
   readonly eventId: string;
+  readonly pairwiseSubject: string;
   readonly operation: "claim.redeemed" | "link.unlinked";
   readonly appVersionId: string;
   readonly applied: boolean;
@@ -59,9 +61,28 @@ export interface AppliedLifecycleRecord {
   readonly appliedAt: string;
 }
 
+export interface PendingClaimRecord {
+  readonly claimId: string;
+  readonly accountId: string;
+  readonly externalAccountRefHash: string;
+  readonly returnUri: string;
+  readonly expiresAt: string;
+  readonly createdAt: string;
+}
+
 export interface LifecycleMutationResult {
   readonly applied: boolean;
   readonly reason: "applied" | "stale_epoch" | "account_not_found";
+}
+
+interface PersistedStoreSnapshot {
+  readonly version: 1;
+  readonly bindings: readonly [string, LocalBinding][];
+  readonly provisionalSessions: readonly [string, ProvisionalSession][];
+  readonly activeSessions: readonly [string, ActiveSession][];
+  readonly launchToSessionId: readonly [string, string][];
+  readonly appliedLifecycleEvents: readonly [string, AppliedLifecycleRecord][];
+  readonly pendingClaims: readonly [string, PendingClaimRecord][];
 }
 
 export interface AppStore {
@@ -70,6 +91,7 @@ export interface AppStore {
   readonly activeSessions: Map<string, ActiveSession>;
   readonly launchToSessionId: Map<string, string>;
   readonly appliedLifecycleEvents: Map<string, AppliedLifecycleRecord>;
+  readonly pendingClaims: Map<string, PendingClaimRecord>;
   getBotBinding(botId: string, userId: number): LocalBinding | undefined;
   getPairwiseBinding(issuer: string, pairwiseSubject: string): LocalBinding | undefined;
   reserveProvisionalSession(params: {
@@ -82,6 +104,7 @@ export interface AppStore {
   revokeProvisionalSession(launchId: string): void;
   getActiveSessionByLaunchId(launchId: string): ActiveSession | undefined;
   applyClaimRedeemed(params: {
+    claimId: string;
     pairwiseSubject: string;
     installationId: string;
     externalAccountRefHash: string;
@@ -93,6 +116,8 @@ export interface AppStore {
     linkEpoch: number,
     revokedAt: string,
   ): LifecycleMutationResult;
+  recordAppliedLifecycleEvent(record: AppliedLifecycleRecord): void;
+  recordPendingClaim(record: PendingClaimRecord): void;
   readSessionFromRequest(req: IncomingMessage): RequestSessionState;
 }
 
@@ -125,33 +150,73 @@ export function createAppStore(config: AppConfig): AppStore {
   const activeSessions = new Map<string, ActiveSession>();
   const launchToSessionId = new Map<string, string>();
   const appliedLifecycleEvents = new Map<string, AppliedLifecycleRecord>();
+  const pendingClaims = new Map<string, PendingClaimRecord>();
+
+  const storePath = config.storePath;
+
+  function loadSnapshot(): void {
+    if (!storePath || !existsSync(storePath)) return;
+    const raw = JSON.parse(readFileSync(storePath, "utf8")) as Partial<PersistedStoreSnapshot>;
+    if (raw.version !== 1) return;
+    for (const [k, v] of raw.bindings ?? []) bindings.set(k, { ...v });
+    for (const [k, v] of raw.provisionalSessions ?? []) provisionalSessions.set(k, { ...v });
+    for (const [k, v] of raw.activeSessions ?? []) activeSessions.set(k, { ...v });
+    for (const [k, v] of raw.launchToSessionId ?? []) launchToSessionId.set(k, v);
+    for (const [k, v] of raw.appliedLifecycleEvents ?? []) appliedLifecycleEvents.set(k, { ...v });
+    for (const [k, v] of raw.pendingClaims ?? []) pendingClaims.set(k, { ...v });
+  }
+
+  function persistSnapshot(): void {
+    if (!storePath) return;
+    const dir = dirname(storePath);
+    mkdirSync(dir, { recursive: true });
+    const snapshot: PersistedStoreSnapshot = {
+      version: 1,
+      bindings: [...bindings.entries()],
+      provisionalSessions: [...provisionalSessions.entries()],
+      activeSessions: [...activeSessions.entries()],
+      launchToSessionId: [...launchToSessionId.entries()],
+      appliedLifecycleEvents: [...appliedLifecycleEvents.entries()],
+      pendingClaims: [...pendingClaims.entries()],
+    };
+    const tmpPath = join(dir, `.atum-store.${process.pid}.${randomBytes(6).toString("hex")}.tmp`);
+    writeFileSync(tmpPath, `${JSON.stringify(snapshot, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+    renameSync(tmpPath, storePath);
+  }
+
+  // Load persisted state first so restarts preserve mutated epochs, revocations, and applied event IDs.
+  loadSnapshot();
 
   for (const seed of config.seedBindings) {
     if (seed.botId !== undefined && seed.userId !== undefined) {
       const key = botBindingKey(seed.botId, seed.userId);
-      bindings.set(key, {
-        key,
-        accountId: seed.accountId,
-        displayLabel: seed.displayLabel,
-        protectedMarker: seed.protectedMarker,
-        pairwiseSubject: seed.pairwiseSubject,
-        bindingRevision: seed.bindingRevision,
-        linkEpoch: seed.linkEpoch ?? 1,
-        state: "linked",
-      });
+      if (!bindings.has(key)) {
+        bindings.set(key, {
+          key,
+          accountId: seed.accountId,
+          displayLabel: seed.displayLabel,
+          protectedMarker: seed.protectedMarker,
+          pairwiseSubject: seed.pairwiseSubject,
+          bindingRevision: seed.bindingRevision,
+          linkEpoch: seed.linkEpoch ?? 1,
+          state: "linked",
+        });
+      }
     }
     if (seed.pairwiseSubject !== undefined) {
       const pKey = pairwiseBindingKey(config.issuer, seed.pairwiseSubject);
-      bindings.set(pKey, {
-        key: pKey,
-        accountId: seed.accountId,
-        displayLabel: seed.displayLabel,
-        protectedMarker: seed.protectedMarker,
-        pairwiseSubject: seed.pairwiseSubject,
-        bindingRevision: seed.bindingRevision,
-        linkEpoch: seed.linkEpoch ?? 1,
-        state: "linked",
-      });
+      if (!bindings.has(pKey)) {
+        bindings.set(pKey, {
+          key: pKey,
+          accountId: seed.accountId,
+          displayLabel: seed.displayLabel,
+          protectedMarker: seed.protectedMarker,
+          pairwiseSubject: seed.pairwiseSubject,
+          bindingRevision: seed.bindingRevision,
+          linkEpoch: seed.linkEpoch ?? 1,
+          state: "linked",
+        });
+      }
     }
   }
 
@@ -200,6 +265,7 @@ export function createAppStore(config: AppConfig): AppStore {
         expiresAtMs: existingActive.expiresAtMs,
       };
       provisionalSessions.set(params.launchId, reused);
+      persistSnapshot();
       return reused;
     }
 
@@ -217,6 +283,7 @@ export function createAppStore(config: AppConfig): AppStore {
       expiresAtMs: Date.now() + (params.ttlMs ?? 30 * 60 * 1000),
     };
     provisionalSessions.set(params.launchId, session);
+    persistSnapshot();
     return session;
   }
 
@@ -228,10 +295,12 @@ export function createAppStore(config: AppConfig): AppStore {
     provisionalSessions.delete(launchId);
     const binding = bindings.get(provisional.bindingKey);
     if (!binding || binding.state !== "linked" || provisional.bindingEpoch !== binding.linkEpoch) {
+      persistSnapshot();
       return null;
     }
     const existing = activeSessions.get(provisional.sessionId);
     if (existing && !existing.revoked && existing.bindingEpoch === binding.linkEpoch) {
+      persistSnapshot();
       return existing;
     }
     const active: ActiveSession = {
@@ -245,6 +314,7 @@ export function createAppStore(config: AppConfig): AppStore {
     };
     activeSessions.set(active.sessionId, active);
     launchToSessionId.set(launchId, active.sessionId);
+    persistSnapshot();
     return active;
   }
 
@@ -264,6 +334,7 @@ export function createAppStore(config: AppConfig): AppStore {
         active.revoked = true;
       }
     }
+    persistSnapshot();
   }
 
   function getActiveSessionByLaunchId(launchId: string): ActiveSession | undefined {
@@ -279,12 +350,34 @@ export function createAppStore(config: AppConfig): AppStore {
   }
 
   function applyClaimRedeemed(params: {
+    claimId: string;
     pairwiseSubject: string;
     installationId: string;
     externalAccountRefHash: string;
     linkEpoch: number;
     occurredAt: string;
   }): LifecycleMutationResult {
+    const pending = pendingClaims.get(params.claimId);
+    const key = pairwiseBindingKey(config.issuer, params.pairwiseSubject);
+    const existing = bindings.get(key);
+    if (pending && (pending.externalAccountRefHash !== params.externalAccountRefHash ||
+        (existing && existing.accountId !== pending.accountId))) {
+      return { applied: false, reason: "account_not_found" };
+    }
+    if (!existing && pending?.accountId) {
+      // A delayed first delivery must not undo a newer unlink received first.
+      for (const record of appliedLifecycleEvents.values()) {
+        if (record.pairwiseSubject === params.pairwiseSubject && record.linkEpoch >= params.linkEpoch) {
+          return { applied: false, reason: "stale_epoch" };
+        }
+      }
+      // Only a locally authenticated account and a matching signed claim can
+      // establish a new pairwise binding. Bot identity is a separate authority.
+      bindings.set(key, {
+        key, accountId: pending.accountId, displayLabel: pending.accountId, protectedMarker: "",
+        pairwiseSubject: params.pairwiseSubject, bindingRevision: 1, linkEpoch: 0, state: "disconnected",
+      });
+    }
     let foundAny = false;
     let appliedAny = false;
     for (const binding of bindings.values()) {
@@ -306,9 +399,10 @@ export function createAppStore(config: AppConfig): AppStore {
     if (!foundAny) {
       return { applied: false, reason: "account_not_found" };
     }
-    return appliedAny
-      ? { applied: true, reason: "applied" }
-      : { applied: false, reason: "stale_epoch" };
+    if (appliedAny) {
+      return { applied: true, reason: "applied" };
+    }
+    return { applied: false, reason: "stale_epoch" };
   }
 
   function disconnectByPairwiseSubject(
@@ -333,9 +427,21 @@ export function createAppStore(config: AppConfig): AppStore {
     if (!foundAny) {
       return { applied: false, reason: "account_not_found" };
     }
-    return appliedAny
-      ? { applied: true, reason: "applied" }
-      : { applied: false, reason: "stale_epoch" };
+    if (appliedAny) {
+      return { applied: true, reason: "applied" };
+    }
+    return { applied: false, reason: "stale_epoch" };
+  }
+
+  function recordAppliedLifecycleEvent(record: AppliedLifecycleRecord): void {
+    // Publish the mutation, revocations and replay marker in one rename.
+    appliedLifecycleEvents.set(record.eventId, record);
+    persistSnapshot();
+  }
+
+  function recordPendingClaim(record: PendingClaimRecord): void {
+    pendingClaims.set(record.claimId, record);
+    persistSnapshot();
   }
 
   function readSessionFromRequest(req: IncomingMessage): RequestSessionState {
@@ -368,6 +474,7 @@ export function createAppStore(config: AppConfig): AppStore {
     activeSessions,
     launchToSessionId,
     appliedLifecycleEvents,
+    pendingClaims,
     getBotBinding,
     getPairwiseBinding,
     reserveProvisionalSession,
@@ -376,6 +483,8 @@ export function createAppStore(config: AppConfig): AppStore {
     getActiveSessionByLaunchId,
     applyClaimRedeemed,
     disconnectByPairwiseSubject,
+    recordAppliedLifecycleEvent,
+    recordPendingClaim,
     readSessionFromRequest,
   };
 }

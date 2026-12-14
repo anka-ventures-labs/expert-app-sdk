@@ -8,29 +8,33 @@ Both adapters can call the app's existing turn executor after admission.
 
 ## Quickstart with `@anka-ventures/expert-atum-devkit`
 
-`@anka-ventures/expert-atum-devkit` ships with `@atum-platform/app-protocol@0.2.0`
-support for full Level 2 local conformance (`S1`–`S10`, `H1`–`H8`), open launch
-and lifecycle handlers in the starter template, `atum-app handoff`, and
-`atum-app verify --attest`.
+`@anka-ventures/expert-atum-devkit` ships with `@atum-platform/app-protocol@0.3.0`
+support for `atum.app-submission/2` (and backwards-compatible `/1`), both
+`account-linking` and `chat-only` starter profiles, full Level 2 local conformance
+(`S1`–`S10`, `H1`–`H8`), bearer-authenticated lifecycle v2 with exact receipts,
+restart-safe persistence, `atum-app handoff`, `atum-app submit` / `verify-domain` /
+`status`, and two-phase attestation (`--attest-local --bundle` and `--live-probe`).
 
 ```sh
 # 1. Build the pre-npm 3-archive bootstrap bundle once inside expert-app-sdk
 node scripts/build-devkit-bootstrap.mjs --out /tmp/atum-bootstrap --local-pack
 
-# 2. Outside the SDK checkout, install the packed devkit and scaffold an app
+# 2. Outside the SDK checkout, install the packed devkit and scaffold a /2 app
 mkdir -p /tmp/installer && cd /tmp/installer
 npm init -y
-npm install --ignore-scripts /tmp/atum-bootstrap/anka-ventures-expert-atum-devkit-0.2.0.tgz
-npx atum-app init /tmp/my-atum-app --bootstrap-dir /tmp/atum-bootstrap
+npm install --ignore-scripts /tmp/atum-bootstrap/anka-ventures-expert-atum-devkit-0.3.0.tgz
+npx atum-app init /tmp/myatumapp --bootstrap-dir /tmp/atum-bootstrap --profile account-linking
+# (or --profile chat-only for a chat-only bot with no account-linking endpoints)
 
-# 3. Install cleanly from the generated lockfile, verify full L2, commit, and hand off
-cd /tmp/my-atum-app
+# 3. Install cleanly from the generated lockfile, verify full L2, commit, hand off, and submit
+cd /tmp/myatumapp
 npm ci --ignore-scripts
 npm run atum:verify
 npm test
 git init && git add . && git commit -m "init"
 npm run atum:verify
 npm run atum:handoff
+# ATUM_DEVELOPER_TOKEN=... npx atum-app submit
 ```
 
 ### Before npm (two protocol archive modes)
@@ -133,6 +137,43 @@ client. Declare artwork separately through the app's look pack.
 - Report what was declared, what the host approved and what was opened
   successfully on each client. Keep the previous registration and its
   rollback procedure available through rollout.
+
+## Look Packs (light and dark themes)
+
+Look Packs (`atum/look/submission.json`, profile `atum.look-pack/1`) customize
+the chat ground, bubbles, composer, panel surfaces, and accent color for your app
+inside Atum. Providing paired **light and dark** fields is **optional but
+encouraged** so integrated apps match Atum shell's light and dark themes cleanly
+without harsh contrast inversions:
+
+- **Paired light + dark fields**:
+  - `accent.light` and `accent.dark`
+  - `chat.background.light` and `chat.background.dark`
+  - `chat.tokens` (light) and `chat.tokens_dark` (dark)
+  - `panel.background.light` / `panel.background.dark`, `panel.chrome.light` /
+    `panel.chrome.dark`, and `panel.page_base.light` / `panel.page_base.dark`
+- **Backwards compatibility**: `chat.tokens_dark` is an optional sibling of
+  `chat.tokens`. Older clients that do not read `tokens_dark`—and any client when
+  `tokens_dark` is omitted or `null`—fall back cleanly to `chat.tokens`. Because
+  `tokens_dark` overrides rather than replaces the light set, `chat.tokens_dark`
+  requires `chat.tokens` to also be declared.
+- **WCAG AA contrast rules**: every foreground/background pair in both
+  `chat.tokens` and `chat.tokens_dark` (`colors.foreground` on `colors.background`,
+  `bubble_foreground` on `owner_bubble` and `app_bubble`, `composer.ink` on
+  `composer.fill`, and `composer.action_ink` on `composer.action`) must meet
+  `>= 4.5:1`.
+- **Desktop panel Connect-button contrast rule**: Atum Desktop renders the
+  Connect button with `#FFFFFF` text on `accent.dark` over the dark panel surface.
+  Choose `accent.dark` so that:
+  1. `#FFFFFF` on `accent.dark` has contrast **`>= 4.5:1`** (WCAG AA normal text), AND
+  2. `accent.dark` against the dark panel worst-pixel background has contrast
+     **`>= 3:1`** (WCAG non-text UI component contrast).
+
+The devkit starter (`atum/look/submission.json`) ships with a verified paired
+light + dark Look Pack (`accent.light: "#1d4ed8"`, `accent.dark: "#2563eb"` with
+5.17:1 white-text contrast and >3:1 dark-ground contrast, plus full
+`chat.tokens` and `chat.tokens_dark`) that passes `validateLookPackSubmission`
+with zero problems.
 
 ## Account, settings and about
 

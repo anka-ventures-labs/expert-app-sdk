@@ -1,6 +1,6 @@
 {
   "version": "atum.app-protocol.vector-manifest/1",
-  "package_version": "0.2.0",
+  "package_version": "0.3.0",
   "files": {
     "bot-api-wire-1.json": {
       "sha256": "9584358eea763d1ad540654a3a620fd5bf79443b84b203e78cd557472c48d15f",

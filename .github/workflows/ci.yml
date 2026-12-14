@@ -133,7 +133,7 @@ jobs:
           bootstrap_dir="$(mktemp -d)"
           app_dir="$(mktemp -d)/starter-release"
           installer_dir="$(mktemp -d)"
-          node scripts/build-devkit-bootstrap.mjs --out "$bootstrap_dir" --skip-build --protocol-archive "$RUNNER_TEMP/app-protocol-release/atum-platform-app-protocol-0.2.0.tgz"
+          node scripts/build-devkit-bootstrap.mjs --out "$bootstrap_dir" --skip-build --protocol-archive "$RUNNER_TEMP/app-protocol-release/atum-platform-app-protocol-0.3.0.tgz"
           (cd "$installer_dir" && npm init -y >/dev/null && npm install --ignore-scripts "$bootstrap_dir"/anka-ventures-expert-atum-devkit-*.tgz)
           "$installer_dir/node_modules/.bin/atum-app" init "$app_dir" --bootstrap-dir "$bootstrap_dir"
           (cd "$app_dir" && npm ci --ignore-scripts && npm run atum:verify)

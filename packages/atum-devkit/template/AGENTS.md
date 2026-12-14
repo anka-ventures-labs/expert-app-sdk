@@ -5,10 +5,13 @@
 1. **Discover first**: walk the real product as a guest and as a linked user. Update
    `atum/inventory.md` with one row per declared route and explicitly list every
    held-back or omitted destination with its reason.
-2. **Edit declarations**: keep `atum/surface.json`, `atum/about.json`, `atum/manage.json`,
-   `atum/panel.json`, `atum/launch.json`, and `atum/look/` in sync with the real routes.
-   Never add operator-only keys (`appId`, `web_origin`, launch `audience`/`embed`,
-   `connection`, `verification`, `roster`, `specialist`, `agentSources`, etc.).
+2. **Edit declarations**: keep `atum/app.json`, `atum/icon.png`, `atum/surface.json`,
+   `atum/about.json`, `atum/manage.json`, `atum/panel.json`, `atum/launch.json`, and
+   `atum/look/` in sync with the real routes. Paired light + dark Look Packs
+   (`accent.dark`, `chat.background.dark`, `chat.tokens_dark`) are **optional but
+   encouraged** so the app matches Atum's light and dark themes cleanly. Never add
+   operator-only keys (`appId`, `web_origin`, launch `audience`/`embed`, `connection`,
+   `verification`, `roster`, `specialist`, `agentSources`, etc.).
 3. **Implement handlers**: build pages under `src/pages/` and keep Bot API calls routed
    through `@anka-ventures/expert-atum/bot-api` (`createAtumBotClient`). Keep launch
    verification strictly in order (redeem -> verify original bytes -> check binding ->

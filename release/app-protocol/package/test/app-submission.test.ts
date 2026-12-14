@@ -179,7 +179,7 @@ describe("AppConformanceReportSchema", () => {
     devkit: { name: "@anka-ventures/expert-atum-devkit", version: "0.2.0" },
     protocol: {
       name: "@atum-platform/app-protocol" as const,
-      version: "0.2.0",
+      version: "0.3.0",
       mode: "local-pack" as const,
       integrity: "sha512-example",
     },

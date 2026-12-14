@@ -190,12 +190,22 @@ export const LookPackSubmissionSchema = z.object({
   profile: z.literal(LOOK_PACK_PROFILE),
   name: LookLocalizedCopySchema,
   accent: AccentSchema,
-  chat: z.object({ background: submissionBackgroundSchema, tokens: LookPackChatTokensSchema.nullable() }).strict().nullable(),
+  // tokens_dark is an optional sibling of tokens: shipped clients pin closed keys inside tokens but ignore unknown chat keys.
+  chat: z.object({ background: submissionBackgroundSchema, tokens: LookPackChatTokensSchema.nullable(),
+    tokens_dark: LookPackChatTokensSchema.nullable().optional() }).strict().nullable(),
   panel_appearance: LookPanelAppearanceSchema.optional(),
   panel: z.object({ background: submissionBackgroundSchema, chrome: submissionChromeSchema.optional(), page_base: pageBaseSchema.optional() }).strict().nullable().optional(),
   start_card: z.object({ band: LookPackSubmissionGroundSchema.nullable() }).strict().nullable(),
   regions: z.object({}).strict(),
 }).strict();
+
+// Both the published schema and direct digest callers must use the same representation as the decoder.
+function normalizePublishedChat<T extends { tokens_dark?: unknown }>(chat: T): T {
+  if (chat.tokens_dark !== null) return chat;
+  const normalized = { ...chat };
+  delete normalized.tokens_dark;
+  return normalized;
+}
 
 const LookPackPublishedWithoutDigestSchema = z.object({
   profile: z.literal(LOOK_PACK_PROFILE),
@@ -207,7 +217,8 @@ const LookPackPublishedWithoutDigestSchema = z.object({
   ]),
   name: LookLocalizedCopySchema,
   accent: AccentSchema,
-  chat: z.object({ background: publishedBackgroundSchema, tokens: LookPackChatTokensSchema.nullable() }).strict().nullable(),
+  chat: z.object({ background: publishedBackgroundSchema, tokens: LookPackChatTokensSchema.nullable(),
+    tokens_dark: LookPackChatTokensSchema.nullable().optional() }).strict().overwrite(normalizePublishedChat).nullable(),
   panel_appearance: LookPanelAppearanceSchema.optional(),
   panel: z.object({ background: publishedBackgroundSchema, chrome: publishedChromeSchema.optional(), chrome_derived: derivedAppearancesSchema.optional(), page_base: pageBaseSchema.optional(), derived: z.object({ light: LookPackDerivedGroundSchema.optional(), dark: LookPackDerivedGroundSchema.optional() }).strict() }).strict().nullable().optional(),
   start_card: z.object({ band: LookPackPublishedGroundSchema.nullable() }).strict().nullable(),
@@ -219,6 +230,9 @@ export const LookPackPublishedSchema = LookPackPublishedWithoutDigestSchema.exte
   .superRefine((pack, context) => {
     if (pack.panel_appearance && pack.publisher.kind !== "app") {
       context.addIssue({ code: "custom", path: ["panel_appearance"], message: "requires an app publisher" });
+    }
+    if (pack.chat?.tokens_dark && !pack.chat.tokens) {
+      context.addIssue({ code: "custom", path: ["chat", "tokens_dark"], message: "dark chat tokens require chat.tokens" });
     }
     let encoded: Uint8Array;
     try { encoded = new TextEncoder().encode(lookPackCanonicalJson(pack)); }
@@ -287,7 +301,7 @@ export function lookPackDigestPreimage(pack: Omit<LookPackPublished, "digest"> |
   const identity = {
     ...withoutDigest,
     chat: withoutDigest.chat === null ? null : {
-      ...withoutDigest.chat,
+      ...normalizePublishedChat(withoutDigest.chat),
       background: withoutDigest.chat.background === null ? null : {
         light: lookPackDigestGround(withoutDigest.chat.background.light),
         dark: withoutDigest.chat.background.dark === null
@@ -467,15 +481,16 @@ function validateTone(ground: z.infer<typeof LookPackSubmissionGroundSchema>, pa
   if (lookContrastRatio(ink, ground.base) < 4.5) addProblem(problems, "tone_mismatch", path, "declared tone disagrees with base");
 }
 
-function validateTokenContrast(tokens: z.infer<typeof LookPackChatTokensSchema>, problems: LookPackProblem[]) {
+function validateTokenContrast(tokens: z.infer<typeof LookPackChatTokensSchema>, prefix: "chat.tokens" | "chat.tokens_dark",
+  problems: LookPackProblem[]) {
   const checks: Array<[string, string, string]> = [
-    [tokens.colors.foreground, tokens.colors.background, "chat.tokens.colors.foreground"],
-    [tokens.colors.bubble_foreground, tokens.colors.owner_bubble, "chat.tokens.colors.owner_bubble"],
-    [tokens.colors.bubble_foreground, tokens.colors.app_bubble, "chat.tokens.colors.app_bubble"],
+    [tokens.colors.foreground, tokens.colors.background, `${prefix}.colors.foreground`],
+    [tokens.colors.bubble_foreground, tokens.colors.owner_bubble, `${prefix}.colors.owner_bubble`],
+    [tokens.colors.bubble_foreground, tokens.colors.app_bubble, `${prefix}.colors.app_bubble`],
   ];
   if (tokens.composer) checks.push(
-    [tokens.composer.ink, tokens.composer.fill, "chat.tokens.composer.ink"],
-    [tokens.composer.action_ink, tokens.composer.action, "chat.tokens.composer.action_ink"],
+    [tokens.composer.ink, tokens.composer.fill, `${prefix}.composer.ink`],
+    [tokens.composer.action_ink, tokens.composer.action, `${prefix}.composer.action_ink`],
   );
   for (const [foreground, background, path] of checks) {
     const ratio = lookContrastRatio(foreground, background);
@@ -512,7 +527,12 @@ export function validateLookPackSubmission(value: unknown, options: LookPackVali
     if (backgrounds.dark) validateTone(backgrounds.dark, "chat.background.dark", problems);
   }
   if (pack.start_card?.band) validateTone(pack.start_card.band, "start_card.band", problems);
-  if (pack.chat?.tokens) validateTokenContrast(pack.chat.tokens, problems);
+  if (pack.chat?.tokens) validateTokenContrast(pack.chat.tokens, "chat.tokens", problems);
+  if (pack.chat?.tokens_dark) {
+    // A dark-appearance override of tokens; old clients keep using tokens, so it cannot stand alone.
+    if (!pack.chat.tokens) addProblem(problems, "schema_invalid", "chat.tokens_dark", "dark chat tokens require chat.tokens");
+    validateTokenContrast(pack.chat.tokens_dark, "chat.tokens_dark", problems);
+  }
   const atumBase = options.atumBase ?? { light: "#F4F5F7", dark: "#17181C" };
   if (pack.accent) {
     const appearances = [
@@ -823,7 +843,10 @@ export function decodeLookPack(value: unknown): LookPackPublished | null {
   if (raw.chat !== null) {
     const chatRaw = objectValue(raw.chat);
     if (chatRaw) {
-      chat = { background: decodeBackground(chatRaw.background), tokens: decodeChatTokens(chatRaw.tokens) };
+      // Omitted unless valid, so an absent, null, or malformed dark set never drops the rest of chat.
+      const tokensDark = decodeChatTokens(chatRaw.tokens_dark);
+      chat = { background: decodeBackground(chatRaw.background), tokens: decodeChatTokens(chatRaw.tokens),
+        ...(tokensDark ? { tokens_dark: tokensDark } : {}) };
     }
   }
   let startCard: LookPackPublished["start_card"] = null;

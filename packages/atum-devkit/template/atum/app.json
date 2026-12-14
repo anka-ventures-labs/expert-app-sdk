@@ -1,0 +1,45 @@
+{
+  "profile": "atum.app-submission/2",
+  "declared_origin": "{{APP_ORIGIN}}",
+  "identity": {
+    "requested_slug": "{{APP_SLUG}}",
+    "name": "{{APP_NAME}}",
+    "name_i18n": {
+      "vi": "{{APP_NAME}}",
+      "en": "{{APP_NAME}}"
+    },
+    "subtitle": {
+      "vi": "Trợ lý {{APP_NAME}} trên Atum",
+      "en": "{{APP_NAME}} on Atum"
+    },
+    "description": {
+      "vi": "Trò chuyện và quản lý trải nghiệm {{APP_NAME}} của bạn trong Atum.",
+      "en": "Chat and manage your {{APP_NAME}} experience inside Atum."
+    },
+    "accent": "#1D4ED8",
+    "icon": {
+      "file": "icon.png"
+    }
+  },
+  "legal": {
+    "terms_url": "{{APP_ORIGIN}}/terms",
+    "privacy_url": "{{APP_ORIGIN}}/privacy",
+    "support_url": "{{APP_ORIGIN}}/support"
+  },
+  "endpoints": {
+    "authorize_path": "/atum/connect",
+    "lifecycle_path": "/atum/lifecycle",
+    "launch_path": "/atum/launch",
+    "return_paths": [
+      "/atum/callback"
+    ]
+  },
+  "transport": "bot_api",
+  "requests": {
+    "capabilities": [
+      "response.streaming",
+      "panel.embed"
+    ],
+    "memory_categories": []
+  }
+}
