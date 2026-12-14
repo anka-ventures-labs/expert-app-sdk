@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { sha256Hex } from "./bootstrap.js";
 import { buildSameOriginUrl, guardedFetch, isExplicitLoopbackHost } from "./net/guarded-fetch.js";
 import { resolveAppProtocol, type ResolvedProtocolInfo } from "./protocol.js";
 import { verifyVettedV2BundleDir } from "./verify.js";
@@ -181,37 +182,55 @@ export async function runSubmit(options: SubmitOptions = {}): Promise<SubmitResu
   // Validate envelope locally before sending on the wire.
   cfg.protocol.api.AppIntakeBeginRequestSchema!.parse(beginBody);
 
-  const beginRes = await intakeRequest(
-    cfg,
-    "POST",
-    "/api/apps/v1/submissions",
-    JSON.stringify(beginBody),
-  );
-  const parsedBegin = cfg.protocol.api.AppIntakeSubmissionResponseSchema!.parse(beginRes.json) as {
+  type SubmissionResponse = {
     submission: {
       id: string;
       state: string;
       files: { path: string; sha256: string; bytes: number; storage_state: "expected" | "stored" | "missing" }[];
     } & Record<string, unknown>;
   };
-
-  let submission = parsedBegin.submission;
-  const resumed = Boolean(options.resume) || beginRes.status === 200;
+  let submission: SubmissionResponse["submission"];
+  let resumed = Boolean(options.resume);
+  if (options.resume) {
+    // A resume must not create a new submission or reserve a fresh budget.
+    const status = await runStatus({ ...options, submissionId: undefined, protocol: cfg.protocol });
+    const open = status.submissions?.find((row) => row.bundle_id === vetted.bundleId &&
+      ["uploading", "received", "awaiting_domain_proof", "pending_review"].includes(String(row.state)));
+    if (!open) throw new Error("No open submission matches this bundle for --resume.");
+    submission = open as SubmissionResponse["submission"];
+  } else {
+    const beginRes = await intakeRequest(cfg, "POST", "/api/apps/v1/submissions", JSON.stringify(beginBody));
+    submission = (cfg.protocol.api.AppIntakeSubmissionResponseSchema!.parse(beginRes.json) as SubmissionResponse).submission;
+    resumed = beginRes.status === 200;
+  }
+  if (submission.bundle_id !== vetted.bundleId || submission.submission_digest !== vetted.submissionDigest ||
+      (options.predecessorVersionId !== undefined && submission.predecessor_version_id !== options.predecessorVersionId) ||
+      (options.supersedesSubmissionId !== undefined && submission.supersedes_submission_id !== options.supersedesSubmissionId)) {
+    throw new Error("Intake submission does not match the requested bundle or frozen update identifiers.");
+  }
 
   const uploadedHashes: string[] = [];
   const skippedHashes: string[] = [];
 
   if (submission.state === "uploading") {
+    const expected = new Map(cfg.protocol.api.appSubmissionBundleV2ExpectedFiles!(vetted.manifest)
+      .map((entry) => [entry.path, entry]));
     const neededByHash = new Map<string, string>();
     const alreadyStoredHashes = new Set<string>();
 
     for (const file of submission.files) {
+      const pin = expected.get(file.path);
+      if (!pin || pin.sha256 !== file.sha256 || pin.bytes !== file.bytes) {
+        throw new Error(`Intake file differs from the vetted bundle: ${file.path}`);
+      }
+      expected.delete(file.path);
       if (file.storage_state === "stored") {
         alreadyStoredHashes.add(file.sha256);
       } else if (!neededByHash.has(file.sha256)) {
         neededByHash.set(file.sha256, file.path);
       }
     }
+    if (expected.size) throw new Error("Intake omitted required bundle files.");
 
     for (const hash of alreadyStoredHashes) {
       if (!neededByHash.has(hash)) {
@@ -221,6 +240,7 @@ export async function runSubmit(options: SubmitOptions = {}): Promise<SubmitResu
 
     for (const [sha, relPath] of neededByHash.entries()) {
       const fileBytes = readFileSync(join(bundleDir, relPath));
+      if (sha256Hex(fileBytes) !== sha) throw new Error(`Bundle file changed before upload: ${relPath}`);
       const putRes = await intakeRequest(
         cfg,
         "PUT",

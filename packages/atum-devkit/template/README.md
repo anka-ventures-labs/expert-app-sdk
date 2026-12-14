@@ -14,14 +14,24 @@ npm run atum:verify
 npm run atum:handoff
 ```
 
-Start the server locally:
+Start the server locally with synthetic credentials:
 
 ```sh
-npm start
+node --env-file=.env.test src/server.ts
 ```
 
 ## Implemented Atum handlers
 
+- **Account linking (`src/atum/link.ts`, linking profile only)**: supply
+  `createAppServer(config, launchOptions, resolveAccount)` with a function that
+  returns the authenticated local account ID from your app's sign-in session
+  or `null` for a guest. Without it only an existing linked session can authorize.
+  Never trust an account ID from the URL. The handler sends a bound Matrix
+  attempt to the claims service with `ATUM_CLAIM_BEARER` and puts the returned
+  token only in the redemption URL fragment. The signed lifecycle event, not
+  the browser return, establishes the pairwise binding. Set `ATUM_LIFECYCLE_BEARER`
+  separately and point `ATUM_STORE_PATH` outside the checkout for single-process
+  persistence of sessions, claims, epochs and event receipts.
 - **Launch (`src/atum/launch.ts`)**: supports both `atum.app-launch/2` (via
   `createAtumBotClient`'s `redeemLaunch` / `authorizeLaunch`) and `atum.app-launch/1`
   (`/api/platform/apps/launch/{redeem,session}`). Enforces the required 6-step order:

@@ -40,7 +40,10 @@ function wantsJson(req: IncomingMessage): boolean {
   return accept.includes("application/json");
 }
 
-export function createLinkRuntime(config: AppConfig, store: AppStore): LinkRuntime {
+/** For first link, supply the account from the host's authenticated sign-in session. */
+export type ResolveAccount = (req: IncomingMessage) => string | null;
+
+export function createLinkRuntime(config: AppConfig, store: AppStore, resolveAccount?: ResolveAccount): LinkRuntime {
   const primaryReturnPath = config.returnPaths[0] ?? "/atum/callback";
   const returnUri = new URL(primaryReturnPath, config.appOrigin).href;
 
@@ -57,10 +60,9 @@ export function createLinkRuntime(config: AppConfig, store: AppStore): LinkRunti
 
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
     const sessionState = store.readSessionFromRequest(req);
-    const explicitAccountId = url.searchParams.get("account_id")?.trim() || null;
-    const accountId =
-      (sessionState.kind === "linked" ? sessionState.binding.accountId : null) ??
-      explicitAccountId;
+    const accountId = resolveAccount
+      ? resolveAccount(req)
+      : sessionState.kind === "linked" ? sessionState.binding.accountId : null;
 
     // Unauthenticated GET without an active app account redirects same-origin to the app's
     // own account/sign-in page rather than minting a claim or redirecting off-origin.
@@ -79,8 +81,16 @@ export function createLinkRuntime(config: AppConfig, store: AppStore): LinkRunti
     }
 
     const externalAccountRefHash = hashAccountRef(`${config.appId}:${accountId}`);
-    const linkAttempt = url.searchParams.get("link_attempt")?.trim();
-    const isBound = Boolean(linkAttempt && OPAQUE_DIGEST_RE.test(linkAttempt));
+    // Shell /link/start sends `attempt` for both profiles, and explicitly
+    // requests /2 for Matrix. Never downgrade an invalid bound attempt.
+    const profile = url.searchParams.get("claim_profile");
+    const linkAttempt = url.searchParams.get("attempt") ?? url.searchParams.get("link_attempt");
+    const isBound = profile === "atum.claims/2" || url.searchParams.has("link_attempt");
+    if ((profile !== null && profile !== "atum.claims/1" && profile !== "atum.claims/2") ||
+        (isBound && (!linkAttempt || !OPAQUE_DIGEST_RE.test(linkAttempt)))) {
+      writeJson(res, 400, { error: "invalid_claim_request" });
+      return;
+    }
 
     const claimRequestBody = isBound
       ? {
@@ -137,21 +147,26 @@ export function createLinkRuntime(config: AppConfig, store: AppStore): LinkRunti
     const expiresAt = typeof payload.expires_at === "string" ? payload.expires_at : "";
     const redemptionUri = typeof payload.redemption_uri === "string" ? payload.redemption_uri : "";
 
-    if (!claimId || !claimToken || !redemptionUri) {
+    const redirectTarget = URL.parse(redemptionUri);
+    if (!claimId || !OPAQUE_DIGEST_RE.test(claimToken) || !redirectTarget ||
+        redirectTarget.protocol !== "https:" || redirectTarget.username || redirectTarget.password ||
+        redirectTarget.search || redirectTarget.hash || payload.profile !== claimRequestBody.profile) {
       writeJson(res, 502, { error: "claim_response_invalid" });
       return;
     }
 
     store.recordPendingClaim({
       claimId,
+      accountId,
       externalAccountRefHash,
       returnUri,
       expiresAt,
       createdAt: new Date().toISOString(),
     });
 
-    const redirectTarget = new URL(redemptionUri);
-    redirectTarget.searchParams.set("claim_token", claimToken);
+    // The Shell consumes and immediately clears the fragment. The token
+    // must never travel in HTTP request targets, logs or referrers.
+    redirectTarget.hash = claimToken;
 
     if (wantsJson(req)) {
       writeJson(res, 201, {

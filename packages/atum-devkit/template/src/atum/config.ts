@@ -283,7 +283,8 @@ export function loadConfig(
   const declared = loadDeclaredMetadata(appDir);
 
   // P0-3: An account-linking app MUST refuse to start without ATUM_LIFECYCLE_BEARER.
-  const lifecycleBearerRaw = env.ATUM_LIFECYCLE_BEARER?.trim();
+  const linking = declared.endpointProfile === "account_linking";
+  const lifecycleBearerRaw = linking ? env.ATUM_LIFECYCLE_BEARER?.trim() : undefined;
   const lifecycleBearer =
     lifecycleBearerRaw && lifecycleBearerRaw.length > 0 ? lifecycleBearerRaw : undefined;
   if (declared.endpointProfile === "account_linking" && !lifecycleBearer) {
@@ -291,17 +292,23 @@ export function loadConfig(
       "ATUM_LIFECYCLE_BEARER is required for account-linking apps (refusing to start without lifecycle delivery bearer).",
     );
   }
-  const lifecyclePriorBearers = parseBearerList(env.ATUM_LIFECYCLE_PRIOR_BEARERS);
+  const lifecyclePriorBearers = linking ? parseBearerList(env.ATUM_LIFECYCLE_PRIOR_BEARERS) : [];
 
-  const claimBearerRaw = env.ATUM_CLAIM_BEARER?.trim();
+  const claimBearerRaw = linking ? env.ATUM_CLAIM_BEARER?.trim() : undefined;
   const claimBearer = claimBearerRaw && claimBearerRaw.length > 0 ? claimBearerRaw : undefined;
 
   const claimTransportRaw =
     env.ATUM_CLAIM_TRANSPORT_URL?.trim() ||
     env.ATUM_PLATFORM_API_URL?.trim() ||
-    botApiTransportUrl ||
     issuer;
   const claimTransportUrl = claimTransportRaw.replace(/\/+$/u, "");
+  if (claimBearer) {
+    const target = new URL(claimTransportUrl);
+    const local = target.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(target.hostname);
+    if (target.origin !== claimTransportUrl || (target.protocol !== "https:" && !local)) {
+      throw new TypeError("Claim transport must be an HTTPS origin or a local mock.");
+    }
+  }
 
   const storePathRaw = env.ATUM_STORE_PATH?.trim();
   const storePath = storePathRaw && storePathRaw.length > 0 ? resolve(appDir, storePathRaw) : undefined;

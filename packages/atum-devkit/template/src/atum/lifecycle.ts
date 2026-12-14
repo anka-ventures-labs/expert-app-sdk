@@ -224,6 +224,7 @@ export function createLifecycleRuntime(config: AppConfig, store: AppStore): Life
       const event = parsed.payload.event;
       eventLinkEpoch = event.data.link_epoch;
       mutationResult = store.applyClaimRedeemed({
+        claimId: event.data.claim_id,
         pairwiseSubject: event.data.pairwise_subject,
         installationId: event.data.installation_id,
         externalAccountRefHash: event.data.external_account_ref_hash,
@@ -234,6 +235,7 @@ export function createLifecycleRuntime(config: AppConfig, store: AppStore): Life
 
     store.recordAppliedLifecycleEvent({
       eventId: parsed.event_id,
+      pairwiseSubject: parsed.payload.event.data.pairwise_subject,
       operation: parsed.payload.operation,
       appVersionId: parsed.payload.app_version_id,
       applied: mutationResult.applied,

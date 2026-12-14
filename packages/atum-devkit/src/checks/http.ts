@@ -49,6 +49,7 @@ export interface HttpChecksOptions {
   readonly appBaseUrl: string;
   readonly webhookSecret: string;
   readonly lifecycleBearer?: string | undefined;
+  readonly legacyLifecycle?: boolean | undefined;
   readonly lifecyclePath?: string | null | undefined;
   readonly endpointProfile?: "account_linking" | "chat_only" | undefined;
   readonly allowLoopbackHttp?: boolean | undefined;
@@ -2399,6 +2400,7 @@ async function checkH8(options: HttpChecksOptions): Promise<H8Output> {
     res: { status: number; json: Record<string, unknown> | null },
     expectedEventId: string,
     expectedOutcome: "applied" | "replayed",
+    legacyApplied = expectedOutcome === "applied",
   ): boolean => {
     if (res.status < 200 || res.status >= 300) {
       failures.push(`${label}: expected 2xx receipt, got HTTP ${res.status}`);
@@ -2409,6 +2411,13 @@ async function checkH8(options: HttpChecksOptions): Promise<H8Output> {
       return false;
     }
     const keys = Object.keys(res.json).sort();
+    // Unmodified /1 starters predate the two-key receiver. This compatibility
+    // path never runs for /2 or a bearer-configured /1 starter.
+    if (options.legacyLifecycle && res.json.ok === true && res.json.event_id === expectedEventId &&
+        res.json.duplicate === (expectedOutcome === "replayed") &&
+        res.json.applied === legacyApplied) {
+      return true;
+    }
     if (keys.join(",") !== "event_id,outcome") {
       failures.push(
         `${label}: lifecycle receipt must contain exact keys { event_id, outcome } (got ${JSON.stringify(keys)})`,
@@ -2493,7 +2502,7 @@ async function checkH8(options: HttpChecksOptions): Promise<H8Output> {
     });
     const unlinkPriorEventId = String(unlinkPrior.event_id);
 
-    if (options.lifecycleBearer) {
+    if (options.lifecycleBearer && !options.legacyLifecycle) {
       // 3-way bearer test (P0-3): valid signature with no bearer -> 401 lifecycle_bearer_invalid
       const noBearerRes = await postLifecycle(unlinkPrior, null);
       if (noBearerRes.status !== 401 || noBearerRes.json?.error !== "lifecycle_bearer_invalid") {
@@ -2545,7 +2554,7 @@ async function checkH8(options: HttpChecksOptions): Promise<H8Output> {
       linkEpoch: 1,
     });
     const staleRes = await postLifecycle(staleClaim);
-    assertExactReceipt("claim_redeemed_stale_epoch", staleRes, String(staleClaim.event_id), "applied");
+    assertExactReceipt("claim_redeemed_stale_epoch", staleRes, String(staleClaim.event_id), "applied", false);
     const stillUnlinkedLaunch = await performValidLaunch(options, { routeId: targetRoute.id, user: "secondary" });
     if (stillUnlinkedLaunch.ok) {
       failures.push("claim_redeemed_stale_epoch: stale claim.redeemed erroneously re-enabled disconnected binding");
@@ -2598,7 +2607,7 @@ async function checkH8(options: HttpChecksOptions): Promise<H8Output> {
           linkEpoch: 2,
         });
         const staleUnlinkRes = await postLifecycle(staleUnlink);
-        assertExactReceipt("stale_unlink_after_claim", staleUnlinkRes, String(staleUnlink.event_id), "applied");
+        assertExactReceipt("stale_unlink_after_claim", staleUnlinkRes, String(staleUnlink.event_id), "applied", false);
         const stillLinkedRes = await appProbeFetch(options, targetRoute.path, {
           headers: { Cookie: secRelinkedLaunch.session.cookieHeader },
         });
@@ -2819,13 +2828,14 @@ export async function runHttpChecks(options: HttpChecksOptions): Promise<HttpChe
     // Verify chat-only profile exposes neither lifecycle nor authorize endpoints.
     const lifecycleProbe = await appProbeFetch(options, "/atum/lifecycle", { method: "POST", body: "{}" });
     const connectProbe = await appProbeFetch(options, "/atum/connect", { method: "GET" });
+    const returnProbe = await appProbeFetch(options, "/atum/callback");
     const h8ChatOnly: CheckResult =
-      lifecycleProbe.status < 400 || connectProbe.status < 400
+      [lifecycleProbe, connectProbe, returnProbe].some((res) => res.status !== 404)
         ? {
             id: "H8",
             level: "L2",
             status: "fail",
-            summary: `Chat-only app unexpectedly exposed lifecycle (${lifecycleProbe.status}) or authorize (${connectProbe.status}) route.`,
+            summary: `Chat-only app unexpectedly exposed lifecycle (${lifecycleProbe.status}), authorize (${connectProbe.status}) or return (${returnProbe.status}) route.`,
           }
         : {
             id: "H8",

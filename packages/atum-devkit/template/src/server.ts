@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { loadConfig, type AppConfig } from "./atum/config.ts";
 import { createLaunchRuntime, type LaunchRuntime, type LaunchRuntimeOptions } from "./atum/launch.ts";
 import { createLifecycleRuntime, type LifecycleRuntime } from "./atum/lifecycle.ts";
-import { createLinkRuntime, type LinkRuntime } from "./atum/link.ts";
+import { createLinkRuntime, type LinkRuntime, type ResolveAccount } from "./atum/link.ts";
 import { createAppStore, type AppStore } from "./atum/store.ts";
 import { createWebhookRuntime, type WebhookRuntime } from "./atum/webhook.ts";
 import { handleAccountPage } from "./pages/account.ts";
@@ -28,12 +28,13 @@ export interface AppServerHandle {
 export function createAppServer(
   config: AppConfig = loadConfig(),
   launchOptions: LaunchRuntimeOptions = {},
+  resolveAccount?: ResolveAccount,
 ): AppServerHandle {
   const store = createAppStore(config);
   const isAccountLinking = config.endpointProfile === "account_linking";
   const launch = config.launchPath ? createLaunchRuntime(config, store, launchOptions) : null;
   const lifecycle = isAccountLinking && config.lifecyclePath ? createLifecycleRuntime(config, store) : null;
-  const link = isAccountLinking && config.authorizePath ? createLinkRuntime(config, store) : null;
+  const link = isAccountLinking && config.authorizePath ? createLinkRuntime(config, store, resolveAccount) : null;
   const webhook = createWebhookRuntime(config);
   const returnPathSet = new Set(config.returnPaths);
 

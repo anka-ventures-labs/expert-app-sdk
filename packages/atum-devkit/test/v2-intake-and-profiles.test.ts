@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
+import { createHash, generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import {
   existsSync,
   mkdtempSync,
@@ -24,7 +24,6 @@ import {
 
 const repoRoot = resolve(import.meta.dirname, "..", "..", "..");
 const buildBootstrapScript = join(repoRoot, "scripts", "build-devkit-bootstrap.mjs");
-const trustedProtocolDir = join(repoRoot, "release", "app-protocol", "package");
 
 function run(cmd: string, args: string[], cwd: string): string {
   return execFileSync(cmd, args, {
@@ -52,6 +51,7 @@ function initCleanGitRepo(dir: string): string {
 describe("Wave C · C1b/C3 v2 pipeline, starter profiles, attestation phases (a)/(b), intake, and dark Look Pack", () => {
   let workRoot: string;
   let bootstrapDir: string;
+  let trustedProtocolDir: string;
 
   beforeAll(() => {
     workRoot = mkdtempSync(join(tmpdir(), "atum-devkit-c3-"));
@@ -61,6 +61,11 @@ describe("Wave C · C1b/C3 v2 pipeline, starter profiles, attestation phases (a)
       [buildBootstrapScript, "--out", bootstrapDir, "--skip-build", "--skip-protocol-tests", "--local-pack"],
       repoRoot,
     );
+    // CI builds the protocol in an isolated temporary copy, never in the checkout.
+    const { packages } = JSON.parse(readFileSync(join(bootstrapDir, "BOOTSTRAP-MANIFEST.json"), "utf8"));
+    const operator = join(workRoot, "operator");
+    run("npm", ["install", "--prefix", operator, "--ignore-scripts", join(bootstrapDir, packages.protocol.filename)], workRoot);
+    trustedProtocolDir = join(operator, "node_modules", "@atum-platform", "app-protocol");
   }, 120_000);
 
   afterAll(() => {
@@ -123,7 +128,7 @@ describe("Wave C · C1b/C3 v2 pipeline, starter profiles, attestation phases (a)
     const groundSvg = readFileSync(join(v1Dir, "atum", "look", "ground.svg"));
     const lookRes = protocol.api.validateLookPackSubmission!(lookRaw, {
       assets: { "ground.svg": { bytes: groundSvg } },
-      groundWorst: { light: "#eef2f6", dark: "#172033" },
+      groundWorst: { light: "#dcdfe3", dark: "#0f172a" },
     });
     expect(lookRes.success).toBe(true);
     const protoEsm = (await import(
@@ -208,7 +213,7 @@ describe("Wave C · C1b/C3 v2 pipeline, starter profiles, attestation phases (a)
       };
     };
     const serverMod = (await import(pathToFileURL(join(appDir, "src", "server.ts")).href)) as {
-      createAppServer(cfg: unknown): {
+      createAppServer(cfg: unknown, launchOptions?: object, resolveAccount?: () => string | null): {
         server: import("node:http").Server;
         store: { getPairwiseBinding(issuer: string, ps: string): { state: string; linkEpoch: number } | undefined };
         close(): Promise<void>;
@@ -257,7 +262,8 @@ describe("Wave C · C1b/C3 v2 pipeline, starter profiles, attestation phases (a)
       delete envNoBearer.ATUM_LIFECYCLE_BEARER;
       expect(() => configMod.loadConfig(envNoBearer, appDir)).toThrow(/ATUM_LIFECYCLE_BEARER/u);
 
-      const srv1 = serverMod.createAppServer(configMod.loadConfig(liveEnv, appDir));
+      let signedInAccount: string | null = null;
+      const srv1 = serverMod.createAppServer(configMod.loadConfig(liveEnv, appDir), {}, () => signedInAccount);
       await new Promise<void>((r) => srv1.server.listen(0, "127.0.0.1", () => r()));
       let srv1Origin = "";
       try {
@@ -272,21 +278,32 @@ describe("Wave C · C1b/C3 v2 pipeline, starter profiles, attestation phases (a)
           trustedProtocolPath: trustedProtocolDir,
           allowLoopbackProbe: true,
         });
+        expect(liveProbeRes.evidence.checks.filter((check) => !check.passed)).toEqual([]);
         expect(liveProbeRes.ok).toBe(true);
+        expect(liveProbeRes.evidence.checks).toContainEqual(expect.objectContaining({
+          name: "route_library-reader", passed: true,
+        }));
         expect(liveProbeRes.evidence.observed_revision).toBe(commitSha);
         expect(liveProbeRes.evidence.observed_declarations_sha256).toBe(
           liveProbeRes.evidence.expected_declarations_sha256,
         );
 
-        // Starter authorize handler creates a claim via POST /api/platform/identity/claims
-        const connectRes = await fetch(`${srv1Origin}/atum/connect?account_id=acct_harbor_1`, {
+        const guest = await fetch(`${srv1Origin}/atum/connect?account_id=acct_harbor_1`, {
+          headers: { Accept: "application/json" },
+        });
+        expect(guest.status).toBe(401);
+        signedInAccount = "acct_first_link";
+        const bound = `${srv1Origin}/atum/connect?claim_profile=atum.claims%2F2`;
+        expect((await fetch(bound)).status).toBe(400);
+        const connectRes = await fetch(`${bound}&attempt=${"L".repeat(43)}`, {
           headers: { Accept: "application/json" },
           redirect: "manual",
         });
         expect(connectRes.status).toBe(201);
         const connectBody = (await connectRes.json()) as { claim_id: string; redemption_url: string };
         expect(connectBody.claim_id).toMatch(/^[0-9a-f-]{36}$/u);
-        expect(connectBody.redemption_url).toContain("claim_token=");
+        expect(connectBody.redemption_url).toMatch(/\/link\/claim#[A-Za-z0-9_-]{43}$/u);
+        signedInAccount = null;
 
         // Return handler renders 200 status page
         const returnRes = await fetch(`${srv1Origin}/atum/callback?claim_id=${connectBody.claim_id}`, {
@@ -356,6 +373,36 @@ describe("Wave C · C1b/C3 v2 pipeline, starter profiles, attestation phases (a)
           signature: lcSig,
           payload_base64url: lcBytes.toString("base64url"),
         };
+
+        // The browser return grants nothing. Only the signed event matching
+        // the pending claim may establish the first pairwise binding.
+        const firstSubject = `ps_${"B".repeat(43)}`;
+        expect(srv1.store.getPairwiseBinding(mock.issuer, firstSubject)).toBeUndefined();
+        const firstEventId = randomUUID();
+        const firstPayload = Buffer.from(JSON.stringify({
+          ...lcPayload, operation: "claim.redeemed",
+          event: {
+            ...lcPayload.event, event_id: firstEventId, profile: "atum.claims/1", type: "claim.redeemed",
+            data: {
+              claim_id: connectBody.claim_id, installation_id: randomUUID(),
+              pairwise_subject: firstSubject, link_epoch: 1,
+              external_account_ref_hash: createHash("sha256")
+                .update(`${liveEnv.ATUM_APP_ID}:acct_first_link`).digest("base64url"),
+            },
+          },
+        }));
+        const firstLink = await fetch(`${srv1Origin}/atum/lifecycle`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${liveEnv.ATUM_LIFECYCLE_BEARER}`, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...envelope, event_id: firstEventId, payload_base64url: firstPayload.toString("base64url"),
+            signature: sign(null, protocol.api.lifecycleV2SigningInput!(firstPayload), lcPair.privateKey).toString("base64url"),
+          }),
+        });
+        expect(await firstLink.json()).toEqual({ event_id: firstEventId, outcome: "applied" });
+        expect(srv1.store.getPairwiseBinding(mock.issuer, firstSubject)).toMatchObject({
+          accountId: "acct_first_link", state: "linked", linkEpoch: 1,
+        });
 
         const d1 = await fetch(`${srv1Origin}/atum/lifecycle`, {
           method: "POST",
@@ -470,6 +517,9 @@ describe("Wave C · C1b/C3 v2 pipeline, starter profiles, attestation phases (a)
         body: "{}",
       });
       expect(withdrawRes.status).toBe(200);
+      await expect(runSubmit({
+        appDir, resume: true, endpoint: mock.origin, token: mock.developerToken,
+      })).rejects.toThrow(/No open submission/u);
 
       // Begin directly, upload all except source.tar, then run submit --resume -> uploads ONLY source.tar!
       const beginDirect = await fetch(`${mock.origin}/api/apps/v1/submissions`, {
@@ -498,6 +548,9 @@ describe("Wave C · C1b/C3 v2 pipeline, starter profiles, attestation phases (a)
         expect(put.status).toBe(200);
       }
       mock.markIntakeFileMissing(began.submission.id, "source.tar");
+      await expect(runSubmit({
+        appDir, resume: true, predecessorVersionId: randomUUID(), endpoint: mock.origin, token: mock.developerToken,
+      })).rejects.toThrow(/frozen update identifiers/u);
 
       const resumed = await runSubmit({
         appDir,

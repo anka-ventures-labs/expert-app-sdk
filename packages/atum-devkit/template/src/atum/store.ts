@@ -53,6 +53,7 @@ export type RequestSessionState =
 
 export interface AppliedLifecycleRecord {
   readonly eventId: string;
+  readonly pairwiseSubject: string;
   readonly operation: "claim.redeemed" | "link.unlinked";
   readonly appVersionId: string;
   readonly applied: boolean;
@@ -62,6 +63,7 @@ export interface AppliedLifecycleRecord {
 
 export interface PendingClaimRecord {
   readonly claimId: string;
+  readonly accountId: string;
   readonly externalAccountRefHash: string;
   readonly returnUri: string;
   readonly expiresAt: string;
@@ -102,6 +104,7 @@ export interface AppStore {
   revokeProvisionalSession(launchId: string): void;
   getActiveSessionByLaunchId(launchId: string): ActiveSession | undefined;
   applyClaimRedeemed(params: {
+    claimId: string;
     pairwiseSubject: string;
     installationId: string;
     externalAccountRefHash: string;
@@ -347,12 +350,34 @@ export function createAppStore(config: AppConfig): AppStore {
   }
 
   function applyClaimRedeemed(params: {
+    claimId: string;
     pairwiseSubject: string;
     installationId: string;
     externalAccountRefHash: string;
     linkEpoch: number;
     occurredAt: string;
   }): LifecycleMutationResult {
+    const pending = pendingClaims.get(params.claimId);
+    const key = pairwiseBindingKey(config.issuer, params.pairwiseSubject);
+    const existing = bindings.get(key);
+    if (pending && (pending.externalAccountRefHash !== params.externalAccountRefHash ||
+        (existing && existing.accountId !== pending.accountId))) {
+      return { applied: false, reason: "account_not_found" };
+    }
+    if (!existing && pending?.accountId) {
+      // A delayed first delivery must not undo a newer unlink received first.
+      for (const record of appliedLifecycleEvents.values()) {
+        if (record.pairwiseSubject === params.pairwiseSubject && record.linkEpoch >= params.linkEpoch) {
+          return { applied: false, reason: "stale_epoch" };
+        }
+      }
+      // Only a locally authenticated account and a matching signed claim can
+      // establish a new pairwise binding. Bot identity is a separate authority.
+      bindings.set(key, {
+        key, accountId: pending.accountId, displayLabel: pending.accountId, protectedMarker: "",
+        pairwiseSubject: params.pairwiseSubject, bindingRevision: 1, linkEpoch: 0, state: "disconnected",
+      });
+    }
     let foundAny = false;
     let appliedAny = false;
     for (const binding of bindings.values()) {
@@ -375,7 +400,6 @@ export function createAppStore(config: AppConfig): AppStore {
       return { applied: false, reason: "account_not_found" };
     }
     if (appliedAny) {
-      persistSnapshot();
       return { applied: true, reason: "applied" };
     }
     return { applied: false, reason: "stale_epoch" };
@@ -404,13 +428,13 @@ export function createAppStore(config: AppConfig): AppStore {
       return { applied: false, reason: "account_not_found" };
     }
     if (appliedAny) {
-      persistSnapshot();
       return { applied: true, reason: "applied" };
     }
     return { applied: false, reason: "stale_epoch" };
   }
 
   function recordAppliedLifecycleEvent(record: AppliedLifecycleRecord): void {
+    // Publish the mutation, revocations and replay marker in one rename.
     appliedLifecycleEvents.set(record.eventId, record);
     persistSnapshot();
   }

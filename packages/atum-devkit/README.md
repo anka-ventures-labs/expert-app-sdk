@@ -18,6 +18,18 @@ Atum ecosystem apps with `@atum-platform/app-protocol@0.3.0`, `atum.app-submissi
 | `atum-app status [submission-id] [--endpoint <url>] [--json]` | Show developer submission status or list submissions. |
 | `atum-app doctor [--use-registry]` | Verify app-local package resolution and `vendor/atum/OWNED.json` integrity, or switch vendored archives to npm registry specs safely after verification in a temporary directory. |
 
+For both attestation phases use the operator's **installed release archive** as
+`--trusted-protocol`, outside the submitted bundle. Pass `--expected-bundle-id`
+and `--expected-submission-digest` from intake and the accepted origin via
+`--origin` (local) or `--url` (live). For the starter, prepare dependencies
+from the archived lockfile with `npm ci --ignore-scripts`, then pass their
+`--node-modules <dir>` to the isolated, network-disabled local run. The devkit
+rejects embedded `node_modules` and checks the runner's installed protocol tree.
+
+`submit --resume` finds an open submission by bundle ID. Keep the original
+handoff directory: even a regenerated report or manifest can change frozen
+upload bytes. A resume never creates a fresh submission.
+
 ## Light + dark Look Packs
 
 Paired light + dark Look Packs (`accent.dark`, `chat.background.dark`,

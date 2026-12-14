@@ -779,6 +779,9 @@ export async function startMockAtumPlatform(options: {
         const returnUri = typeof claimBody.return_uri === "string" ? claimBody.return_uri : "";
         if (
           !profile ||
+          (profile === "atum.claims/2"
+            ? typeof claimBody.link_attempt !== "string" || !/^[A-Za-z0-9_-]{43}$/u.test(claimBody.link_attempt)
+            : claimBody.link_attempt !== undefined) ||
           !/^[A-Za-z0-9_-]{43}$/u.test(refHash) ||
           idempKey.length < 8 ||
           !Number.isInteger(ttl) ||
@@ -812,7 +815,7 @@ export async function startMockAtumPlatform(options: {
           claim_token: claimToken,
           status: "pending",
           expires_at: expiresAt,
-          redemption_uri: `${issuer}/connect/redeem`,
+          redemption_uri: `${issuer}/link/claim`,
         }));
         return;
       }

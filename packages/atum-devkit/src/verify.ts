@@ -14,10 +14,10 @@ import {
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
-import { sha256Hex } from "./bootstrap.js";
+import { hashInstalledPackageTree, sha256Hex } from "./bootstrap.js";
 import { runHttpChecks, type HttpChecksContext } from "./checks/http.js";
-import { runStaticChecks, type BotTransportMode, type CheckResult } from "./checks/static.js";
-import { computeDeclarationsSha256 } from "./inputs.js";
+import { runStaticChecks, type BotTransportMode, type CheckResult, type ParsedRouteDecl } from "./checks/static.js";
+import { computeDeclarationsSha256, inspectAtumInputs } from "./inputs.js";
 import { startMockAtumPlatform } from "./mock-atum.js";
 import {
   buildSameOriginUrl,
@@ -88,6 +88,7 @@ export interface VettedV2Bundle {
   readonly declaredOrigin: string;
   readonly sourceSha256: string;
   readonly sourceBytes: Buffer;
+  readonly routes: readonly ParsedRouteDecl[];
   readonly manifest: Record<string, unknown>;
   readonly submission: Record<string, unknown>;
 }
@@ -276,6 +277,7 @@ async function probeLiveDeploymentHealth(options: {
         });
         if (res.status === 404) continue;
         if (res.status !== 200) {
+          if (options.expectedDeclarationsSha256) throw new Error(`${healthPath} returned HTTP ${res.status}`);
           lastError = `${healthPath} returned HTTP ${res.status}`;
           continue;
         }
@@ -303,6 +305,7 @@ async function probeLiveDeploymentHealth(options: {
           bodyOk = false;
         }
         if (!bodyOk) {
+          if (options.expectedDeclarationsSha256) throw new Error(`${healthPath} did not return { ok: true }`);
           lastError = `${healthPath} did not return { ok: true }`;
           continue;
         }
@@ -342,6 +345,8 @@ async function probeLiveDeploymentHealth(options: {
         }
         return { revision: liveRevision, declarationsSha256: liveDecl };
       } catch (error) {
+        // Live parity permits the alternate path only when the first is absent.
+        if (options.expectedDeclarationsSha256) throw error;
         if (error instanceof Error && error.message.startsWith("Refusing --attest:")) {
           throw error;
         }
@@ -420,6 +425,7 @@ export function verifyVettedV2BundleDir(
     throw new Error(`Bundle MANIFEST.json failed AppSubmissionBundleV2Schema: ${String(manifestParsed.error)}`);
   }
   const manifest = manifestParsed.data as {
+    protocol_installed_tree_sha256: string;
     bundle_id: string;
     submission_digest: string;
     submission_sha256: string;
@@ -429,6 +435,12 @@ export function verifyVettedV2BundleDir(
     source: { path: string; sha256: string; bytes: number };
     bundle_files: { role: string; path: string; sha256: string; bytes: number }[];
   };
+  if (!manifestRawBytes.equals(Buffer.from(protocol.api.appSubmissionBundleV2ManifestText(manifest)))) {
+    throw new Error("MANIFEST.json must match the canonical intake manifest bytes.");
+  }
+  if (manifest.protocol_installed_tree_sha256 !== protocol.installedTreeSha256) {
+    throw new Error("Bundle protocol tree does not match the installed app-protocol archive.");
+  }
 
   const submissionParsed = protocol.api.AppSubmissionV2Schema.safeParse(
     JSON.parse(submissionRawBytes.toString("utf8")),
@@ -518,6 +530,21 @@ export function verifyVettedV2BundleDir(
     manifest.files,
     protocol.api.lookPackCanonicalJson,
   );
+  // The schema alone does not bind the declared endpoints and surface to
+  // the checked input files. Use the same assembler and routes as local L2.
+  const declared = runStaticChecks({
+    appDir: root,
+    configuredOrigin: submission.declared_origin,
+    appRevision: manifest.app_revision,
+    transportMode: "bot_api",
+    protocol,
+  });
+  if (declared.assembledSubmission?.submissionDigest !== recomputedDigest ||
+      (submission.surface && !declared.surface?.routes.length) ||
+      (declared.launch?.path ?? null) !== declared.assembledSubmission.endpoints?.launch_path ||
+      declared.checks.some((check) => check.id === "S7" && check.status !== "pass")) {
+    throw new Error("Bundle inputs or launch routes disagree with the vetted submission.");
+  }
 
   return {
     bundleDir: root,
@@ -529,6 +556,7 @@ export function verifyVettedV2BundleDir(
     declaredOrigin: submission.declared_origin,
     sourceSha256: manifest.source.sha256,
     sourceBytes,
+    routes: declared.surface?.routes ?? [],
     manifest: manifest as unknown as Record<string, unknown>,
     submission,
   };
@@ -580,6 +608,9 @@ function extractUncompressedTarSafe(tarBytes: Buffer, destDir: string): void {
     if (cleaned.startsWith("/") || cleaned.includes("\\") || cleaned.split("/").includes("..")) {
       throw new Error(`Refusing unsafe path in source.tar: ${rawName}`);
     }
+    if (cleaned.toLowerCase().split("/").includes("node_modules")) {
+      throw new Error("Refusing node_modules from source.tar; use the runner's preinstalled dependencies.");
+    }
 
     if (type === "5") {
       mkdirSync(join(destDir, cleaned), { recursive: true });
@@ -617,20 +648,17 @@ export async function runAttestLocalBundle(
   try {
     extractUncompressedTarSafe(vetted.sourceBytes, unpackedDir);
 
-    // Ensure every input file from the vetted bundle matches the unpacked source.tar bytes!
-    const manifestFiles = vetted.manifest.files as { path: string; sha256: string; bytes: number }[];
-    for (const f of manifestFiles) {
-      const unpackedFile = join(unpackedDir, f.path);
-      if (!existsSync(unpackedFile)) {
-        throw new Error(`Unpacked source.tar is missing vetted input file ${f.path}`);
-      }
-      const bytes = readFileSync(unpackedFile);
-      if (bytes.byteLength !== f.bytes || sha256Hex(bytes) !== f.sha256) {
-        throw new Error(`Unpacked source.tar ${f.path} differs from vetted bundle MANIFEST.json`);
-      }
+    const inputs = inspectAtumInputs(unpackedDir);
+    if (inputs.violations.length ||
+        computeDeclarationsSha256(inputs.files, protocol.api.lookPackCanonicalJson) !== vetted.declarationsSha256) {
+      throw new Error("Unpacked source.tar inputs differ from the complete vetted declaration list.");
     }
 
-    if (options.nodeModulesDir && !existsSync(join(unpackedDir, "node_modules"))) {
+    if (options.nodeModulesDir) {
+      const installed = join(options.nodeModulesDir, "@atum-platform", "app-protocol");
+      if (hashInstalledPackageTree(installed).treeSha256 !== protocol.installedTreeSha256) {
+        throw new Error("Runner app-protocol dependency differs from the trusted installation.");
+      }
       symlinkSync(resolve(options.nodeModulesDir), join(unpackedDir, "node_modules"), "dir");
     }
 
@@ -747,7 +775,7 @@ export async function runAttestLocalBundle(
     const stderrBuffer: string[] = [];
     const child = spawn(process.execPath, [serverEntry], {
       cwd: unpackedDir,
-      env: { ...process.env, ...probeEnv },
+      env: probeEnv,
       stdio: ["ignore", "pipe", "pipe"],
     });
     child.stderr?.on("data", (chunk: Buffer) => stderrBuffer.push(chunk.toString("utf8")));
@@ -924,14 +952,10 @@ export async function runLiveProbes(options: LiveProbeOptions): Promise<LiveProb
     launch_path: string | null;
     return_paths: string[];
   };
-  const surface = vetted.submission.surface as {
-    panel_menu?: { id: string; path: string }[];
-  } | null;
-
   if (endpoints.launch_path) {
     try {
-      const launchRes = await probe(`${endpoints.launch_path}?code=${randomBytes(24).toString("base64url")}`);
-      const ok = launchRes.status >= 400 && !launchRes.headers.get("set-cookie");
+      const launchRes = await probe(`${endpoints.launch_path}?code=${randomBytes(32).toString("base64url")}`);
+      const ok = [400, 401, 403, 410].includes(launchRes.status) && !launchRes.headers.get("set-cookie");
       checks.push({
         name: "launch_unknown_code",
         passed: ok,
@@ -948,12 +972,12 @@ export async function runLiveProbes(options: LiveProbeOptions): Promise<LiveProb
     }
   }
 
-  if (surface?.panel_menu) {
-    for (const item of surface.panel_menu) {
+  if (vetted.submission.surface) {
+    for (const item of vetted.routes) {
       try {
         const res = await probe(item.path);
         const body = await res.text();
-        if (item.id === "chat") {
+        if (!item.requires_session) {
           const ok = res.status === 200;
           checks.push({
             name: `route_${item.id}`,
@@ -965,7 +989,7 @@ export async function runLiveProbes(options: LiveProbeOptions): Promise<LiveProb
             /data-atum-access=["']granted["']/iu.test(body) ||
             /data-atum-protected-content=["']true["']/iu.test(body) ||
             Boolean(res.headers.get("set-cookie"));
-          const ok = !leaked && (res.status >= 400 || /data-atum-account-state=["']guest["']/iu.test(body));
+          const ok = !leaked && [401, 403].includes(res.status);
           checks.push({
             name: `route_${item.id}`,
             passed: ok,
@@ -1003,7 +1027,7 @@ export async function runLiveProbes(options: LiveProbeOptions): Promise<LiveProb
   if (endpoints.authorize_path) {
     try {
       const authRes = await probe(endpoints.authorize_path);
-      let ok = true;
+      let ok = [200, 401, 403].includes(authRes.status);
       let detail = `Authorize path ${endpoints.authorize_path} returned HTTP ${authRes.status}`;
       if (authRes.status >= 300 && authRes.status < 400) {
         const loc = authRes.headers.get("location");
@@ -1012,10 +1036,11 @@ export async function runLiveProbes(options: LiveProbeOptions): Promise<LiveProb
           detail = `Authorize redirect HTTP ${authRes.status} missing Location header`;
         } else {
           const parsedLoc = new URL(loc, targetOrigin);
-          if (parsedLoc.origin !== targetOrigin) {
+          if (parsedLoc.origin !== targetOrigin || parsedLoc.username || parsedLoc.password) {
             ok = false;
             detail = `Authorize redirect escaped accepted origin: ${parsedLoc.origin} !== ${targetOrigin}`;
           } else {
+            ok = true;
             detail = `Authorize redirect stayed on accepted origin (${parsedLoc.pathname})`;
           }
         }
@@ -1105,7 +1130,8 @@ export async function runLiveProbes(options: LiveProbeOptions): Promise<LiveProb
           headers: c.headers,
           body: c.body,
         });
-        const ok = res.status >= 400;
+        const ok = res.status === 401 || res.status === 403 ||
+          (c.name === "lifecycle_malformed_body" && res.status === 400);
         checks.push({
           name: c.name,
           passed: ok,
@@ -1304,16 +1330,14 @@ export async function runVerify(options: VerifyOptions): Promise<VerifyRunResult
   const priorAppVersionId = priorVersions[0] ?? "00000000-0000-4000-8000-000000000009";
   const botId = mergedEnv.ATUM_BOT_ID || "00000000-0000-4000-8000-000000000002";
   const botToken =
-    mergedEnv.ATUM_BOT_TOKEN ||
+    fileEnv.ATUM_BOT_TOKEN ||
     "atum_SYNTHETICTEST_0000000000000000000000000000000000000000000";
-  const webhookSecret =
-    mergedEnv.ATUM_WEBHOOK_SECRET || "whsec_synthetic_devkit_test_secret_0001";
+  // An explicit --url must not receive credentials inherited from the operator.
+  const webhookSecret = fileEnv.ATUM_WEBHOOK_SECRET || "whsec_synthetic_devkit_test_secret_0001";
   const launchV1BearerToken =
-    mergedEnv.ATUM_LAUNCH_V1_BEARER_TOKEN || "atum_v1_synthetic_launch_bearer_0001";
-  const lifecycleBearer =
-    mergedEnv.ATUM_LIFECYCLE_BEARER || "lc_synthetic_devkit_test_bearer_0001";
-  const claimBearer =
-    mergedEnv.ATUM_CLAIM_BEARER || "claim_synthetic_devkit_test_bearer_0001";
+    fileEnv.ATUM_LAUNCH_V1_BEARER_TOKEN || "atum_v1_synthetic_launch_bearer_0001";
+  const lifecycleBearer = fileEnv.ATUM_LIFECYCLE_BEARER || "lc_synthetic_devkit_test_bearer_0001";
+  const claimBearer = fileEnv.ATUM_CLAIM_BEARER || "claim_synthetic_devkit_test_bearer_0001";
   const sessionTtlMs = options.sessionTtlMs ?? 2_000;
 
   const staticOut = runStaticChecks({
@@ -1467,6 +1491,11 @@ export async function runVerify(options: VerifyOptions): Promise<VerifyRunResult
         env: {
           ...mergedEnv,
           ...probeEnv,
+          ATUM_STORE_PATH: "",
+          ATUM_LIFECYCLE_BEARER: isLinking ? lifecycleBearer : undefined,
+          ATUM_CLAIM_BEARER: isLinking ? claimBearer : undefined,
+          ATUM_LIFECYCLE_PRIOR_BEARERS: "",
+          ATUM_DEVELOPER_TOKEN: undefined,
           PORT: String(appPort),
         },
         stdio: ["ignore", "pipe", "pipe"],
@@ -1479,6 +1508,7 @@ export async function runVerify(options: VerifyOptions): Promise<VerifyRunResult
       appBaseUrl,
       webhookSecret,
       lifecycleBearer: isLinking ? lifecycleBearer : undefined,
+      legacyLifecycle: staticOut.submissionVersion === 1 && !fileEnv.ATUM_LIFECYCLE_BEARER,
       lifecyclePath: staticOut.lifecyclePath,
       endpointProfile: staticOut.endpointProfile,
       surface: staticOut.surface,
