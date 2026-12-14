@@ -3,7 +3,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createAtumBotClient, readAtumChipDismiss, readAtumStartParam } from "../src/bot-api.js";
+import {
+  createAtumBotClient,
+  readAtumChipDismiss,
+  readAtumStartParam,
+  renderAtumLinkStatusPage,
+} from "../src/bot-api.js";
 
 const protocolPkgDir = resolve(import.meta.dirname, "../../../release/app-protocol/package");
 const exchangeVector = JSON.parse(
@@ -385,5 +390,94 @@ describe("private Bot API", () => {
     });
     expect(authRes).toEqual({ status: "unknown" });
     expect(Date.now() - t1).toBeLessThan(1_000);
+  });
+
+  it("withTyping renews during work, drains before returning, and cleans up on rejection", async () => {
+    vi.useFakeTimers();
+    const { bot, fetch } = setup({ ok: true, result: true });
+    let releaseTyping!: (value: Response) => void;
+    fetch
+      .mockResolvedValueOnce(Response.json({ ok: true, result: true }))
+      .mockImplementationOnce(() => new Promise((resolve) => { releaseTyping = resolve; }));
+
+    const order: string[] = [];
+    let releaseWork!: (value: string) => void;
+    const resultPromise = bot.withTyping(32, async () => {
+      order.push("work:start");
+      const value = await new Promise<string>((resolve) => { releaseWork = resolve; });
+      order.push("work:end");
+      return value;
+    }).then((value) => {
+      order.push("withTyping:resolved");
+      return value;
+    });
+
+    await Promise.resolve();
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    // Advance into the second typing pulse (which stays in flight).
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    // Work completes while pulse #2 is still in flight; withTyping must wait to drain it.
+    releaseWork("answer");
+    for (let i = 0; i < 6; i += 1) await Promise.resolve();
+    expect(order).toEqual(["work:start", "work:end"]);
+
+    releaseTyping(Response.json({ ok: true, result: true }));
+    await expect(resultPromise).resolves.toBe("answer");
+    expect(order).toEqual(["work:start", "work:end", "withTyping:resolved"]);
+
+    // No further typing renewals fire after withTyping settles.
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    // Rejecting work still stops the renewal interval cleanly.
+    fetch.mockResolvedValue(Response.json({ ok: true, result: true }));
+    await expect(bot.withTyping(32, async () => { throw new Error("turn failed"); })).rejects.toThrow("turn failed");
+    const callsAfterReject = fetch.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(fetch).toHaveBeenCalledTimes(callsAfterReject);
+  });
+
+  it("renderAtumLinkStatusPage produces dark-mode-safe, escaped, non-cacheable HTML pages", () => {
+    const okPage = renderAtumLinkStatusPage({
+      title: "Account connected",
+      message: "You can close this tab and continue chatting in Atum.",
+      tone: "success",
+      lang: "vi",
+    });
+    expect(okPage.status).toBe(200);
+    expect(okPage.headers).toEqual({
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "private, no-store",
+      "referrer-policy": "no-referrer",
+    });
+    expect(okPage.html).toContain('<html lang="vi">');
+    expect(okPage.html).toContain('name="color-scheme" content="light dark"');
+    expect(okPage.html).toContain('name="robots" content="noindex"');
+    expect(okPage.html).toContain('class="badge"');
+    expect(okPage.html).toContain("Account connected");
+
+    const errPage = renderAtumLinkStatusPage({
+      title: 'Bad <script> & "link"',
+      message: "Try again's <now>",
+      errorCode: "invalid_login_link",
+    });
+    expect(errPage.status).toBe(409);
+    expect(errPage.headers["atum-bot-link-error"]).toBe("invalid_login_link");
+    expect(errPage.html).not.toContain("<script>");
+    expect(errPage.html).toContain("Bad &lt;script&gt; &amp; &quot;link&quot;");
+    expect(errPage.html).toContain("Try again&#39;s &lt;now&gt;");
+    expect(errPage.html).not.toContain('class="badge"');
+
+    // Unsafe diagnostic codes clamp to link_failed; invalid statuses throw.
+    const clamped = renderAtumLinkStatusPage({
+      title: "Error",
+      message: "Retry",
+      errorCode: "contains spaces\r\nheader-injection",
+    });
+    expect(clamped.headers["atum-bot-link-error"]).toBe("link_failed");
+    expect(() => renderAtumLinkStatusPage({ title: "Bad", message: "Bad", status: 999 })).toThrow(RangeError);
   });
 });

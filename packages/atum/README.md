@@ -75,12 +75,23 @@ A lost response, idempotency conflict, or unusable receipt returns `unknown`.
 Reconcile it against the frozen operation before considering another send.
 Use a distinct durable key for any deliberately changed payload.
 
-### Typing and composer chips
+### Typing, link status pages and composer chips
 
-After claiming an authorized private turn, call `bot.startTyping(chatId)`. It
-sends immediately and renews every four seconds, with one request in flight.
-In a `finally` block, await `typing.stop()` to drain that request before the
-final binding and consent checks for reply delivery.
+After claiming an authorized private turn, wrap inference and media work with
+`bot.withTyping(chatId, work)` (or call `bot.startTyping(chatId)` directly). It
+sends `sendChatAction(typing)` immediately and renews every four seconds (inside
+Atum's five-second typing window and outside its one-per-three-seconds
+`chat_action` bucket) with at most one request in flight, then stops and drains
+any in-flight typing request in `finally` before your caller performs the final
+binding/consent checks and calls `sendMessage`. Never send a late typing action
+right before `sendMessage`, and skip typing on checkpoint replays and instant
+pre-account welcomes.
+
+For browser account-link routes (`/api/atum-bot/link`) opened inside Atum's side
+pane, use `renderAtumLinkStatusPage({ title, message, tone, lang, errorCode })`
+to return a dark-mode-safe (`color-scheme: light dark`), `noindex`,
+`private, no-store` confirmation or error page instead of redirecting to a
+standalone web chat view.
 
 When `chat_chips` is advertised and approved for the app, publish chips from
 committed state before sending the reply. Capture the chip revision and current

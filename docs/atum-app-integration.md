@@ -215,6 +215,70 @@ host's outstanding claims. After a disconnect, recover the saved reply and
 delivery record. An accepted bot message establishes provider acceptance.
 Keep the specialist turn receipt in its own store or key namespace.
 
+### Typing indicator lifecycle
+
+Atum holds each `sendChatAction(typing)` pulse for **5 seconds** (or clears it
+when the next reply publishes) and enforces an independent **1 per 3 seconds**
+`chat_action` rate-limit bucket per chat:
+
+- Wrap linked turn work (photo download/upload, persistence, model inference)
+  with `bot.withTyping(chatId, work)` (or `bot.startTyping(chatId)` with
+  `finally { await typing.stop() }`), which sends immediately and renews every
+  **4 seconds** with at most one request in flight.
+- Always drain `typing.stop()` **before** calling `sendMessage` / `sendPhoto`,
+  and **never** send a late `sendChatAction(typing)` inside your reply renderer
+  right before `sendMessage`—a late typing pulse races the delivered reply and
+  produces a residual typing indicator after the answer has already arrived.
+- Skip typing on checkpoint/retry replays and on instant pre-account welcomes.
+
+### Pre-account welcomes and browser account linking
+
+When an unlinked person messages the bot, links open in Atum's embedded side
+pane right next to the native Atum chat. Follow these rules so linking feels
+native and fails cleanly:
+
+- **Throttle and freeze pre-account welcomes:** Gate repeated unlinked signup
+  prompts with a cooldown and sliding-window cap, emit the single-use link as a
+  labeled `reply_markup` URL button (never pasted raw in text), and freeze the
+  minted link and message body into the durable job before first dispatch so
+  retries reuse the exact same body and `X-Atum-Idempotency-Key`.
+- **Never redirect link completion to your standalone web `/chat`:** After
+  committing the binding, send a best-effort confirmation message directly in
+  the Atum chat (with a stable key such as `linked:<bindingId>`) and return a
+  `200` confirmation page telling the person they can close the tab and
+  continue chatting in Atum. Redirecting to `/chat` opens a duplicate web chat
+  beside Atum's native chat.
+- **Never derive redirect origins from `req.url` / `req.nextUrl.origin`:**
+  Containers behind reverse proxies commonly bind `0.0.0.0:3000` or `localhost`,
+  producing broken sign-in redirects. Always construct redirect URLs from an
+  explicit configured `https://` public origin environment variable.
+- **Keep standalone status and error pages dark-mode-safe:** Use
+  `renderAtumLinkStatusPage(...)` from `@anka-ventures/expert-atum/bot-api` (or
+  set `<meta name="color-scheme" content="light dark">` with `Canvas`/`CanvasText`
+  styling, `robots: noindex`, `cache-control: private, no-store`, and
+  `referrer-policy: no-referrer`) so link error and confirmation pages stay
+  legible in both light and dark Atum themes. Include a sanitized diagnostic
+  code header (never raw stack traces or tokens) so operators can distinguish
+  invalid links, replays, conflicts, and backend failures.
+
+### Go-live checklist for coding agents
+
+Before handing off an existing app integrated into Atum, verify these
+cross-layer failure modes that unit tests alone often miss:
+
+1. **Backend and schema deploy together with web:** When web calls a separate
+   backend/CMS to redeem bindings, confirm both services are deployed, explicit
+   production migrations add any new identity column and unique index (do not
+   assume ORM auto-sync runs in production), and any scoped internal API token
+   has been granted permission for the binding-redemption endpoint.
+2. **Public reader routes return HTTP `200` without login:** Routes declared
+   with `session: "none"` must render directly with no auth redirect; keep only
+   session-required routes in `session_route_ids`.
+3. **Manifest promotion is required for side-panel UI:** Checking `surface.json`
+   and `/reader/*` into the app repository does not expose side-panel buttons,
+   `+` composer actions, or starter chips until the version is submitted,
+   reviewed, and promoted on Atum.
+
 ## Panel launches and reader routes
 
 Redeem the launch code server-side (`H1`, `H2`). Verify the signed launch's issuer, audience,
