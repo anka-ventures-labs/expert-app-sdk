@@ -13,6 +13,17 @@
    through `@anka-ventures/expert-atum/bot-api` (`createAtumBotClient`). Keep launch
    verification strictly in order (redeem -> verify original bytes -> check binding ->
    reserve provisional -> authorizeLaunch -> activate cookie only on `true`).
+   - Wrap linked turn inference with `bot.withTyping(chatId, work)` (4 s renewal, drained
+     before `sendMessage`); never emit a late `sendChatAction(typing)` right before
+     sending a reply.
+   - For browser account-link routes (`/api/atum-bot/link`), build sign-in redirects from
+     an explicit public `https://` origin env var (never `req.url` / `req.nextUrl.origin`),
+     send a best-effort chat confirmation on success, and return a dark-mode-safe `200`
+     confirmation page via `renderAtumLinkStatusPage(...)` instead of redirecting to your
+     web `/chat` page.
+   - When deploying across separate web and backend/CMS services, ensure DB migrations
+     explicitly alter existing tables and internal API tokens have permission for binding
+     redemption before go-live.
 4. **Verify locally**: run `npm run atum:verify` until all L2 static (`S1`–`S10`) and
    runtime (`H1`–`H8`) checks pass with zero failures and zero unavailable checks.
 5. **Handoff**: commit your changes on a clean git tree, re-run `npm run atum:verify`,

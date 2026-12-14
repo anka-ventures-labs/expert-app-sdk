@@ -85,6 +85,21 @@ export type AtumLaunchRedeemResult =
   | Result<AtumLaunchRedeemValue>
   | { readonly status: "pending"; readonly code: 503; readonly retryAfterSeconds?: number; readonly description?: string };
 
+export interface AtumLinkStatusPageOptions {
+  readonly title: string;
+  readonly message: string;
+  readonly tone?: "success" | "error" | undefined;
+  readonly status?: number | undefined;
+  readonly lang?: string | undefined;
+  readonly errorCode?: string | undefined;
+}
+
+export interface AtumLinkStatusPage {
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly html: string;
+}
+
 const UUID_RE =
   /^(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$/iu;
 const LAUNCH_CODE_RE = /^[A-Za-z0-9_-]{43,86}$/u;
@@ -162,6 +177,46 @@ export function readAtumStartParam(hash: string): string | null {
   if (!hash.startsWith(prefix)) return null;
   const value = hash.slice(prefix.length);
   return value.length >= 1 && value.length <= 64 && !/[^A-Za-z0-9_-]/u.test(value) ? value : null;
+}
+
+const LINK_LANG_RE = /^[a-z]{2,8}(?:-[a-z0-9]{1,8})*$/iu;
+const LINK_ERROR_CODE_RE = /^[a-z0-9_:-]{1,64}$/iu;
+
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+/**
+ * Render a standalone, dark-mode-safe HTML status page for `/api/atum-bot/link`
+ * confirmation and error responses opened inside Atum's embedded browser pane.
+ */
+export function renderAtumLinkStatusPage(options: AtumLinkStatusPageOptions): AtumLinkStatusPage {
+  const tone = options.tone ?? "error";
+  const status = options.status ?? (tone === "success" ? 200 : 409);
+  if (!Number.isSafeInteger(status) || status < 200 || status > 599) {
+    throw new RangeError("Expected an HTTP status code between 200 and 599");
+  }
+  const lang = options.lang && LINK_LANG_RE.test(options.lang) ? options.lang : "en";
+  const safeTitle = escapeHtml(options.title);
+  const safeMessage = escapeHtml(options.message);
+  const badge = tone === "success" ? '<div class="badge" aria-hidden="true">&#10003;</div>' : "";
+  const html = `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="color-scheme" content="light dark"><title>${safeTitle}</title><style>:root{color-scheme:light dark}body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;background:Canvas;color:CanvasText;font:15px/1.6 system-ui,-apple-system,sans-serif}main{max-width:420px;text-align:center}.badge{width:44px;height:44px;margin:0 auto 14px;border-radius:999px;display:grid;place-items:center;background:color-mix(in srgb,#16a34a 14%,transparent);color:#16a34a;font-size:22px;font-weight:700}h1{margin:0 0 8px;font-size:20px;line-height:1.3}p{margin:0;opacity:.82}</style></head><body><main>${badge}<h1>${safeTitle}</h1><p>${safeMessage}</p></main></body></html>`;
+  const headers: Record<string, string> = {
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "private, no-store",
+    "referrer-policy": "no-referrer",
+  };
+  if (options.errorCode !== undefined) {
+    headers["atum-bot-link-error"] = LINK_ERROR_CODE_RE.test(options.errorCode)
+      ? options.errorCode
+      : "link_failed";
+  }
+  return { status, headers, html };
 }
 
 /** Decode a dismissal after the host authenticates the webhook. */
@@ -374,16 +429,38 @@ export function createAtumBotClient(options: { token: string; fetch?: typeof fet
   /** Start after claiming the turn. Await stop before the final authorization check and send. */
   function startTyping(chatId: number) {
     privateChat(chatId);
+    let stopped = false;
     let pending: Promise<void> | undefined;
     function renew() {
-      if (!pending) {
-        pending = post("sendChatAction", { chat_id: chatId, action: "typing" }).then(() => { pending = undefined; });
-      }
+      if (stopped || pending) return;
+      pending = post("sendChatAction", { chat_id: chatId, action: "typing" }).then(() => { pending = undefined; });
     }
     renew();
     const timer = setInterval(renew, 4000);
-    return { async stop() { clearInterval(timer); await pending; } };
+    const handle: unknown = timer;
+    if (typeof handle === "object" && handle !== null && "unref" in handle && typeof handle.unref === "function") {
+      handle.unref();
+    }
+    return {
+      async stop() {
+        stopped = true;
+        clearInterval(timer);
+        await pending;
+      },
+    };
   }
 
-  return { getCapabilities, sendMessage, sendPhoto, setChatChips, redeemLaunch, authorizeLaunch, startTyping };
+  /** Run turn work while renewing typing, always draining before returning to send the reply. */
+  async function withTyping<T>(chatId: number, work: () => Promise<T>): Promise<T> {
+    const typing = startTyping(chatId);
+    try {
+      return await work();
+    } finally {
+      await typing.stop();
+    }
+  }
+
+  return {
+    getCapabilities, sendMessage, sendPhoto, setChatChips, redeemLaunch, authorizeLaunch, startTyping, withTyping,
+  };
 }
