@@ -1,17 +1,33 @@
 # `@anka-ventures/expert-atum-devkit`
 
 Development-only CLI (`atum-app`) and plain `node:http` starter template for
-Atum ecosystem apps with full Level 2 conformance (`@atum-platform/app-protocol@0.2.0`).
+Atum ecosystem apps with `@atum-platform/app-protocol@0.3.0`, `atum.app-submission/2`
+(plus backwards-compatible `/1`), two-phase attestation, and developer intake commands.
 
 ## Commands
 
 | Command | Purpose |
 | --- | --- |
-| `atum-app init [dir] --bootstrap-dir <dir>` | Scaffold a new plain `node:http` Atum app, verify and vendor the three pre-npm bootstrap archives into `vendor/atum/`, write `vendor/atum/OWNED.json`, and generate `package-lock.json`. |
-| `atum-app verify [--url <base>]` | Run full L2 static (`S1`–`S10`, `S11` `platform_side`) and runtime (`H1`–`H8`) conformance checks against a dual-transport loopback mock Atum platform (v1 + v2 Bot API) and write strict `atum/conformance-report.json`. |
-| `atum-app verify --attest --url <url> --deployed-revision <rev> --runner <id> [--trusted-protocol <path>] [--out <file>]` | Emit independent `atum.app-conformance-evidence/1` from an operator-controlled runner against a live deployed target, verifying its live revision, correlated mock interactions, clean git tree, trusted external protocol install, and full L2 pass set. |
-| `atum-app handoff [--out <dir>]` | Recompute every submission input hash, asset hash, vector hash, git revision/cleanliness, devkit version, and protocol version/integrity against `atum/conformance-report.json`; refuse on any mismatch or dirty tree; emit `atum/submission/` for `app-promote plan --submission`. |
+| `atum-app init [dir] --bootstrap-dir <dir> [--profile account-linking\|chat-only] [--submission-version 2\|1]` | Scaffold a new plain `node:http` Atum app (`/2` by default, enforcing lowercase alphanumeric `/2` slugs), verify and vendor the three pre-npm bootstrap archives into `vendor/atum/`, write `vendor/atum/OWNED.json`, and generate `package-lock.json`. |
+| `atum-app verify [--url <base>]` | Run full L2 static (`S1`–`S10`, `S11` `platform_side`) and runtime (`H1`–`H8`) conformance checks via DNS/TLS/bounds-guarded HTTP against a dual-transport loopback mock Atum platform and write strict `atum/conformance-report.json`. |
+| `atum-app verify --attest-local --bundle <dir> [--trusted-protocol <path>] [--out <file>]` | Phase (a) local attestation: recomputes `bundle_id`, `submission_digest`, and every file hash in a vetted `/2` bundle without needing a git checkout, unpacks `source.tar`, and runs full local conformance on loopback. |
+| `atum-app verify --live-probe --bundle <dir> --url <https-origin> [--trusted-protocol <path>] [--out <file>]` | Phase (b) credential-free live probes through guarded HTTPS fetch checking health `revision` and `declarations_sha256` parity before & after, surface routes, authorize redirect origin, and unauthorized lifecycle/webhook rejections. |
+| `atum-app handoff [--out <dir>]` | Version-aware handoff: for `/2`, hashes the icon + look assets, writes uncompressed `source.tar` from `git archive`, and emits strict `atum.app-submission-bundle/2` `MANIFEST.json` with `bundle_id`. Existing `/1` projects continue emitting `atum.app-submission-bundle/1`. |
+| `atum-app submit [--bundle <dir>] [--resume] [--predecessor-version <uuid>] [--supersedes-submission <uuid>] [--endpoint <url>] [--json]` | Submit a vetted `/2` bundle to the Atum developer intake API using `ATUM_DEVELOPER_TOKEN`, uploading only files not yet stored (`expected` or `missing`) and completing the bundle. |
+| `atum-app verify-domain <submission-id> [--reissue] [--endpoint <url>] [--json]` | Issue or verify a domain-proof challenge for a submitted bundle. |
+| `atum-app status [submission-id] [--endpoint <url>] [--json]` | Show developer submission status or list submissions. |
 | `atum-app doctor [--use-registry]` | Verify app-local package resolution and `vendor/atum/OWNED.json` integrity, or switch vendored archives to npm registry specs safely after verification in a temporary directory. |
+
+## Light + dark Look Packs
+
+Paired light + dark Look Packs (`accent.dark`, `chat.background.dark`,
+`chat.tokens_dark`, `panel.background.dark`, `panel.chrome.dark`,
+`panel.page_base.dark`) are **optional but encouraged** so integrated apps match
+Atum shell's light and dark themes cleanly. `chat.tokens_dark` falls back to
+`chat.tokens` on older clients or when omitted. For the Desktop panel Connect
+button, ensure `#FFFFFF` on `accent.dark >= 4.5:1` and `accent.dark` against the
+dark panel worst-pixel background `>= 3:1`. The starter template ships with a
+passing paired light + dark Look Pack in `atum/look/submission.json`.
 
 ## Pre-npm bootstrap
 
@@ -22,15 +38,15 @@ bootstrap bundle once inside `expert-app-sdk`:
 ```sh
 node scripts/build-devkit-bootstrap.mjs --out /tmp/atum-bootstrap --local-pack
 # or, with an exact CI release archive verified against release/app-protocol/reference.json:
-node scripts/build-devkit-bootstrap.mjs --out /tmp/atum-bootstrap --protocol-archive /path/to/atum-platform-app-protocol-0.2.0.tgz
+node scripts/build-devkit-bootstrap.mjs --out /tmp/atum-bootstrap --protocol-archive /path/to/atum-platform-app-protocol-0.3.0.tgz
 ```
 
 Then, in any clean directory outside the SDK checkout:
 
 ```sh
-npm install --ignore-scripts /tmp/atum-bootstrap/anka-ventures-expert-atum-devkit-0.2.0.tgz
-npx atum-app init ./my-app --bootstrap-dir /tmp/atum-bootstrap
-cd my-app
+npm install --ignore-scripts /tmp/atum-bootstrap/anka-ventures-expert-atum-devkit-0.3.0.tgz
+npx atum-app init ./myatumapp --bootstrap-dir /tmp/atum-bootstrap
+cd myatumapp
 npm ci --ignore-scripts
 npm run atum:verify
 npm test

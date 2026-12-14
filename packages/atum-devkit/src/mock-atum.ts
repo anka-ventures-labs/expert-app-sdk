@@ -148,12 +148,52 @@ export const OUTBOUND_REPLY_METHODS = new Set([
   "answerCallbackQuery",
 ]);
 
+export interface MockIntakeFileRecord {
+  readonly role: string;
+  readonly path: string;
+  readonly sha256: string;
+  readonly bytes: number;
+  storage_state: "expected" | "stored" | "missing";
+}
+
+export interface MockIntakeSubmissionRecord {
+  readonly id: string;
+  state: string;
+  readonly origin: string;
+  readonly requested_slug: string;
+  readonly app_revision: string;
+  readonly submission_digest: string;
+  readonly bundle_id: string;
+  readonly manifest_sha256: string;
+  readonly predecessor_version_id: string | null;
+  readonly supersedes_submission_id: string | null;
+  readonly files: MockIntakeFileRecord[];
+  domain_proof: {
+    readonly path: string;
+    expires_at: string | null;
+    attempts_remaining: number;
+    proven_at: string | null;
+  } | null;
+  decision: {
+    readonly decision: "accept" | "request_changes" | "reject";
+    readonly reason: string | null;
+    readonly decided_at: string;
+  } | null;
+  readonly problems: { readonly code: string; readonly path: string | null; readonly message: string }[];
+  withdrawal_requested_at: string | null;
+  readonly begun_at: string;
+  received_at: string | null;
+  state_changed_at: string;
+}
+
 export interface MockAtumPlatform {
   readonly origin: string;
   readonly port: number;
   readonly issuer: string;
   readonly botToken: string;
   readonly launchV1BearerToken: string;
+  readonly claimBearer: string;
+  readonly developerToken: string;
   readonly launchKeyId: string;
   readonly launchPublicKey: KeyObject;
   readonly launchPrivateKey: KeyObject;
@@ -168,6 +208,9 @@ export interface MockAtumPlatform {
   readonly calls: RecordedBotApiCall[];
   readonly issuedCodes: ReadonlySet<string>;
   readonly issuedLaunchIds: ReadonlySet<string>;
+  readonly intakeSubmissions: ReadonlyMap<string, MockIntakeSubmissionRecord>;
+  readonly intakeStoredBytes: ReadonlyMap<string, Buffer>;
+  markIntakeFileMissing(submissionId: string, path: string): void;
   setActiveVersionId(versionId: string | null): void;
   setBotAccessActive(active: boolean): void;
   setEligible(eligible: boolean): void;
@@ -200,12 +243,17 @@ function requestDigest(body: unknown): string {
   return createHash("sha256").update(JSON.stringify(body)).digest("hex");
 }
 
-async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+async function readRawBody(req: IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = [];
   for await (const chunk of req) {
     chunks.push(typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk);
   }
-  const text = Buffer.concat(chunks).toString("utf8");
+  return Buffer.concat(chunks);
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<unknown> {
+  const raw = await readRawBody(req);
+  const text = raw.toString("utf8");
   return text.length > 0 ? JSON.parse(text) : {};
 }
 
@@ -213,6 +261,8 @@ export async function startMockAtumPlatform(options: {
   readonly protocol: ResolvedProtocolInfo;
   readonly botToken: string;
   readonly launchV1BearerToken?: string | undefined;
+  readonly claimBearer?: string | undefined;
+  readonly developerToken?: string | undefined;
   readonly issuer?: string | undefined;
   readonly activeVersionId?: string | undefined;
 }): Promise<MockAtumPlatform> {
@@ -226,6 +276,25 @@ export async function startMockAtumPlatform(options: {
   const issuer = options.issuer ?? "https://platform.devkit.atum.test";
   const launchV1BearerToken =
     options.launchV1BearerToken ?? "atum_v1_synthetic_launch_bearer_0001";
+  const claimBearer =
+    options.claimBearer ?? "claim_synthetic_devkit_test_bearer_0001";
+  const developerToken =
+    options.developerToken ?? "atum_dev_synthetic_token_0001";
+
+  const intakeSubmissions = new Map<string, MockIntakeSubmissionRecord>();
+  const intakeStoredBytes = new Map<string, Buffer>();
+  const intakeChallengeTokens = new Map<string, string>();
+  const claimIdempotency = new Map<string, { claimId: string; expiresAt: string }>();
+
+  function markIntakeFileMissing(submissionId: string, path: string): void {
+    const sub = intakeSubmissions.get(submissionId);
+    if (!sub || sub.state !== "uploading") return;
+    const entry = sub.files.find((f) => f.path === path);
+    if (entry) {
+      entry.storage_state = "missing";
+      intakeStoredBytes.delete(`${submissionId}/${entry.sha256}`);
+    }
+  }
 
   const calls: RecordedBotApiCall[] = [];
   const launchesByCode = new Map<string, StoredLaunchRecord>();
@@ -676,6 +745,359 @@ export async function startMockAtumPlatform(options: {
         notifyWaiters();
       };
 
+      // --- Identity Claim Creation (/api/platform/identity/claims) ---
+      if (req.method === "POST" && url.pathname === "/api/platform/identity/claims") {
+        const auth = req.headers.authorization;
+        const headers = {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "private, no-store",
+          "Referrer-Policy": "no-referrer",
+        };
+        if (auth !== `Bearer ${claimBearer}`) {
+          res.writeHead(401, headers);
+          res.end(JSON.stringify({
+            profile: "atum.claims/1",
+            error: "unauthorized",
+            message: "Authentication is required.",
+            retryable: false,
+            request_id: randomUUID(),
+          }));
+          return;
+        }
+        let claimBody: Record<string, unknown>;
+        try {
+          claimBody = (await readJsonBody(req)) as Record<string, unknown>;
+        } catch {
+          res.writeHead(400, headers);
+          res.end(JSON.stringify({ profile: "atum.claims/1", error: "invalid_request", retryable: false, request_id: randomUUID() }));
+          return;
+        }
+        const profile = claimBody.profile === "atum.claims/2" ? "atum.claims/2" : claimBody.profile === "atum.claims/1" ? "atum.claims/1" : null;
+        const refHash = typeof claimBody.external_account_ref_hash === "string" ? claimBody.external_account_ref_hash : "";
+        const idempKey = typeof claimBody.idempotency_key === "string" ? claimBody.idempotency_key : "";
+        const ttl = typeof claimBody.ttl_seconds === "number" ? claimBody.ttl_seconds : 0;
+        const returnUri = typeof claimBody.return_uri === "string" ? claimBody.return_uri : "";
+        if (
+          !profile ||
+          !/^[A-Za-z0-9_-]{43}$/u.test(refHash) ||
+          idempKey.length < 8 ||
+          !Number.isInteger(ttl) ||
+          ttl < 60 ||
+          ttl > 900 ||
+          !returnUri.startsWith("https://")
+        ) {
+          res.writeHead(400, headers);
+          res.end(JSON.stringify({ profile: "atum.claims/1", error: "invalid_request", retryable: false, request_id: randomUUID() }));
+          return;
+        }
+        const existingClaim = claimIdempotency.get(idempKey);
+        if (existingClaim) {
+          res.writeHead(200, headers);
+          res.end(JSON.stringify({
+            profile,
+            claim_id: existingClaim.claimId,
+            expires_at: existingClaim.expiresAt,
+            token_returned: false,
+          }));
+          return;
+        }
+        const claimId = randomUUID();
+        const expiresAt = new Date(Date.now() + ttl * 1000).toISOString();
+        const claimToken = randomBytes(32).toString("base64url");
+        claimIdempotency.set(idempKey, { claimId, expiresAt });
+        res.writeHead(201, headers);
+        res.end(JSON.stringify({
+          profile,
+          claim_id: claimId,
+          claim_token: claimToken,
+          status: "pending",
+          expires_at: expiresAt,
+          redemption_uri: `${issuer}/connect/redeem`,
+        }));
+        return;
+      }
+
+      // --- Developer Intake Routes (/api/apps/v1/submissions...) ---
+      if (url.pathname === "/api/apps/v1/submissions" || url.pathname.startsWith("/api/apps/v1/submissions/")) {
+        const intakeHeaders = {
+          "Content-Type": "application/json; charset=utf-8",
+          "Cache-Control": "no-store",
+        };
+        const sendIntakeError = (
+          error: string,
+          extra: { issues?: { path: string; message: string }[]; missing?: MockIntakeFileRecord[]; retry_after_seconds?: number } = {},
+        ): void => {
+          const status = options.protocol.api.APP_INTAKE_ERROR_STATUS?.[error] ?? 400;
+          const payload = {
+            error,
+            request_id: `req_${randomBytes(6).toString("hex")}`,
+            ...extra,
+          };
+          res.writeHead(status, intakeHeaders);
+          res.end(JSON.stringify(payload));
+        };
+
+        if (req.headers.authorization !== `Bearer ${developerToken}`) {
+          sendIntakeError("unauthorized");
+          return;
+        }
+
+        // GET /api/apps/v1/submissions
+        if (req.method === "GET" && url.pathname === "/api/apps/v1/submissions") {
+          res.writeHead(200, intakeHeaders);
+          res.end(JSON.stringify({ submissions: [...intakeSubmissions.values()] }));
+          return;
+        }
+
+        // POST /api/apps/v1/submissions (begin)
+        if (req.method === "POST" && url.pathname === "/api/apps/v1/submissions") {
+          let rawBegin: unknown;
+          try {
+            rawBegin = await readJsonBody(req);
+          } catch {
+            sendIntakeError("invalid_request", { issues: [{ path: "", message: "invalid JSON body" }] });
+            return;
+          }
+          if (!options.protocol.api.AppIntakeBeginRequestSchema || !options.protocol.api.appSubmissionBundleV2ExpectedFiles || !options.protocol.api.appSubmissionBundleV2ManifestText) {
+            sendIntakeError("temporarily_unavailable");
+            return;
+          }
+          const parsed = options.protocol.api.AppIntakeBeginRequestSchema.safeParse(rawBegin);
+          if (!parsed.success) {
+            const issues = (parsed.error.issues ?? []).slice(0, 64).map((i) => ({
+              path: i.path.join("."),
+              message: i.message,
+            }));
+            sendIntakeError("invalid_request", {
+              issues: issues.length > 0 ? issues : [{ path: "", message: String(parsed.error) }],
+            });
+            return;
+          }
+          const envelope = parsed.data as {
+            submission: {
+              declared_origin: string;
+              app_revision: string;
+              identity: { requested_slug: string };
+            };
+            manifest: {
+              bundle_id: string;
+              submission_digest: string;
+            };
+            predecessor_version_id?: string | null;
+            supersedes_submission_id?: string | null;
+          };
+
+          const openStates = new Set(["uploading", "received", "awaiting_domain_proof", "pending_review"]);
+          const existingOpen = [...intakeSubmissions.values()].find(
+            (s) => s.bundle_id === envelope.manifest.bundle_id && openStates.has(s.state),
+          );
+          if (existingOpen) {
+            res.writeHead(200, intakeHeaders);
+            res.end(JSON.stringify({ submission: existingOpen }));
+            return;
+          }
+
+          const manifestText = options.protocol.api.appSubmissionBundleV2ManifestText(envelope.manifest);
+          const manifestSha = createHash("sha256").update(manifestText, "utf8").digest("hex");
+          const expectedFiles = options.protocol.api.appSubmissionBundleV2ExpectedFiles(envelope.manifest);
+          const nowIso = new Date().toISOString();
+          const id = randomUUID();
+          const created: MockIntakeSubmissionRecord = {
+            id,
+            state: "uploading",
+            origin: envelope.submission.declared_origin,
+            requested_slug: envelope.submission.identity.requested_slug,
+            app_revision: envelope.submission.app_revision,
+            submission_digest: envelope.manifest.submission_digest,
+            bundle_id: envelope.manifest.bundle_id,
+            manifest_sha256: manifestSha,
+            predecessor_version_id: envelope.predecessor_version_id ?? null,
+            supersedes_submission_id: envelope.supersedes_submission_id ?? null,
+            files: expectedFiles.map((f) => ({
+              role: f.role,
+              path: f.path,
+              sha256: f.sha256,
+              bytes: f.bytes,
+              storage_state: "expected",
+            })),
+            domain_proof: null,
+            decision: null,
+            problems: [],
+            withdrawal_requested_at: null,
+            begun_at: nowIso,
+            received_at: null,
+            state_changed_at: nowIso,
+          };
+          intakeSubmissions.set(id, created);
+          res.writeHead(201, intakeHeaders);
+          res.end(JSON.stringify({ submission: created }));
+          return;
+        }
+
+        const subMatch = /^\/api\/apps\/v1\/submissions\/([0-9a-f-]{36})(?:\/(.+))?$/u.exec(url.pathname);
+        if (!subMatch) {
+          sendIntakeError("not_found");
+          return;
+        }
+        const subId = subMatch[1]!;
+        const tail = subMatch[2] ?? "";
+        const sub = intakeSubmissions.get(subId);
+        if (!sub) {
+          sendIntakeError("not_found");
+          return;
+        }
+
+        // GET /api/apps/v1/submissions/{id}
+        if (req.method === "GET" && tail === "") {
+          res.writeHead(200, intakeHeaders);
+          res.end(JSON.stringify({ submission: sub }));
+          return;
+        }
+
+        // PUT /api/apps/v1/submissions/{id}/files/{sha256}
+        const fileMatch = /^files\/([0-9a-f]{64})$/u.exec(tail);
+        if (req.method === "PUT" && fileMatch) {
+          const targetSha = fileMatch[1]!;
+          if (sub.state !== "uploading") {
+            sendIntakeError("invalid_state");
+            return;
+          }
+          const matching = sub.files.filter((f) => f.sha256 === targetSha);
+          if (matching.length === 0) {
+            sendIntakeError("file_not_expected", {
+              issues: [{ path: "sha256", message: `file hash ${targetSha} is not expected for this submission` }],
+            });
+            return;
+          }
+          const rawBytes = await readRawBody(req);
+          const actualSha = createHash("sha256").update(rawBytes).digest("hex");
+          const expectedBytes = matching[0]!.bytes;
+          if (actualSha !== targetSha || rawBytes.byteLength !== expectedBytes) {
+            sendIntakeError("file_mismatch", {
+              issues: [{ path: "body", message: `uploaded bytes hash/size (${actualSha}/${rawBytes.byteLength}) do not match expected (${targetSha}/${expectedBytes})` }],
+            });
+            return;
+          }
+          intakeStoredBytes.set(`${sub.id}/${targetSha}`, rawBytes);
+          const paths: string[] = [];
+          for (const f of matching) {
+            f.storage_state = "stored";
+            paths.push(f.path);
+          }
+          res.writeHead(200, intakeHeaders);
+          res.end(JSON.stringify({
+            stored: { sha256: actualSha, bytes: rawBytes.byteLength, paths },
+            submission: sub,
+          }));
+          return;
+        }
+
+        // POST /api/apps/v1/submissions/{id}/complete
+        if (req.method === "POST" && tail === "complete") {
+          try {
+            const parsedEmpty = options.protocol.api.AppIntakeEmptyRequestSchema?.safeParse(await readJsonBody(req));
+            if (parsedEmpty && !parsedEmpty.success) {
+              sendIntakeError("invalid_request", { issues: [{ path: "", message: "complete expects empty object" }] });
+              return;
+            }
+          } catch {
+            sendIntakeError("invalid_request", { issues: [{ path: "", message: "invalid JSON" }] });
+            return;
+          }
+          if (sub.state !== "uploading") {
+            sendIntakeError("invalid_state");
+            return;
+          }
+          const missing = sub.files.filter((f) => f.storage_state !== "stored");
+          if (missing.length > 0) {
+            sendIntakeError("files_incomplete", { missing });
+            return;
+          }
+          const nowIso = new Date().toISOString();
+          sub.state = "received";
+          sub.received_at = nowIso;
+          sub.state_changed_at = nowIso;
+          res.writeHead(200, intakeHeaders);
+          res.end(JSON.stringify({ submission: sub }));
+          return;
+        }
+
+        // POST /api/apps/v1/submissions/{id}/verify-domain
+        if (req.method === "POST" && tail === "verify-domain") {
+          let verifyBody: { reissue?: boolean } = {};
+          try {
+            const rawBody = await readJsonBody(req);
+            const parsed = options.protocol.api.AppIntakeVerifyDomainRequestSchema?.safeParse(rawBody);
+            if (parsed && !parsed.success) {
+              sendIntakeError("invalid_request", { issues: [{ path: "", message: "invalid verify-domain body" }] });
+              return;
+            }
+            verifyBody = (parsed?.success ? parsed.data : rawBody) as { reissue?: boolean };
+          } catch {
+            sendIntakeError("invalid_request", { issues: [{ path: "", message: "invalid JSON" }] });
+            return;
+          }
+          if (sub.state !== "received" && sub.state !== "awaiting_domain_proof") {
+            sendIntakeError("invalid_state");
+            return;
+          }
+          const proofPath =
+            options.protocol.api.appIntakeDomainProofPath?.(sub.id) ??
+            `/.well-known/atum-app-verification/${sub.id}`;
+          const nowIso = new Date().toISOString();
+
+          if (sub.state === "received" || verifyBody.reissue) {
+            const token = randomBytes(32).toString("base64url");
+            const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+            intakeChallengeTokens.set(sub.id, token);
+            sub.state = "awaiting_domain_proof";
+            sub.state_changed_at = nowIso;
+            sub.domain_proof = {
+              path: proofPath,
+              expires_at: expiresAt,
+              attempts_remaining: 10,
+              proven_at: null,
+            };
+            res.writeHead(200, intakeHeaders);
+            res.end(JSON.stringify({
+              submission: sub,
+              challenge: { path: proofPath, token, expires_at: expiresAt },
+            }));
+            return;
+          }
+
+          // Second call verifies the pending challenge in mock mode and transitions to pending_review.
+          sub.state = "pending_review";
+          sub.state_changed_at = nowIso;
+          sub.domain_proof = {
+            path: proofPath,
+            expires_at: sub.domain_proof?.expires_at ?? nowIso,
+            attempts_remaining: Math.max(0, (sub.domain_proof?.attempts_remaining ?? 10) - 1),
+            proven_at: nowIso,
+          };
+          res.writeHead(200, intakeHeaders);
+          res.end(JSON.stringify({ submission: sub, challenge: null }));
+          return;
+        }
+
+        // POST /api/apps/v1/submissions/{id}/withdraw
+        if (req.method === "POST" && tail === "withdraw") {
+          const nowIso = new Date().toISOString();
+          if (sub.state === "live") {
+            sub.withdrawal_requested_at = nowIso;
+          } else {
+            sub.state = "withdrawn";
+            sub.state_changed_at = nowIso;
+          }
+          res.writeHead(200, intakeHeaders);
+          res.end(JSON.stringify({ submission: sub }));
+          return;
+        }
+
+        sendIntakeError("not_found");
+        return;
+      }
+
       // --- v1 Platform Launch transport (/api/platform/apps/launch/{redeem,session}) ---
       if (
         req.method === "POST" &&
@@ -1091,6 +1513,8 @@ export async function startMockAtumPlatform(options: {
     issuer,
     botToken: options.botToken,
     launchV1BearerToken,
+    claimBearer,
+    developerToken,
     launchKeyId,
     launchPublicKey: launchPair.publicKey,
     launchPrivateKey: launchPair.privateKey,
@@ -1105,6 +1529,9 @@ export async function startMockAtumPlatform(options: {
     calls,
     issuedCodes,
     issuedLaunchIds,
+    intakeSubmissions,
+    intakeStoredBytes,
+    markIntakeFileMissing,
     setActiveVersionId,
     setBotAccessActive,
     setEligible,

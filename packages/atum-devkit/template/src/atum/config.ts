@@ -1,16 +1,20 @@
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 import {
   APP_LAUNCH_PROFILE,
   APP_LAUNCH_V2_PROFILE,
   AppSubmissionLaunchSchema,
   AppSurfaceDeclarationSchema,
   isCanonicalAppLaunchOrigin,
+  lookPackCanonicalJson,
 } from "@atum-platform/app-protocol";
 import { z } from "zod";
 
 const uuidSchema = z.string().uuid();
 const publicKeyMapSchema = z.record(z.string().min(1).max(128), z.string().regex(/^[A-Za-z0-9_-]{43}$/u));
+
+export type EndpointProfile = "account_linking" | "chat_only";
 
 export interface SeedBindingConfig {
   readonly botId?: string | undefined;
@@ -28,18 +32,28 @@ export interface AppConfig {
   readonly port: number;
   readonly appOrigin: string;
   readonly appRevision: string | undefined;
+  readonly declarationsSha256: string;
+  readonly endpointProfile: EndpointProfile;
+  readonly authorizePath: string | null;
+  readonly lifecyclePath: string | null;
+  readonly returnPaths: readonly string[];
   readonly issuer: string;
   readonly appId: string;
   readonly appVersionId: string;
   readonly botId: string;
   readonly lifecyclePriorAppVersionIds: readonly string[];
+  readonly lifecycleBearer: string | undefined;
+  readonly lifecyclePriorBearers: readonly string[];
+  readonly claimBearer: string | undefined;
+  readonly claimTransportUrl: string;
+  readonly storePath: string | undefined;
   readonly botToken: string;
   readonly webhookSecret: string;
   readonly botApiTransportUrl: string | undefined;
   readonly launchV1BearerToken: string | undefined;
   readonly launchV1TransportUrl: string | undefined;
   readonly launchProfile: typeof APP_LAUNCH_PROFILE | typeof APP_LAUNCH_V2_PROFILE;
-  readonly launchPath: string;
+  readonly launchPath: string | null;
   readonly sessionRouteIds: readonly string[];
   readonly sessionTtlMs: number;
   readonly allowInsecureLoopbackCookie: boolean;
@@ -58,6 +72,14 @@ function parsePriorVersions(raw: string | undefined): readonly string[] {
     .map((value) => uuidSchema.parse(value));
 }
 
+function parseBearerList(raw: string | undefined): readonly string[] {
+  if (!raw || raw.trim() === "") return [];
+  return raw
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+}
+
 function parseKeyRing(raw: string | undefined): ReadonlyMap<string, string> {
   if (!raw || raw.trim() === "") return new Map();
   const parsed = publicKeyMapSchema.parse(JSON.parse(raw));
@@ -73,19 +95,88 @@ function parseSeedBindings(raw: string | undefined): readonly SeedBindingConfig[
   return parsed as SeedBindingConfig[];
 }
 
-function loadDeclaredRoutesAndLaunch(appDir: string): {
+export function computeAppDeclarationsSha256(appDir: string): string {
+  const root = resolve(appDir);
+  const atumDir = join(root, "atum");
+  const files: { path: string; sha256: string; bytes: number }[] = [];
+
+  function walk(dir: string): void {
+    if (!existsSync(dir)) return;
+    for (const name of readdirSync(dir).sort()) {
+      const full = join(dir, name);
+      const rel = relative(root, full).split("\\").join("/");
+      if (rel === "atum/conformance-report.json" || rel === "atum/submission" || rel.startsWith("atum/submission/")) {
+        continue;
+      }
+      const st = lstatSync(full);
+      if (st.isSymbolicLink()) continue;
+      if (st.isDirectory()) {
+        walk(full);
+      } else if (st.isFile()) {
+        const bytes = readFileSync(full);
+        files.push({
+          path: rel,
+          sha256: createHash("sha256").update(bytes).digest("hex"),
+          bytes: bytes.byteLength,
+        });
+      }
+    }
+  }
+
+  walk(atumDir);
+  files.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return createHash("sha256").update(lookPackCanonicalJson(files), "utf8").digest("hex");
+}
+
+function loadDeclaredMetadata(appDir: string): {
+  endpointProfile: EndpointProfile;
+  authorizePath: string | null;
+  lifecyclePath: string | null;
+  returnPaths: readonly string[];
   launchProfile: typeof APP_LAUNCH_PROFILE | typeof APP_LAUNCH_V2_PROFILE;
-  launchPath: string;
+  launchPath: string | null;
   sessionRouteIds: readonly string[];
   routePaths: ReadonlyMap<string, string>;
 } {
-  const routePaths = new Map<string, string>([
-    ["chat", "/chat"],
-    ["library", "/library"],
-    ["library-reader", "/reader/library"],
-    ["account", "/account"],
-    ["settings", "/settings"],
-  ]);
+  let endpointProfile: EndpointProfile = "account_linking";
+  let authorizePath: string | null = "/atum/connect";
+  let lifecyclePath: string | null = "/atum/lifecycle";
+  let returnPaths: readonly string[] = ["/atum/callback"];
+  let declaredLaunchPath: string | null | undefined;
+
+  const appJsonPath = resolve(appDir, "atum", "app.json");
+  if (existsSync(appJsonPath)) {
+    const rawApp = JSON.parse(readFileSync(appJsonPath, "utf8")) as {
+      endpoints?: {
+        authorize_path?: unknown;
+        lifecycle_path?: unknown;
+        launch_path?: unknown;
+        return_paths?: unknown;
+      };
+    };
+    const ep = rawApp.endpoints;
+    if (ep && typeof ep === "object") {
+      authorizePath = typeof ep.authorize_path === "string" ? ep.authorize_path : null;
+      lifecyclePath = typeof ep.lifecycle_path === "string" ? ep.lifecycle_path : null;
+      returnPaths = Array.isArray(ep.return_paths)
+        ? ep.return_paths.filter((p): p is string => typeof p === "string")
+        : [];
+      declaredLaunchPath = typeof ep.launch_path === "string" ? ep.launch_path : null;
+      endpointProfile = authorizePath === null && lifecyclePath === null ? "chat_only" : "account_linking";
+    }
+  }
+
+  const routePaths = new Map<string, string>(
+    endpointProfile === "chat_only"
+      ? [["chat", "/chat"]]
+      : [
+          ["chat", "/chat"],
+          ["library", "/library"],
+          ["library-reader", "/reader/library"],
+          ["account", "/account"],
+          ["settings", "/settings"],
+        ],
+  );
 
   const surfacePath = resolve(appDir, "atum", "surface.json");
   if (existsSync(surfacePath)) {
@@ -104,8 +195,10 @@ function loadDeclaredRoutesAndLaunch(appDir: string): {
   }
 
   let launchProfile: typeof APP_LAUNCH_PROFILE | typeof APP_LAUNCH_V2_PROFILE = APP_LAUNCH_V2_PROFILE;
-  let launchPath = "/atum/launch";
-  let sessionRouteIds: readonly string[] = ["library", "library-reader", "account", "settings"];
+  let launchPath: string | null =
+    declaredLaunchPath !== undefined ? declaredLaunchPath : endpointProfile === "chat_only" ? null : "/atum/launch";
+  let sessionRouteIds: readonly string[] =
+    endpointProfile === "chat_only" ? [] : ["library", "library-reader", "account", "settings"];
 
   const launchFile = resolve(appDir, "atum", "launch.json");
   if (existsSync(launchFile)) {
@@ -119,7 +212,16 @@ function loadDeclaredRoutesAndLaunch(appDir: string): {
     }
   }
 
-  return { launchProfile, launchPath, sessionRouteIds, routePaths };
+  return {
+    endpointProfile,
+    authorizePath,
+    lifecyclePath,
+    returnPaths,
+    launchProfile,
+    launchPath,
+    sessionRouteIds,
+    routePaths,
+  };
 }
 
 export function loadConfig(
@@ -178,7 +280,32 @@ export function loadConfig(
       ? launchV1TransportRaw
       : botApiTransportUrl;
 
-  const declared = loadDeclaredRoutesAndLaunch(appDir);
+  const declared = loadDeclaredMetadata(appDir);
+
+  // P0-3: An account-linking app MUST refuse to start without ATUM_LIFECYCLE_BEARER.
+  const lifecycleBearerRaw = env.ATUM_LIFECYCLE_BEARER?.trim();
+  const lifecycleBearer =
+    lifecycleBearerRaw && lifecycleBearerRaw.length > 0 ? lifecycleBearerRaw : undefined;
+  if (declared.endpointProfile === "account_linking" && !lifecycleBearer) {
+    throw new TypeError(
+      "ATUM_LIFECYCLE_BEARER is required for account-linking apps (refusing to start without lifecycle delivery bearer).",
+    );
+  }
+  const lifecyclePriorBearers = parseBearerList(env.ATUM_LIFECYCLE_PRIOR_BEARERS);
+
+  const claimBearerRaw = env.ATUM_CLAIM_BEARER?.trim();
+  const claimBearer = claimBearerRaw && claimBearerRaw.length > 0 ? claimBearerRaw : undefined;
+
+  const claimTransportRaw =
+    env.ATUM_CLAIM_TRANSPORT_URL?.trim() ||
+    env.ATUM_PLATFORM_API_URL?.trim() ||
+    botApiTransportUrl ||
+    issuer;
+  const claimTransportUrl = claimTransportRaw.replace(/\/+$/u, "");
+
+  const storePathRaw = env.ATUM_STORE_PATH?.trim();
+  const storePath = storePathRaw && storePathRaw.length > 0 ? resolve(appDir, storePathRaw) : undefined;
+
   const profileOverride = env.ATUM_LAUNCH_PROFILE?.trim();
   const launchProfile =
     profileOverride === APP_LAUNCH_PROFILE || profileOverride === APP_LAUNCH_V2_PROFILE
@@ -187,6 +314,12 @@ export function loadConfig(
 
   const appRevisionRaw = env.ATUM_APP_REVISION?.trim();
   const appRevision = appRevisionRaw && appRevisionRaw.length > 0 ? appRevisionRaw : undefined;
+
+  const declarationsOverride = env.ATUM_DECLARATIONS_SHA256?.trim();
+  const declarationsSha256 =
+    declarationsOverride && /^[0-9a-f]{64}$/u.test(declarationsOverride)
+      ? declarationsOverride
+      : computeAppDeclarationsSha256(appDir);
 
   const sessionTtlRaw = env.ATUM_SESSION_TTL_MS?.trim();
   let sessionTtlMs = 30 * 60 * 1000;
@@ -207,11 +340,21 @@ export function loadConfig(
     port,
     appOrigin,
     appRevision,
+    declarationsSha256,
+    endpointProfile: declared.endpointProfile,
+    authorizePath: declared.authorizePath,
+    lifecyclePath: declared.lifecyclePath,
+    returnPaths: declared.returnPaths,
     issuer,
     appId,
     appVersionId,
     botId,
     lifecyclePriorAppVersionIds,
+    lifecycleBearer,
+    lifecyclePriorBearers,
+    claimBearer,
+    claimTransportUrl,
+    storePath,
     botToken,
     webhookSecret,
     botApiTransportUrl,

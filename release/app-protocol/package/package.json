@@ -1,7 +1,7 @@
 {
   "name": "@atum-platform/app-protocol",
-  "version": "0.2.0",
-  "description": "Atum app protocol: public wire schemas, signed launch and lifecycle verifiers, surface/panel/manage/about/look/submission contracts, behavioural vectors and rejection reasons",
+  "version": "0.3.0",
+  "description": "Atum app protocol: public wire schemas, signed launch and lifecycle verifiers, surface/panel/manage/about/look/submission contracts, the developer intake wire, behavioural vectors and rejection reasons",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/cjs/index.js",
@@ -29,6 +29,9 @@
     "./vectors/app-manage-v1.json": "./vectors/app-manage-v1.json",
     "./vectors/app-panel-v1.json": "./vectors/app-panel-v1.json",
     "./vectors/look-pack-v1.json": "./vectors/look-pack-v1.json",
+    "./vectors/manifest-submission-v2.json": "./vectors/manifest-submission-v2.json",
+    "./vectors/app-submission-v2.json": "./vectors/app-submission-v2.json",
+    "./vectors/app-intake-v1.json": "./vectors/app-intake-v1.json",
     "./package.json": "./package.json"
   },
   "files": [

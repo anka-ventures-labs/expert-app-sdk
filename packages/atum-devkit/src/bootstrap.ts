@@ -464,7 +464,7 @@ export function verifyInstalledProtocolIntegrity(options: {
       | null;
     const targetVersion =
       options.protocolVersion ??
-      (typeof installedManifestRaw?.version === "string" ? installedManifestRaw.version : "0.2.0");
+      (typeof installedManifestRaw?.version === "string" ? installedManifestRaw.version : "0.3.0");
     const ref = loadTrustedProtocolContentReference(targetVersion, options.referencePath);
     if (!ref) {
       throw new Error(

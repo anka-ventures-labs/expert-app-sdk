@@ -318,7 +318,7 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
         "--bootstrap-dir",
         bootstrapLocalDir,
         "--slug",
-        "alpha-app",
+        "alphaapp",
         "--name",
         "Alpha App",
         "--origin",
@@ -395,7 +395,7 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
     expect(report.level).toBe("L2");
     expect(report.partial).toBe(false);
     expect(report.app_revision).toEqual({ commit: headSha, clean: true });
-    expect(report.protocol.version).toBe("0.2.0");
+    expect(report.protocol.version).toBe("0.3.0");
     expect(report.protocol.mode).toBe("local-pack");
     expect(report.protocol.integrity).toMatch(/^sha512-/u);
     expect(report.vectors.length).toBeGreaterThanOrEqual(9);
@@ -419,12 +419,15 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
     expect(handoffOut).toContain(`Submission digest: ${report.submission_digest}`);
 
     const submissionJson = JSON.parse(readFileSync(join(appDir, "atum", "submission", "submission.json"), "utf8"));
-    const parsedSub = protocol.api.AppSubmissionSchema!.parse(submissionJson);
-    expect(protocol.api.appSubmissionDigest!(parsedSub)).toBe(report.submission_digest);
+    const parsedSub = protocol.api.AppSubmissionV2Schema!.parse(submissionJson);
+    expect(protocol.api.appSubmissionV2Digest!(parsedSub)).toBe(report.submission_digest);
+    expect(existsSync(join(appDir, "atum", "submission", "assets", "icon.png"))).toBe(true);
     expect(existsSync(join(appDir, "atum", "submission", "assets", "ground.svg"))).toBe(true);
+    expect(existsSync(join(appDir, "atum", "submission", "source.tar"))).toBe(true);
     expect(existsSync(join(appDir, "atum", "submission", "conformance-report.json"))).toBe(true);
     expect(existsSync(join(appDir, "atum", "submission", "MANIFEST.json"))).toBe(true);
-    expect(existsSync(join(appDir, "atum", "submission", "SUMMARY.md"))).toBe(true);
+    const manifestJson = JSON.parse(readFileSync(join(appDir, "atum", "submission", "MANIFEST.json"), "utf8"));
+    protocol.api.AppSubmissionBundleV2Schema!.parse(manifestJson);
 
     // P0-2: Safe atomic handoff destination guards & rollback
     // (a) Unowned non-empty directory MUST be refused untouched
@@ -460,7 +463,6 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
     expect(firstBundle.ok).toBe(true);
     const prevManifestRaw = readFileSync(join(safeBundleDir, "MANIFEST.json"), "utf8");
     const prevSubRaw = readFileSync(join(safeBundleDir, "submission.json"), "utf8");
-    const prevMarkerRaw = readFileSync(join(safeBundleDir, ".atum-handoff-bundle"), "utf8");
 
     const strayFile = join(safeBundleDir, "stray-user-notes.txt");
     writeFileSync(strayFile, "do not delete me\n");
@@ -478,11 +480,11 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
     expect(readFileSync(nestedStrayFile, "utf8")).toBe("keep nested user note\n");
     unlinkSync(nestedStrayFile);
 
-    // Missing marker must be refused even when MANIFEST.json and submission.json are valid
-    unlinkSync(join(safeBundleDir, ".atum-handoff-bundle"));
+    // Corrupted MANIFEST.json profile must be refused even when submission.json is valid
+    writeFileSync(join(safeBundleDir, "MANIFEST.json"), JSON.stringify({ profile: "unknown/0" }), "utf8");
     const missingMarkerRes = runHandoff({ appDir, outDir: safeBundleDir });
     expect(missingMarkerRes.ok).toBe(false);
-    writeFileSync(join(safeBundleDir, ".atum-handoff-bundle"), prevMarkerRaw, "utf8");
+    writeFileSync(join(safeBundleDir, "MANIFEST.json"), prevManifestRaw, "utf8");
 
     // (e) Unowned directory appearing DURING staging MUST be refused untouched by pre-swap ownership recheck!
     const raceUnownedDir = join(workRoot, "race-unowned-dir");
@@ -511,7 +513,6 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
     expect(sawBackupWithoutDest).toBe(true);
     expect(readFileSync(join(safeBundleDir, "MANIFEST.json"), "utf8")).toBe(prevManifestRaw);
     expect(readFileSync(join(safeBundleDir, "submission.json"), "utf8")).toBe(prevSubRaw);
-    expect(readFileSync(join(safeBundleDir, ".atum-handoff-bundle"), "utf8")).toBe(prevMarkerRaw);
 
     // P0-1: Operator-controlled isolated --attest against an independently started deployed candidate!
     const evidenceFile = join(workRoot, "attested-evidence.json");
@@ -591,9 +592,9 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
     expect(evidence.live_target.mock_interactions.launch_authorizes).toBeGreaterThan(0);
     expect(evidence.live_target.mock_interactions.webhook_replies).toBeGreaterThan(0);
     expect(evidence.runner.identity).toBe("https://ci.example.test/runs/42");
-    expect(evidence.runner.devkit.version).toBe("0.2.0");
+    expect(evidence.runner.devkit.version).toBe("0.3.0");
     expect(evidence.runner.devkit.integrity).toMatch(/^sha512-/u);
-    expect(evidence.protocol.version).toBe("0.2.0");
+    expect(evidence.protocol.version).toBe("0.3.0");
     expect(evidence.protocol.trusted_external).toBe(true);
     expect(evidence.protocol.installed_tree_sha256).toMatch(/^[0-9a-f]{64}$/u);
     expect(evidence.vectors.length).toBeGreaterThanOrEqual(9);
@@ -963,7 +964,7 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
     const devkitBin = join(installerDir, "node_modules", ".bin", "atum-app");
     run(
       devkitBin,
-      ["init", appDir, "--bootstrap-dir", bootstrapReleaseDir, "--slug", "beta-app", "--origin", "https://beta.example.test"],
+      ["init", appDir, "--bootstrap-dir", bootstrapReleaseDir, "--slug", "betaapp", "--origin", "https://beta.example.test"],
       installerDir,
     );
     run("npm", ["ci", "--ignore-scripts"], appDir);
@@ -978,7 +979,7 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
     expect(report.level).toBe("L2");
     expect(report.partial).toBe(false);
     expect(report.protocol.mode).toBe("release");
-    expect(report.protocol.version).toBe("0.2.0");
+    expect(report.protocol.version).toBe("0.3.0");
     expect(report.checks.filter((c) => c.status === "fail")).toEqual([]);
   }, 120_000);
 
@@ -1083,7 +1084,7 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
       const appModified = join(workRoot, "app-doctor-modified");
       run(
         devkitBin,
-        ["init", appModified, "--bootstrap-dir", bootstrapLocalDir, "--slug", "doctor-a", "--origin", "https://doctor-a.example.test"],
+        ["init", appModified, "--bootstrap-dir", bootstrapLocalDir, "--slug", "doctora", "--origin", "https://doctora.example.test"],
         installerDir,
       );
       run("npm", ["ci", "--ignore-scripts"], appModified);
@@ -1191,7 +1192,7 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
       const appFail = join(workRoot, "app-doctor-fail");
       await runAsync(
         devkitBin,
-        ["init", appFail, "--bootstrap-dir", bootstrapLocalDir, "--slug", "doctor-fail", "--origin", "https://doctor-fail.example.test"],
+        ["init", appFail, "--bootstrap-dir", bootstrapLocalDir, "--slug", "doctorfail", "--origin", "https://doctorfail.example.test"],
         installerDir,
       );
       await runAsync("npm", ["ci", "--ignore-scripts"], appFail);
@@ -1218,7 +1219,7 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
       const appDirEntry = join(workRoot, "app-doctor-dir");
       await runAsync(
         devkitBin,
-        ["init", appDirEntry, "--bootstrap-dir", bootstrapLocalDir, "--slug", "doctor-c", "--origin", "https://doctor-c.example.test"],
+        ["init", appDirEntry, "--bootstrap-dir", bootstrapLocalDir, "--slug", "doctorc", "--origin", "https://doctorc.example.test"],
         installerDir,
       );
       await runAsync("npm", ["ci", "--ignore-scripts"], appDirEntry);
@@ -1245,7 +1246,7 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
         join(strippedAdapterDir, "package.json"),
         JSON.stringify({
           name: "@anka-ventures/expert-atum",
-          version: "0.2.0",
+          version: "0.3.0",
           type: "module",
           exports: {
             ".": "./dist/index.js",
@@ -1268,7 +1269,7 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
         },
         {
           name: "@anka-ventures/expert-atum",
-          version: "0.2.0",
+          version: "0.3.0",
           path: strippedPack.path,
           manifest: strippedPack.manifest,
         },
@@ -1307,7 +1308,7 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
         const appMissingExports = join(workRoot, "app-doctor-missing-s2");
         await runAsync(
           devkitBin,
-          ["init", appMissingExports, "--bootstrap-dir", bootstrapLocalDir, "--slug", "doctor-d", "--origin", "https://doctor-d.example.test"],
+          ["init", appMissingExports, "--bootstrap-dir", bootstrapLocalDir, "--slug", "doctord", "--origin", "https://doctord.example.test"],
           installerDir,
         );
         await runAsync("npm", ["ci", "--ignore-scripts"], appMissingExports);
@@ -1330,7 +1331,7 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
         const appAclDisposal = join(workRoot, "app-doctor-acl-disposal");
         await runAsync(
           devkitBin,
-          ["init", appAclDisposal, "--bootstrap-dir", bootstrapLocalDir, "--slug", "doctor-h", "--origin", "https://doctor-h.example.test"],
+          ["init", appAclDisposal, "--bootstrap-dir", bootstrapLocalDir, "--slug", "doctorh", "--origin", "https://doctorh.example.test"],
           installerDir,
         );
         await runAsync("npm", ["ci", "--ignore-scripts"], appAclDisposal);

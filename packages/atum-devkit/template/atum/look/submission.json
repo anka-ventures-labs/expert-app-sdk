@@ -6,7 +6,7 @@
   },
   "accent": {
     "light": "#1d4ed8",
-    "dark": "#60a5fa"
+    "dark": "#2563eb"
   },
   "chat": {
     "background": {
@@ -63,6 +63,31 @@
         "fill": "#ffffff",
         "ink": "#0f172a",
         "action": "#1d4ed8",
+        "action_ink": "#ffffff"
+      }
+    },
+    "tokens_dark": {
+      "colors": {
+        "foreground": "#f8fafc",
+        "background": "#0f172a",
+        "owner_bubble": "#1d4ed8",
+        "app_bubble": "#1e293b",
+        "bubble_foreground": "#f8fafc",
+        "border": "#334155"
+      },
+      "radii": {
+        "owner_bubble": "xl-tail-end",
+        "app_bubble": "xl-tail-start",
+        "composer": "pill"
+      },
+      "fonts": {
+        "ui": "be-vietnam-pro",
+        "body": "be-vietnam-pro"
+      },
+      "composer": {
+        "fill": "#1e293b",
+        "ink": "#f8fafc",
+        "action": "#2563eb",
         "action_ink": "#ffffff"
       }
     }

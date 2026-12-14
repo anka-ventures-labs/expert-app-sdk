@@ -6,7 +6,7 @@ import {
   type ProtocolRouteDescriptor,
   type ResolvedProtocolInfo,
 } from "../protocol.js";
-import { assembleAppSubmission, type AssembledSubmissionResult } from "../submission.js";
+import { assembleAppSubmission, detectProjectSubmissionVersion, type AssembledSubmissionResult } from "../submission.js";
 
 export type CheckStatus = "pass" | "fail" | "unavailable" | "platform_side";
 
@@ -56,6 +56,12 @@ export interface ParsedInventoryRoute {
 
 export interface StaticChecksOutput {
   readonly checks: readonly CheckResult[];
+  readonly submissionVersion: 1 | 2;
+  readonly endpointProfile: "account_linking" | "chat_only";
+  readonly declaredOrigin: string | null;
+  readonly lifecyclePath: string | null;
+  readonly authorizePath: string | null;
+  readonly returnPaths: readonly string[];
   readonly surface: ParsedSurfaceDecl | null;
   readonly launch: ParsedLaunchDecl | null;
   readonly manage: ParsedManageDecl | null;
@@ -1099,8 +1105,12 @@ function checkS10(
   inputViolations: readonly { path: string; detail: string }[],
   protocol: ResolvedProtocolInfo,
 ): CheckResult {
+  const isV2 = assembled?.submissionVersion === 2;
   if (!protocol.supportsL2 || !protocol.api.AppSubmissionSchema) {
     return { id: "S10", level: "L2", status: "unavailable", summary: `${NEEDS_PROTOCOL_020_REASON} (AppSubmissionSchema)` };
+  }
+  if (isV2 && (!protocol.supportsV2Submission || !protocol.api.AppSubmissionV2Schema)) {
+    return { id: "S10", level: "L2", status: "unavailable", summary: "needs app-protocol >= 0.3.0 (AppSubmissionV2Schema)" };
   }
   if (inputViolations.length > 0) {
     return {
@@ -1117,7 +1127,7 @@ function checkS10(
       id: "S10",
       level: "L2",
       status: "fail",
-      summary: `Strict AppSubmissionSchema validation failed: ${errors[0]}`,
+      summary: `Strict ${isV2 ? "AppSubmissionV2Schema" : "AppSubmissionSchema"} validation failed: ${errors[0]}`,
       details: { errors },
     };
   }
@@ -1125,8 +1135,69 @@ function checkS10(
     id: "S10",
     level: "L2",
     status: "pass",
-    summary: `Assembled submission passes strict AppSubmissionSchema (digest ${assembled.submissionDigest.slice(0, 12)}…).`,
-    details: { submission_digest: assembled.submissionDigest },
+    summary: `Assembled ${isV2 ? "atum.app-submission/2" : "atum.app-submission/1"} passes strict ${isV2 ? "AppSubmissionV2Schema" : "AppSubmissionSchema"} (digest ${assembled.submissionDigest.slice(0, 12)}…).`,
+    details: {
+      submission_digest: assembled.submissionDigest,
+      submission_version: assembled.submissionVersion,
+      endpoint_profile: assembled.endpointProfile,
+    },
+  };
+}
+
+function checkS2OriginOnly(
+  declaredOrigin: string | null,
+  configuredOrigin: string | undefined,
+  protocol: ResolvedProtocolInfo,
+): { result: CheckResult; declaredOrigin: string | null } {
+  return checkS2(declaredOrigin ? { declared_origin: declaredOrigin } : null, configuredOrigin, protocol);
+}
+
+function checkS4LegalUrls(
+  legalRaw: unknown,
+  protocol: ResolvedProtocolInfo,
+): CheckResult {
+  if (!protocol.supportsL2 || !protocol.api.AppPublicUrlSchema) {
+    return { id: "S4", level: "L2", status: "unavailable", summary: `${NEEDS_PROTOCOL_020_REASON} (about + public URLs)` };
+  }
+  const legalObj = legalRaw && typeof legalRaw === "object" && !Array.isArray(legalRaw)
+    ? (legalRaw as Record<string, unknown>)
+    : null;
+  if (!legalObj) {
+    return { id: "S4", level: "L2", status: "fail", summary: "atum/app.json is missing legal URLs (terms_url, privacy_url)." };
+  }
+  for (const field of ["terms_url", "privacy_url"] as const) {
+    const parsed = protocol.api.AppPublicUrlSchema.safeParse(legalObj[field]);
+    if (!parsed.success) {
+      return { id: "S4", level: "L2", status: "fail", summary: `atum/app.json legal.${field} failed AppPublicUrlSchema.` };
+    }
+  }
+  if (legalObj.support_url !== undefined) {
+    const parsed = protocol.api.AppPublicUrlSchema.safeParse(legalObj.support_url);
+    if (!parsed.success) {
+      return { id: "S4", level: "L2", status: "fail", summary: "atum/app.json legal.support_url failed AppPublicUrlSchema." };
+    }
+  }
+  const publicUrlVector = protocol.vectorsByName["public-urls.json"]?.data as
+    | { accept?: string[]; reject?: { value: string }[] }
+    | undefined;
+  if (!publicUrlVector || !Array.isArray(publicUrlVector.accept) || !Array.isArray(publicUrlVector.reject)) {
+    return { id: "S4", level: "L2", status: "fail", summary: "Missing frozen vectors/public-urls.json in installed protocol package." };
+  }
+  for (const url of publicUrlVector.accept) {
+    if (!protocol.api.AppPublicUrlSchema.safeParse(url).success) {
+      return { id: "S4", level: "L2", status: "fail", summary: `Frozen public-urls.json accept vector failed: ${url}` };
+    }
+  }
+  for (const entry of publicUrlVector.reject) {
+    if (protocol.api.AppPublicUrlSchema.safeParse(entry.value).success) {
+      return { id: "S4", level: "L2", status: "fail", summary: `Frozen public-urls.json reject vector was accepted: ${entry.value}` };
+    }
+  }
+  return {
+    id: "S4",
+    level: "L2",
+    status: "pass",
+    summary: `atum/app.json legal URLs passed AppPublicUrlSchema and replayed ${publicUrlVector.accept.length + publicUrlVector.reject.length} frozen public-URL vectors.`,
   };
 }
 
@@ -1135,9 +1206,109 @@ export function runStaticChecks(options: {
   readonly configuredOrigin: string | undefined;
   readonly openRouteId?: string | null | undefined;
   readonly transportMode?: BotTransportMode | null | undefined;
+  readonly appRevision?: string | null | undefined;
   readonly protocol: ResolvedProtocolInfo;
 }): StaticChecksOutput {
   const inputScan = inspectAtumInputs(options.appDir);
+  const submissionVersion = detectProjectSubmissionVersion(options.appDir);
+  const assembled = options.protocol.supportsL2
+    ? assembleAppSubmission(options.appDir, options.protocol, { appRevision: options.appRevision })
+    : null;
+  const endpointProfile: "account_linking" | "chat_only" =
+    assembled?.endpointProfile ?? "account_linking";
+
+  const surfacePath = join(resolve(options.appDir), "atum", "surface.json");
+  const hasSurfaceFile = existsSync(surfacePath);
+  const isChatOnlyWithoutSurface = submissionVersion === 2 && endpointProfile === "chat_only" && !hasSurfaceFile;
+
+  const openRouteId = options.openRouteId?.trim() || null;
+  const transportMode = options.transportMode ?? null;
+  const inventoryRoutes = parseInventoryRoutes(options.appDir);
+
+  if (isChatOnlyWithoutSurface) {
+    const appLoaded = readJsonFile(options.appDir, "app.json");
+    const appObj =
+      appLoaded.ok && appLoaded.value && typeof appLoaded.value === "object" && !Array.isArray(appLoaded.value)
+        ? (appLoaded.value as Record<string, unknown>)
+        : null;
+    const declaredOriginFromApp = typeof appObj?.declared_origin === "string" ? appObj.declared_origin : null;
+
+    const s1Result: CheckResult =
+      inputScan.violations.length > 0
+        ? {
+            id: "S1",
+            level: "L1",
+            status: "fail",
+            summary: inputScan.violations[0]!.detail,
+            details: { violations: inputScan.violations },
+          }
+        : {
+            id: "S1",
+            level: "L1",
+            status: "pass",
+            summary: "Chat-only profile (surface=null); input tree contains only regular files.",
+          };
+
+    const s2 = checkS2OriginOnly(declaredOriginFromApp, options.configuredOrigin, options.protocol);
+    const s3: CheckResult = {
+      id: "S3",
+      level: "L2",
+      status: "pass",
+      summary: "Chat-only profile declares surface: null (no embedded panel surface).",
+    };
+    const s4 = existsSync(join(resolve(options.appDir), "atum", "about.json"))
+      ? checkS4(options.appDir, options.protocol)
+      : checkS4LegalUrls(appObj?.legal, options.protocol);
+    const s5Result: CheckResult = {
+      id: "S5",
+      level: "L2",
+      status: "pass",
+      summary: "Chat-only profile has no manage surface.",
+    };
+    const s6 = checkS6(options.appDir, assembled, options.protocol);
+    const s7Result: CheckResult = {
+      id: "S7",
+      level: "L1",
+      status: "pass",
+      summary: "Chat-only profile declares launch_path: null and no session routes.",
+    };
+    const chatOnlyRoute: ParsedRouteDecl[] = [
+      {
+        id: "chat",
+        path: "/chat",
+        icon: "chat-circle",
+        requires_session: false,
+        ios_reviewed: true,
+        is_ios_reader_variant: false,
+        placements: [],
+      },
+    ];
+    const s8 = checkS8(options.appDir, chatOnlyRoute);
+    const s9 = checkS9(options.appDir, null, null, openRouteId, options.protocol);
+    const s10 = checkS10(assembled, inputScan.violations, options.protocol);
+    const s11: CheckResult = {
+      id: "S11",
+      level: "L2",
+      status: "platform_side",
+      summary: "Rendered worst-pixel contrast check (S6) is evaluated on the platform side.",
+    };
+
+    return {
+      checks: [s1Result, s2.result, s3, s4, s5Result, s6, s7Result, s8, s9, s10, s11],
+      submissionVersion,
+      endpointProfile,
+      declaredOrigin: s2.declaredOrigin,
+      lifecyclePath: null,
+      authorizePath: null,
+      returnPaths: [],
+      surface: null,
+      launch: null,
+      manage: null,
+      inventoryRoutes,
+      assembledSubmission: assembled,
+    };
+  }
+
   const surfaceLoaded = readJsonFile(options.appDir, "surface.json");
   const surfaceRaw = surfaceLoaded.ok ? surfaceLoaded.value : null;
 
@@ -1168,14 +1339,6 @@ export function runStaticChecks(options: {
     surfaceWithoutOrigin = copy;
   }
 
-  const assembled = options.protocol.supportsL2
-    ? assembleAppSubmission(options.appDir, options.protocol)
-    : null;
-
-  const openRouteId = options.openRouteId?.trim() || null;
-  const transportMode = options.transportMode ?? null;
-  const inventoryRoutes = parseInventoryRoutes(options.appDir);
-
   const s7 = checkS7(options.appDir, s1.routes, inventoryRoutes, options.protocol);
   const s3 = checkS3(surfaceWithoutOrigin, options.protocol);
   const s4 = checkS4(options.appDir, options.protocol);
@@ -1204,6 +1367,12 @@ export function runStaticChecks(options: {
 
   return {
     checks,
+    submissionVersion,
+    endpointProfile,
+    declaredOrigin: s2.declaredOrigin ?? assembled?.declaredOrigin ?? null,
+    lifecyclePath: assembled?.endpoints?.lifecycle_path ?? "/atum/lifecycle",
+    authorizePath: assembled?.endpoints?.authorize_path ?? "/atum/connect",
+    returnPaths: assembled?.endpoints?.return_paths ?? ["/atum/callback"],
     surface,
     launch: s7.launch,
     manage: s5.manage,

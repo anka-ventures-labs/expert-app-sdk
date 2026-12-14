@@ -267,3 +267,30 @@ export function readSafeAtumFile(appDir: string, relInsideAtum: string): SafeAtu
     sha256: sha256Hex(bytes),
   };
 }
+
+function canonicalSortKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalSortKeys);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value as Record<string, unknown>).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
+      out[key] = canonicalSortKeys((value as Record<string, unknown>)[key]);
+    }
+    return out;
+  }
+  return value;
+}
+
+/**
+ * Computes the canonical SHA-256 of the bundle's sorted input-file list (`files`),
+ * matching the starter's `computeAppDeclarationsSha256` for §2.13 live-probe parity.
+ */
+export function computeDeclarationsSha256(
+  files: readonly { readonly path: string; readonly sha256: string; readonly bytes: number }[],
+  canonicalJson?: (value: unknown) => string,
+): string {
+  const normalized = [...files]
+    .map(({ path, sha256, bytes }) => ({ path, sha256, bytes }))
+    .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  const serialized = canonicalJson ? canonicalJson(normalized) : JSON.stringify(canonicalSortKeys(normalized));
+  return sha256Hex(Buffer.from(serialized, "utf8"));
+}

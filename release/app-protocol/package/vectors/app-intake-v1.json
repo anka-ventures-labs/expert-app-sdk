@@ -1,0 +1,4253 @@
+{
+  "version": "atum.app-intake.vectors/1",
+  "format": "Each case applies `ops` in order to a deep copy of the named `base` value. `set` assigns `value` at `path` (creating the last key); `remove` deletes the key or array index at `path`.",
+  "authentication": "Developer routes take `Authorization: Bearer <developer token>`. Every response is `Cache-Control: no-store`. The server derives the developer from the token; no body names one.",
+  "routes": {
+    "begin": {
+      "method": "POST",
+      "path": "/api/apps/v1/submissions"
+    },
+    "list": {
+      "method": "GET",
+      "path": "/api/apps/v1/submissions"
+    },
+    "status": {
+      "method": "GET",
+      "path": "/api/apps/v1/submissions/{id}"
+    },
+    "file": {
+      "method": "PUT",
+      "path": "/api/apps/v1/submissions/{id}/files/{sha256}"
+    },
+    "complete": {
+      "method": "POST",
+      "path": "/api/apps/v1/submissions/{id}/complete"
+    },
+    "verify_domain": {
+      "method": "POST",
+      "path": "/api/apps/v1/submissions/{id}/verify-domain"
+    },
+    "withdraw": {
+      "method": "POST",
+      "path": "/api/apps/v1/submissions/{id}/withdraw"
+    },
+    "review": {
+      "method": "POST",
+      "path": "/api/admin/apps/submissions/{id}/review"
+    }
+  },
+  "error_status": {
+    "invalid_request": 422,
+    "unauthorized": 401,
+    "origin_owned": 403,
+    "not_found": 404,
+    "invalid_state": 409,
+    "stale_revision": 409,
+    "files_incomplete": 409,
+    "file_not_expected": 422,
+    "file_mismatch": 422,
+    "payload_too_large": 413,
+    "budget_exceeded": 429,
+    "temporarily_unavailable": 503
+  },
+  "domain_proof": {
+    "path_prefix": "/.well-known/atum-app-verification/",
+    "rule": "The developer serves the challenge token as the exact response body of `<declared_origin><path>`: status 200, at most 256 bytes, no redirect."
+  },
+  "begin": {
+    "requests": {
+      "first_submission": {
+        "submission": {
+          "profile": "atum.app-submission/2",
+          "declared_origin": "https://lotus.atum-app.example",
+          "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+          "identity": {
+            "requested_slug": "lotus",
+            "name": "Lotus",
+            "name_i18n": {
+              "vi": "Sen",
+              "en": "Lotus"
+            },
+            "subtitle": {
+              "vi": "Bạn đồng hành thiền mỗi ngày",
+              "en": "A daily meditation companion"
+            },
+            "description": null,
+            "accent": "#2F7D6B",
+            "icon": {
+              "file": "icon.png",
+              "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+              "bytes": 50
+            }
+          },
+          "legal": {
+            "terms_url": "https://lotus.atum-app.example/terms",
+            "privacy_url": "https://lotus.atum-app.example/privacy"
+          },
+          "endpoints": {
+            "authorize_path": null,
+            "lifecycle_path": null,
+            "launch_path": null,
+            "return_paths": []
+          },
+          "transport": "bot_api",
+          "surface": null,
+          "requests": {
+            "capabilities": [
+              "response.streaming"
+            ],
+            "memory_categories": []
+          }
+        },
+        "manifest": {
+          "profile": "atum.app-submission-bundle/2",
+          "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+          "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+          "submission_sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+          "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+          "files": [
+            {
+              "path": "atum/app.json",
+              "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+              "bytes": 55
+            }
+          ],
+          "assets": [
+            {
+              "file": "icon.png",
+              "path": "assets/icon.png",
+              "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+              "bytes": 50
+            }
+          ],
+          "source": {
+            "path": "source.tar",
+            "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+            "bytes": 52
+          },
+          "protocol_installed_tree_sha256": "ce73472b58742bc6f93d38cbe6782fa4e4fcd66eb9870f20e5a6ddba26ebe9b1",
+          "bundle_files": [
+            {
+              "role": "asset",
+              "path": "assets/icon.png",
+              "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+              "bytes": 50
+            },
+            {
+              "role": "input",
+              "path": "atum/app.json",
+              "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+              "bytes": 55
+            },
+            {
+              "role": "report",
+              "path": "conformance-report.json",
+              "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+              "bytes": 93
+            },
+            {
+              "role": "source",
+              "path": "source.tar",
+              "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+              "bytes": 52
+            },
+            {
+              "role": "submission",
+              "path": "submission.json",
+              "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+              "bytes": 806
+            }
+          ],
+          "generated_at": "2026-12-14T03:00:00.000Z",
+          "devkit": {
+            "name": "@anka-ventures/expert-atum-devkit",
+            "version": "0.3.0"
+          }
+        }
+      },
+      "update": {
+        "submission": {
+          "profile": "atum.app-submission/2",
+          "declared_origin": "https://harbor.atum-app.example",
+          "app_revision": "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b",
+          "identity": {
+            "requested_slug": "harbor",
+            "name": "Harbor",
+            "name_i18n": {
+              "vi": "Bến Cảng",
+              "en": "Harbor"
+            },
+            "subtitle": {
+              "vi": "Thư viện và tài khoản của bạn",
+              "en": "Your library and account"
+            },
+            "description": {
+              "vi": "Trò chuyện với Harbor và mở thư viện của bạn sau khi liên kết tài khoản.",
+              "en": "Chat with Harbor and open your library once your account is linked."
+            },
+            "accent": null,
+            "icon": {
+              "file": "icon.png",
+              "sha256": "ef139a6331baef8f92e8a4fca5cb8a96cba0e7b5ac365a99b52e84ffceb3fb34",
+              "bytes": 51
+            }
+          },
+          "legal": {
+            "terms_url": "https://harbor.atum-app.example/legal/terms",
+            "privacy_url": "https://harbor.atum-app.example/legal/privacy",
+            "support_url": "https://harbor.atum-app.example/support"
+          },
+          "endpoints": {
+            "authorize_path": "/atum/connect",
+            "lifecycle_path": "/atum/lifecycle",
+            "launch_path": "/atum/launch",
+            "return_paths": [
+              "/atum/callback"
+            ]
+          },
+          "transport": "bot_api",
+          "surface": {
+            "panel_menu": [
+              {
+                "id": "chat",
+                "label_vi": "Trò chuyện",
+                "label_en": "Chat",
+                "icon": "chat-circle",
+                "path": "/chat"
+              },
+              {
+                "id": "library",
+                "label_vi": "Thư viện",
+                "label_en": "Library",
+                "icon": "book-open-text",
+                "path": "/library",
+                "ios_route": {
+                  "id": "library-reader",
+                  "path": "/reader/library"
+                }
+              },
+              {
+                "id": "account",
+                "label_vi": "Tài khoản",
+                "label_en": "Account",
+                "icon": "user-circle",
+                "path": "/account"
+              },
+              {
+                "id": "settings",
+                "label_vi": "Cài đặt",
+                "label_en": "Settings",
+                "icon": "gear",
+                "path": "/settings"
+              }
+            ],
+            "composer_actions": [
+              {
+                "id": "library",
+                "label_vi": "Thư viện",
+                "label_en": "Library",
+                "icon": "book-open-text",
+                "path": "/library",
+                "ios_route": {
+                  "id": "library-reader",
+                  "path": "/reader/library"
+                }
+              }
+            ],
+            "chat_chips": true,
+            "ios_non_commerce_route_ids": [
+              "chat",
+              "library-reader",
+              "account",
+              "settings"
+            ],
+            "starter_chips": [
+              {
+                "id": "open_library",
+                "label": {
+                  "vi": "Mở thư viện",
+                  "en": "Open library"
+                },
+                "icon": "book-open-text",
+                "action": {
+                  "kind": "route",
+                  "route_id": "library-reader"
+                }
+              }
+            ],
+            "manage": {
+              "account_route_id": "account",
+              "settings_route_id": "settings"
+            }
+          },
+          "requests": {
+            "capabilities": [
+              "response.streaming",
+              "panel.embed"
+            ],
+            "memory_categories": [
+              "preference",
+              "fact"
+            ]
+          },
+          "look": {
+            "submission": {
+              "profile": "atum.look-pack/1",
+              "name": {
+                "en": "Harbor",
+                "vi": "Bến Cảng"
+              },
+              "accent": {
+                "light": "#1D625D",
+                "dark": "#68D4C8"
+              },
+              "chat": {
+                "background": {
+                  "light": {
+                    "tone": "light",
+                    "base": "#F1F5F4",
+                    "layers": [
+                      {
+                        "asset": {
+                          "file": "ground.svg"
+                        },
+                        "fit": "tile",
+                        "tile_px": 64,
+                        "position": "center",
+                        "opacity": 0.25
+                      }
+                    ]
+                  },
+                  "dark": {
+                    "tone": "dark",
+                    "base": "#172421",
+                    "layers": []
+                  }
+                },
+                "tokens": null
+              },
+              "start_card": null,
+              "regions": {}
+            },
+            "assets": [
+              {
+                "file": "ground.svg",
+                "sha256": "2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed",
+                "bytes": 193
+              }
+            ]
+          }
+        },
+        "manifest": {
+          "profile": "atum.app-submission-bundle/2",
+          "bundle_id": "cea095bb604f5ffdd96df1a9d6a566c3c6950cabba605d53fe87272f67b40f72",
+          "submission_digest": "db47fe794fa027fb4aa8fe19cb818ec9383b28b948363618de1b3c4177c938f8",
+          "submission_sha256": "82ba99aeecab110a2e17556ee375acac2a5644fc468bdc62c0952fbb50ec788b",
+          "app_revision": "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b",
+          "files": [
+            {
+              "path": "atum/app.json",
+              "sha256": "0d08ec6650835ca18aaaeb37dbea1bb50994fc5c722d34e426bea4a8bff888f2",
+              "bytes": 56
+            },
+            {
+              "path": "atum/look/ground.svg",
+              "sha256": "2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed",
+              "bytes": 193
+            },
+            {
+              "path": "atum/look/submission.json",
+              "sha256": "b17a99fc90439cfa9f304ed8c603c6ad2f5d7cd32dc9718aa6b87017663661f4",
+              "bytes": 68
+            },
+            {
+              "path": "atum/surface.json",
+              "sha256": "b2216c68993fa25b7418c6de3b9a6a894ad54e287b19fbb4441f537f38177da5",
+              "bytes": 60
+            }
+          ],
+          "assets": [
+            {
+              "file": "ground.svg",
+              "path": "assets/ground.svg",
+              "sha256": "2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed",
+              "bytes": 193
+            },
+            {
+              "file": "icon.png",
+              "path": "assets/icon.png",
+              "sha256": "ef139a6331baef8f92e8a4fca5cb8a96cba0e7b5ac365a99b52e84ffceb3fb34",
+              "bytes": 51
+            }
+          ],
+          "source": {
+            "path": "source.tar",
+            "sha256": "0e299ab313b015d9d41681a508998a8f5809c49f3bb1c8442390ab7eafc0f78b",
+            "bytes": 53
+          },
+          "protocol_installed_tree_sha256": "ce73472b58742bc6f93d38cbe6782fa4e4fcd66eb9870f20e5a6ddba26ebe9b1",
+          "bundle_files": [
+            {
+              "role": "asset",
+              "path": "assets/ground.svg",
+              "sha256": "2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed",
+              "bytes": 193
+            },
+            {
+              "role": "asset",
+              "path": "assets/icon.png",
+              "sha256": "ef139a6331baef8f92e8a4fca5cb8a96cba0e7b5ac365a99b52e84ffceb3fb34",
+              "bytes": 51
+            },
+            {
+              "role": "input",
+              "path": "atum/app.json",
+              "sha256": "0d08ec6650835ca18aaaeb37dbea1bb50994fc5c722d34e426bea4a8bff888f2",
+              "bytes": 56
+            },
+            {
+              "role": "input",
+              "path": "atum/look/ground.svg",
+              "sha256": "2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed",
+              "bytes": 193
+            },
+            {
+              "role": "input",
+              "path": "atum/look/submission.json",
+              "sha256": "b17a99fc90439cfa9f304ed8c603c6ad2f5d7cd32dc9718aa6b87017663661f4",
+              "bytes": 68
+            },
+            {
+              "role": "input",
+              "path": "atum/surface.json",
+              "sha256": "b2216c68993fa25b7418c6de3b9a6a894ad54e287b19fbb4441f537f38177da5",
+              "bytes": 60
+            },
+            {
+              "role": "report",
+              "path": "conformance-report.json",
+              "sha256": "0bedf7576640b088eaae53a323e17b1ba1fe7e3bd1362749b10695b46cbddafe",
+              "bytes": 94
+            },
+            {
+              "role": "source",
+              "path": "source.tar",
+              "sha256": "0e299ab313b015d9d41681a508998a8f5809c49f3bb1c8442390ab7eafc0f78b",
+              "bytes": 53
+            },
+            {
+              "role": "submission",
+              "path": "submission.json",
+              "sha256": "82ba99aeecab110a2e17556ee375acac2a5644fc468bdc62c0952fbb50ec788b",
+              "bytes": 2665
+            }
+          ],
+          "generated_at": "2026-12-14T03:05:00.000Z",
+          "devkit": {
+            "name": "@anka-ventures/expert-atum-devkit",
+            "version": "0.3.0"
+          }
+        },
+        "predecessor_version_id": "7c1e2d3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+        "supersedes_submission_id": "2b9d6c1a-4e5f-4a7b-8c9d-0e1f2a3b4c5d"
+      }
+    },
+    "request_cases": [
+      {
+        "name": "both ids may be null",
+        "base": "first_submission",
+        "valid": true,
+        "ops": [
+          {
+            "op": "set",
+            "path": [
+              "predecessor_version_id"
+            ],
+            "value": null
+          },
+          {
+            "op": "set",
+            "path": [
+              "supersedes_submission_id"
+            ],
+            "value": null
+          }
+        ]
+      },
+      {
+        "name": "an update may keep its predecessor version and name only the superseded submission",
+        "base": "update",
+        "valid": true,
+        "ops": [
+          {
+            "op": "remove",
+            "path": [
+              "predecessor_version_id"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "submission missing",
+        "base": "first_submission",
+        "valid": false,
+        "ops": [
+          {
+            "op": "remove",
+            "path": [
+              "submission"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "malformed nested slug returns validation issues",
+        "base": "first_submission",
+        "valid": false,
+        "ops": [
+          {
+            "op": "set",
+            "path": [
+              "submission",
+              "identity",
+              "requested_slug"
+            ],
+            "value": "a-b"
+          }
+        ]
+      },
+      {
+        "name": "invalid endpoint returns validation issues",
+        "base": "update",
+        "valid": false,
+        "ops": [
+          {
+            "op": "set",
+            "path": [
+              "submission",
+              "endpoints",
+              "launch_path"
+            ],
+            "value": "/a/../b"
+          }
+        ]
+      },
+      {
+        "name": "self-consistent manifest for unrelated submission bytes",
+        "base": "first_submission",
+        "valid": false,
+        "ops": [
+          {
+            "op": "set",
+            "path": [
+              "manifest",
+              "submission_sha256"
+            ],
+            "value": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+          },
+          {
+            "op": "set",
+            "path": [
+              "manifest",
+              "bundle_files",
+              4,
+              "sha256"
+            ],
+            "value": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+          },
+          {
+            "op": "set",
+            "path": [
+              "manifest",
+              "bundle_id"
+            ],
+            "value": "4e717b300e846daa31f9b2b11bdbe49d2d254c7f35ba05e11e01e3eb59d6f70c"
+          }
+        ]
+      },
+      {
+        "name": "wrong submission byte count",
+        "base": "first_submission",
+        "valid": false,
+        "ops": [
+          {
+            "op": "set",
+            "path": [
+              "manifest",
+              "bundle_files",
+              4,
+              "bytes"
+            ],
+            "value": 1
+          }
+        ]
+      },
+      {
+        "name": "manifest missing",
+        "base": "first_submission",
+        "valid": false,
+        "ops": [
+          {
+            "op": "remove",
+            "path": [
+              "manifest"
+            ]
+          }
+        ]
+      },
+      {
+        "name": "manifest sent as text",
+        "base": "first_submission",
+        "valid": false,
+        "ops": [
+          {
+            "op": "set",
+            "path": [
+              "manifest"
+            ],
+            "value": "{\"app_revision\":\"3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d\",\"assets\":[{\"bytes\":50,\"file\":\"icon.png\",\"path\":\"assets/icon.png\",\"sha256\":\"1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634\"}],\"bundle_files\":[{\"bytes\":50,\"path\":\"assets/icon.png\",\"role\":\"asset\",\"sha256\":\"1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634\"},{\"bytes\":55,\"path\":\"atum/app.json\",\"role\":\"input\",\"sha256\":\"d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c\"},{\"bytes\":93,\"path\":\"conformance-report.json\",\"role\":\"report\",\"sha256\":\"bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f\"},{\"bytes\":52,\"path\":\"source.tar\",\"role\":\"source\",\"sha256\":\"97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec\"},{\"bytes\":806,\"path\":\"submission.json\",\"role\":\"submission\",\"sha256\":\"b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb\"}],\"bundle_id\":\"d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc\",\"devkit\":{\"name\":\"@anka-ventures/expert-atum-devkit\",\"version\":\"0.3.0\"},\"files\":[{\"bytes\":55,\"path\":\"atum/app.json\",\"sha256\":\"d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c\"}],\"generated_at\":\"2026-12-14T03:00:00.000Z\",\"profile\":\"atum.app-submission-bundle/2\",\"protocol_installed_tree_sha256\":\"ce73472b58742bc6f93d38cbe6782fa4e4fcd66eb9870f20e5a6ddba26ebe9b1\",\"source\":{\"bytes\":52,\"path\":\"source.tar\",\"sha256\":\"97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec\"},\"submission_digest\":\"1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147\",\"submission_sha256\":\"b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb\"}\n"
+          }
+        ]
+      },
+      {
+        "name": "unknown envelope key",
+        "base": "first_submission",
+        "valid": false,
+        "ops": [
+          {
+            "op": "set",
+            "path": [
+              "developer"
+            ],
+            "value": "someone-else"
+          }
+        ]
+      },
+      {
+        "name": "claimed bundle_id beside the manifest",
+        "base": "first_submission",
+        "valid": false,
+        "ops": [
+          {
+            "op": "set",
+            "path": [
+              "bundle_id"
+            ],
+            "value": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc"
+          }
+        ]
+      },
+      {
+        "name": "predecessor_version_id that is not a UUID",
+        "base": "update",
+        "valid": false,
+        "ops": [
+          {
+            "op": "set",
+            "path": [
+              "predecessor_version_id"
+            ],
+            "value": "v1"
+          }
+        ]
+      },
+      {
+        "name": "supersedes_submission_id that is not a UUID",
+        "base": "update",
+        "valid": false,
+        "ops": [
+          {
+            "op": "set",
+            "path": [
+              "supersedes_submission_id"
+            ],
+            "value": "latest"
+          }
+        ]
+      },
+      {
+        "name": "manifest of another submission",
+        "base": "first_submission",
+        "valid": false,
+        "ops": [
+          {
+            "op": "set",
+            "path": [
+              "manifest"
+            ],
+            "value": {
+              "profile": "atum.app-submission-bundle/2",
+              "bundle_id": "cea095bb604f5ffdd96df1a9d6a566c3c6950cabba605d53fe87272f67b40f72",
+              "submission_digest": "db47fe794fa027fb4aa8fe19cb818ec9383b28b948363618de1b3c4177c938f8",
+              "submission_sha256": "82ba99aeecab110a2e17556ee375acac2a5644fc468bdc62c0952fbb50ec788b",
+              "app_revision": "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b",
+              "files": [
+                {
+                  "path": "atum/app.json",
+                  "sha256": "0d08ec6650835ca18aaaeb37dbea1bb50994fc5c722d34e426bea4a8bff888f2",
+                  "bytes": 56
+                },
+                {
+                  "path": "atum/look/ground.svg",
+                  "sha256": "2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed",
+                  "bytes": 193
+                },
+                {
+                  "path": "atum/look/submission.json",
+                  "sha256": "b17a99fc90439cfa9f304ed8c603c6ad2f5d7cd32dc9718aa6b87017663661f4",
+                  "bytes": 68
+                },
+                {
+                  "path": "atum/surface.json",
+                  "sha256": "b2216c68993fa25b7418c6de3b9a6a894ad54e287b19fbb4441f537f38177da5",
+                  "bytes": 60
+                }
+              ],
+              "assets": [
+                {
+                  "file": "ground.svg",
+                  "path": "assets/ground.svg",
+                  "sha256": "2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed",
+                  "bytes": 193
+                },
+                {
+                  "file": "icon.png",
+                  "path": "assets/icon.png",
+                  "sha256": "ef139a6331baef8f92e8a4fca5cb8a96cba0e7b5ac365a99b52e84ffceb3fb34",
+                  "bytes": 51
+                }
+              ],
+              "source": {
+                "path": "source.tar",
+                "sha256": "0e299ab313b015d9d41681a508998a8f5809c49f3bb1c8442390ab7eafc0f78b",
+                "bytes": 53
+              },
+              "protocol_installed_tree_sha256": "ce73472b58742bc6f93d38cbe6782fa4e4fcd66eb9870f20e5a6ddba26ebe9b1",
+              "bundle_files": [
+                {
+                  "role": "asset",
+                  "path": "assets/ground.svg",
+                  "sha256": "2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed",
+                  "bytes": 193
+                },
+                {
+                  "role": "asset",
+                  "path": "assets/icon.png",
+                  "sha256": "ef139a6331baef8f92e8a4fca5cb8a96cba0e7b5ac365a99b52e84ffceb3fb34",
+                  "bytes": 51
+                },
+                {
+                  "role": "input",
+                  "path": "atum/app.json",
+                  "sha256": "0d08ec6650835ca18aaaeb37dbea1bb50994fc5c722d34e426bea4a8bff888f2",
+                  "bytes": 56
+                },
+                {
+                  "role": "input",
+                  "path": "atum/look/ground.svg",
+                  "sha256": "2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed",
+                  "bytes": 193
+                },
+                {
+                  "role": "input",
+                  "path": "atum/look/submission.json",
+                  "sha256": "b17a99fc90439cfa9f304ed8c603c6ad2f5d7cd32dc9718aa6b87017663661f4",
+                  "bytes": 68
+                },
+                {
+                  "role": "input",
+                  "path": "atum/surface.json",
+                  "sha256": "b2216c68993fa25b7418c6de3b9a6a894ad54e287b19fbb4441f537f38177da5",
+                  "bytes": 60
+                },
+                {
+                  "role": "report",
+                  "path": "conformance-report.json",
+                  "sha256": "0bedf7576640b088eaae53a323e17b1ba1fe7e3bd1362749b10695b46cbddafe",
+                  "bytes": 94
+                },
+                {
+                  "role": "source",
+                  "path": "source.tar",
+                  "sha256": "0e299ab313b015d9d41681a508998a8f5809c49f3bb1c8442390ab7eafc0f78b",
+                  "bytes": 53
+                },
+                {
+                  "role": "submission",
+                  "path": "submission.json",
+                  "sha256": "82ba99aeecab110a2e17556ee375acac2a5644fc468bdc62c0952fbb50ec788b",
+                  "bytes": 2665
+                }
+              ],
+              "generated_at": "2026-12-14T03:05:00.000Z",
+              "devkit": {
+                "name": "@anka-ventures/expert-atum-devkit",
+                "version": "0.3.0"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "manifest for another app_revision",
+        "base": "first_submission",
+        "valid": false,
+        "ops": [
+          {
+            "op": "set",
+            "path": [
+              "submission",
+              "app_revision"
+            ],
+            "value": "0000000000000000000000000000000000000000"
+          }
+        ]
+      },
+      {
+        "name": "submission edited after the manifest was written",
+        "base": "first_submission",
+        "valid": false,
+        "ops": [
+          {
+            "op": "set",
+            "path": [
+              "submission",
+              "identity",
+              "name"
+            ],
+            "value": "Lotus Pro"
+          }
+        ]
+      },
+      {
+        "name": "icon hash that the manifest does not carry",
+        "base": "first_submission",
+        "valid": false,
+        "ops": [
+          {
+            "op": "set",
+            "path": [
+              "submission",
+              "identity",
+              "icon",
+              "sha256"
+            ],
+            "value": "9999999999999999999999999999999999999999999999999999999999999999"
+          }
+        ]
+      },
+      {
+        "name": "manifest with a claimed bundle_id",
+        "base": "first_submission",
+        "valid": false,
+        "ops": [
+          {
+            "op": "set",
+            "path": [
+              "manifest",
+              "bundle_id"
+            ],
+            "value": "0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ]
+      },
+      {
+        "name": "manifest that omits a required file",
+        "base": "first_submission",
+        "valid": false,
+        "ops": [
+          {
+            "op": "remove",
+            "path": [
+              "manifest",
+              "bundle_files",
+              3
+            ]
+          }
+        ]
+      },
+      {
+        "name": "/1 submission in the envelope",
+        "base": "first_submission",
+        "valid": false,
+        "ops": [
+          {
+            "op": "set",
+            "path": [
+              "submission",
+              "profile"
+            ],
+            "value": "atum.app-submission/1"
+          }
+        ]
+      }
+    ],
+    "responses": [
+      {
+        "name": "first begin",
+        "status": 201,
+        "body": {
+          "submission": {
+            "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "state": "uploading",
+            "origin": "https://lotus.atum-app.example",
+            "requested_slug": "lotus",
+            "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+            "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+            "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+            "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "predecessor_version_id": null,
+            "supersedes_submission_id": null,
+            "files": [
+              {
+                "role": "manifest",
+                "path": "MANIFEST.json",
+                "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+                "bytes": 1622,
+                "storage_state": "expected"
+              },
+              {
+                "role": "asset",
+                "path": "assets/icon.png",
+                "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+                "bytes": 50,
+                "storage_state": "expected"
+              },
+              {
+                "role": "input",
+                "path": "atum/app.json",
+                "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+                "bytes": 55,
+                "storage_state": "expected"
+              },
+              {
+                "role": "report",
+                "path": "conformance-report.json",
+                "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+                "bytes": 93,
+                "storage_state": "expected"
+              },
+              {
+                "role": "source",
+                "path": "source.tar",
+                "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+                "bytes": 52,
+                "storage_state": "expected"
+              },
+              {
+                "role": "submission",
+                "path": "submission.json",
+                "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+                "bytes": 806,
+                "storage_state": "expected"
+              }
+            ],
+            "domain_proof": null,
+            "decision": null,
+            "problems": [],
+            "withdrawal_requested_at": null,
+            "begun_at": "2026-12-14T03:10:00.000Z",
+            "received_at": null,
+            "state_changed_at": "2026-12-14T03:10:00.000Z"
+          }
+        }
+      },
+      {
+        "name": "retry of the same bundle returns the open submission",
+        "status": 200,
+        "body": {
+          "submission": {
+            "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "state": "uploading",
+            "origin": "https://lotus.atum-app.example",
+            "requested_slug": "lotus",
+            "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+            "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+            "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+            "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "predecessor_version_id": null,
+            "supersedes_submission_id": null,
+            "files": [
+              {
+                "role": "manifest",
+                "path": "MANIFEST.json",
+                "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+                "bytes": 1622,
+                "storage_state": "stored"
+              },
+              {
+                "role": "asset",
+                "path": "assets/icon.png",
+                "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+                "bytes": 50,
+                "storage_state": "missing"
+              },
+              {
+                "role": "input",
+                "path": "atum/app.json",
+                "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+                "bytes": 55,
+                "storage_state": "stored"
+              },
+              {
+                "role": "report",
+                "path": "conformance-report.json",
+                "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+                "bytes": 93,
+                "storage_state": "stored"
+              },
+              {
+                "role": "source",
+                "path": "source.tar",
+                "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+                "bytes": 52,
+                "storage_state": "expected"
+              },
+              {
+                "role": "submission",
+                "path": "submission.json",
+                "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+                "bytes": 806,
+                "storage_state": "stored"
+              }
+            ],
+            "domain_proof": null,
+            "decision": null,
+            "problems": [],
+            "withdrawal_requested_at": null,
+            "begun_at": "2026-12-14T03:10:00.000Z",
+            "received_at": null,
+            "state_changed_at": "2026-12-14T03:10:00.000Z"
+          }
+        }
+      },
+      {
+        "name": "update of an accepted origin",
+        "status": 201,
+        "body": {
+          "submission": {
+            "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "state": "uploading",
+            "origin": "https://harbor.atum-app.example",
+            "requested_slug": "harbor",
+            "app_revision": "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b",
+            "submission_digest": "db47fe794fa027fb4aa8fe19cb818ec9383b28b948363618de1b3c4177c938f8",
+            "bundle_id": "cea095bb604f5ffdd96df1a9d6a566c3c6950cabba605d53fe87272f67b40f72",
+            "manifest_sha256": "6269d0e30f6d13bdf443a6e6dee2e955e14d33fd50b5d2a3c88671ed63563a34",
+            "predecessor_version_id": "7c1e2d3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+            "supersedes_submission_id": "2b9d6c1a-4e5f-4a7b-8c9d-0e1f2a3b4c5d",
+            "files": [
+              {
+                "role": "manifest",
+                "path": "MANIFEST.json",
+                "sha256": "6269d0e30f6d13bdf443a6e6dee2e955e14d33fd50b5d2a3c88671ed63563a34",
+                "bytes": 2657,
+                "storage_state": "expected"
+              },
+              {
+                "role": "asset",
+                "path": "assets/ground.svg",
+                "sha256": "2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed",
+                "bytes": 193,
+                "storage_state": "expected"
+              },
+              {
+                "role": "asset",
+                "path": "assets/icon.png",
+                "sha256": "ef139a6331baef8f92e8a4fca5cb8a96cba0e7b5ac365a99b52e84ffceb3fb34",
+                "bytes": 51,
+                "storage_state": "expected"
+              },
+              {
+                "role": "input",
+                "path": "atum/app.json",
+                "sha256": "0d08ec6650835ca18aaaeb37dbea1bb50994fc5c722d34e426bea4a8bff888f2",
+                "bytes": 56,
+                "storage_state": "expected"
+              },
+              {
+                "role": "input",
+                "path": "atum/look/ground.svg",
+                "sha256": "2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed",
+                "bytes": 193,
+                "storage_state": "expected"
+              },
+              {
+                "role": "input",
+                "path": "atum/look/submission.json",
+                "sha256": "b17a99fc90439cfa9f304ed8c603c6ad2f5d7cd32dc9718aa6b87017663661f4",
+                "bytes": 68,
+                "storage_state": "expected"
+              },
+              {
+                "role": "input",
+                "path": "atum/surface.json",
+                "sha256": "b2216c68993fa25b7418c6de3b9a6a894ad54e287b19fbb4441f537f38177da5",
+                "bytes": 60,
+                "storage_state": "expected"
+              },
+              {
+                "role": "report",
+                "path": "conformance-report.json",
+                "sha256": "0bedf7576640b088eaae53a323e17b1ba1fe7e3bd1362749b10695b46cbddafe",
+                "bytes": 94,
+                "storage_state": "expected"
+              },
+              {
+                "role": "source",
+                "path": "source.tar",
+                "sha256": "0e299ab313b015d9d41681a508998a8f5809c49f3bb1c8442390ab7eafc0f78b",
+                "bytes": 53,
+                "storage_state": "expected"
+              },
+              {
+                "role": "submission",
+                "path": "submission.json",
+                "sha256": "82ba99aeecab110a2e17556ee375acac2a5644fc468bdc62c0952fbb50ec788b",
+                "bytes": 2665,
+                "storage_state": "expected"
+              }
+            ],
+            "domain_proof": null,
+            "decision": null,
+            "problems": [],
+            "withdrawal_requested_at": null,
+            "begun_at": "2026-12-14T03:10:00.000Z",
+            "received_at": null,
+            "state_changed_at": "2026-12-14T03:10:00.000Z"
+          }
+        }
+      }
+    ]
+  },
+  "file": {
+    "request": "The body is the file's raw bytes. `{sha256}` is the hash of an expected file; the server recomputes hash and size while streaming.",
+    "responses": [
+      {
+        "name": "icon stored",
+        "status": 200,
+        "body": {
+          "stored": {
+            "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+            "bytes": 50,
+            "paths": [
+              "assets/icon.png"
+            ]
+          },
+          "submission": {
+            "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "state": "uploading",
+            "origin": "https://lotus.atum-app.example",
+            "requested_slug": "lotus",
+            "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+            "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+            "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+            "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "predecessor_version_id": null,
+            "supersedes_submission_id": null,
+            "files": [
+              {
+                "role": "manifest",
+                "path": "MANIFEST.json",
+                "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+                "bytes": 1622,
+                "storage_state": "stored"
+              },
+              {
+                "role": "asset",
+                "path": "assets/icon.png",
+                "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+                "bytes": 50,
+                "storage_state": "stored"
+              },
+              {
+                "role": "input",
+                "path": "atum/app.json",
+                "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+                "bytes": 55,
+                "storage_state": "stored"
+              },
+              {
+                "role": "report",
+                "path": "conformance-report.json",
+                "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+                "bytes": 93,
+                "storage_state": "stored"
+              },
+              {
+                "role": "source",
+                "path": "source.tar",
+                "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+                "bytes": 52,
+                "storage_state": "expected"
+              },
+              {
+                "role": "submission",
+                "path": "submission.json",
+                "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+                "bytes": 806,
+                "storage_state": "stored"
+              }
+            ],
+            "domain_proof": null,
+            "decision": null,
+            "problems": [],
+            "withdrawal_requested_at": null,
+            "begun_at": "2026-12-14T03:10:00.000Z",
+            "received_at": null,
+            "state_changed_at": "2026-12-14T03:10:00.000Z"
+          }
+        }
+      }
+    ]
+  },
+  "complete": {
+    "requests": [
+      {
+        "name": "empty object",
+        "valid": true,
+        "body": {}
+      },
+      {
+        "name": "any key",
+        "valid": false,
+        "body": {
+          "force": true
+        }
+      }
+    ],
+    "responses": [
+      {
+        "name": "every file stored",
+        "status": 200,
+        "body": {
+          "submission": {
+            "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "state": "received",
+            "origin": "https://lotus.atum-app.example",
+            "requested_slug": "lotus",
+            "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+            "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+            "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+            "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "predecessor_version_id": null,
+            "supersedes_submission_id": null,
+            "files": [
+              {
+                "role": "manifest",
+                "path": "MANIFEST.json",
+                "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+                "bytes": 1622,
+                "storage_state": "stored"
+              },
+              {
+                "role": "asset",
+                "path": "assets/icon.png",
+                "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+                "bytes": 50,
+                "storage_state": "stored"
+              },
+              {
+                "role": "input",
+                "path": "atum/app.json",
+                "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+                "bytes": 55,
+                "storage_state": "stored"
+              },
+              {
+                "role": "report",
+                "path": "conformance-report.json",
+                "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+                "bytes": 93,
+                "storage_state": "stored"
+              },
+              {
+                "role": "source",
+                "path": "source.tar",
+                "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+                "bytes": 52,
+                "storage_state": "stored"
+              },
+              {
+                "role": "submission",
+                "path": "submission.json",
+                "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+                "bytes": 806,
+                "storage_state": "stored"
+              }
+            ],
+            "domain_proof": null,
+            "decision": null,
+            "problems": [],
+            "withdrawal_requested_at": null,
+            "begun_at": "2026-12-14T03:10:00.000Z",
+            "received_at": "2026-12-14T03:12:00.000Z",
+            "state_changed_at": "2026-12-14T03:12:00.000Z"
+          }
+        }
+      }
+    ]
+  },
+  "status": {
+    "responses": [
+      {
+        "name": "uploading with files still expected or missing",
+        "status": 200,
+        "body": {
+          "submission": {
+            "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "state": "uploading",
+            "origin": "https://lotus.atum-app.example",
+            "requested_slug": "lotus",
+            "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+            "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+            "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+            "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "predecessor_version_id": null,
+            "supersedes_submission_id": null,
+            "files": [
+              {
+                "role": "manifest",
+                "path": "MANIFEST.json",
+                "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+                "bytes": 1622,
+                "storage_state": "stored"
+              },
+              {
+                "role": "asset",
+                "path": "assets/icon.png",
+                "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+                "bytes": 50,
+                "storage_state": "missing"
+              },
+              {
+                "role": "input",
+                "path": "atum/app.json",
+                "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+                "bytes": 55,
+                "storage_state": "stored"
+              },
+              {
+                "role": "report",
+                "path": "conformance-report.json",
+                "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+                "bytes": 93,
+                "storage_state": "stored"
+              },
+              {
+                "role": "source",
+                "path": "source.tar",
+                "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+                "bytes": 52,
+                "storage_state": "expected"
+              },
+              {
+                "role": "submission",
+                "path": "submission.json",
+                "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+                "bytes": 806,
+                "storage_state": "stored"
+              }
+            ],
+            "domain_proof": null,
+            "decision": null,
+            "problems": [],
+            "withdrawal_requested_at": null,
+            "begun_at": "2026-12-14T03:10:00.000Z",
+            "received_at": null,
+            "state_changed_at": "2026-12-14T03:10:00.000Z"
+          }
+        }
+      },
+      {
+        "name": "awaiting domain proof",
+        "status": 200,
+        "body": {
+          "submission": {
+            "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "state": "awaiting_domain_proof",
+            "origin": "https://lotus.atum-app.example",
+            "requested_slug": "lotus",
+            "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+            "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+            "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+            "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "predecessor_version_id": null,
+            "supersedes_submission_id": null,
+            "files": [
+              {
+                "role": "manifest",
+                "path": "MANIFEST.json",
+                "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+                "bytes": 1622,
+                "storage_state": "stored"
+              },
+              {
+                "role": "asset",
+                "path": "assets/icon.png",
+                "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+                "bytes": 50,
+                "storage_state": "stored"
+              },
+              {
+                "role": "input",
+                "path": "atum/app.json",
+                "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+                "bytes": 55,
+                "storage_state": "stored"
+              },
+              {
+                "role": "report",
+                "path": "conformance-report.json",
+                "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+                "bytes": 93,
+                "storage_state": "stored"
+              },
+              {
+                "role": "source",
+                "path": "source.tar",
+                "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+                "bytes": 52,
+                "storage_state": "stored"
+              },
+              {
+                "role": "submission",
+                "path": "submission.json",
+                "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+                "bytes": 806,
+                "storage_state": "stored"
+              }
+            ],
+            "domain_proof": {
+              "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+              "expires_at": "2026-12-14T03:43:00.000Z",
+              "attempts_remaining": 10,
+              "proven_at": null
+            },
+            "decision": null,
+            "problems": [],
+            "withdrawal_requested_at": null,
+            "begun_at": "2026-12-14T03:10:00.000Z",
+            "received_at": "2026-12-14T03:12:00.000Z",
+            "state_changed_at": "2026-12-14T03:13:00.000Z"
+          }
+        }
+      },
+      {
+        "name": "pending review",
+        "status": 200,
+        "body": {
+          "submission": {
+            "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "state": "pending_review",
+            "origin": "https://lotus.atum-app.example",
+            "requested_slug": "lotus",
+            "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+            "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+            "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+            "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "predecessor_version_id": null,
+            "supersedes_submission_id": null,
+            "files": [
+              {
+                "role": "manifest",
+                "path": "MANIFEST.json",
+                "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+                "bytes": 1622,
+                "storage_state": "stored"
+              },
+              {
+                "role": "asset",
+                "path": "assets/icon.png",
+                "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+                "bytes": 50,
+                "storage_state": "stored"
+              },
+              {
+                "role": "input",
+                "path": "atum/app.json",
+                "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+                "bytes": 55,
+                "storage_state": "stored"
+              },
+              {
+                "role": "report",
+                "path": "conformance-report.json",
+                "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+                "bytes": 93,
+                "storage_state": "stored"
+              },
+              {
+                "role": "source",
+                "path": "source.tar",
+                "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+                "bytes": 52,
+                "storage_state": "stored"
+              },
+              {
+                "role": "submission",
+                "path": "submission.json",
+                "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+                "bytes": 806,
+                "storage_state": "stored"
+              }
+            ],
+            "domain_proof": {
+              "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+              "expires_at": null,
+              "attempts_remaining": 9,
+              "proven_at": "2026-12-14T03:20:00.000Z"
+            },
+            "decision": null,
+            "problems": [],
+            "withdrawal_requested_at": null,
+            "begun_at": "2026-12-14T03:10:00.000Z",
+            "received_at": "2026-12-14T03:12:00.000Z",
+            "state_changed_at": "2026-12-14T03:20:00.000Z"
+          }
+        }
+      },
+      {
+        "name": "accepted",
+        "status": 200,
+        "body": {
+          "submission": {
+            "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "state": "accepted",
+            "origin": "https://lotus.atum-app.example",
+            "requested_slug": "lotus",
+            "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+            "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+            "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+            "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "predecessor_version_id": null,
+            "supersedes_submission_id": null,
+            "files": [
+              {
+                "role": "manifest",
+                "path": "MANIFEST.json",
+                "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+                "bytes": 1622,
+                "storage_state": "stored"
+              },
+              {
+                "role": "asset",
+                "path": "assets/icon.png",
+                "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+                "bytes": 50,
+                "storage_state": "stored"
+              },
+              {
+                "role": "input",
+                "path": "atum/app.json",
+                "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+                "bytes": 55,
+                "storage_state": "stored"
+              },
+              {
+                "role": "report",
+                "path": "conformance-report.json",
+                "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+                "bytes": 93,
+                "storage_state": "stored"
+              },
+              {
+                "role": "source",
+                "path": "source.tar",
+                "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+                "bytes": 52,
+                "storage_state": "stored"
+              },
+              {
+                "role": "submission",
+                "path": "submission.json",
+                "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+                "bytes": 806,
+                "storage_state": "stored"
+              }
+            ],
+            "domain_proof": {
+              "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+              "expires_at": null,
+              "attempts_remaining": 9,
+              "proven_at": "2026-12-14T03:20:00.000Z"
+            },
+            "decision": {
+              "decision": "accept",
+              "reason": null,
+              "decided_at": "2026-12-14T05:00:00.000Z"
+            },
+            "problems": [],
+            "withdrawal_requested_at": null,
+            "begun_at": "2026-12-14T03:10:00.000Z",
+            "received_at": "2026-12-14T03:12:00.000Z",
+            "state_changed_at": "2026-12-14T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "name": "staged",
+        "status": 200,
+        "body": {
+          "submission": {
+            "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "state": "staged",
+            "origin": "https://lotus.atum-app.example",
+            "requested_slug": "lotus",
+            "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+            "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+            "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+            "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "predecessor_version_id": null,
+            "supersedes_submission_id": null,
+            "files": [
+              {
+                "role": "manifest",
+                "path": "MANIFEST.json",
+                "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+                "bytes": 1622,
+                "storage_state": "stored"
+              },
+              {
+                "role": "asset",
+                "path": "assets/icon.png",
+                "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+                "bytes": 50,
+                "storage_state": "stored"
+              },
+              {
+                "role": "input",
+                "path": "atum/app.json",
+                "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+                "bytes": 55,
+                "storage_state": "stored"
+              },
+              {
+                "role": "report",
+                "path": "conformance-report.json",
+                "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+                "bytes": 93,
+                "storage_state": "stored"
+              },
+              {
+                "role": "source",
+                "path": "source.tar",
+                "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+                "bytes": 52,
+                "storage_state": "stored"
+              },
+              {
+                "role": "submission",
+                "path": "submission.json",
+                "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+                "bytes": 806,
+                "storage_state": "stored"
+              }
+            ],
+            "domain_proof": {
+              "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+              "expires_at": null,
+              "attempts_remaining": 9,
+              "proven_at": "2026-12-14T03:20:00.000Z"
+            },
+            "decision": {
+              "decision": "accept",
+              "reason": null,
+              "decided_at": "2026-12-14T05:00:00.000Z"
+            },
+            "problems": [],
+            "withdrawal_requested_at": null,
+            "begun_at": "2026-12-14T03:10:00.000Z",
+            "received_at": "2026-12-14T03:12:00.000Z",
+            "state_changed_at": "2026-12-14T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "name": "live",
+        "status": 200,
+        "body": {
+          "submission": {
+            "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "state": "live",
+            "origin": "https://lotus.atum-app.example",
+            "requested_slug": "lotus",
+            "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+            "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+            "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+            "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "predecessor_version_id": null,
+            "supersedes_submission_id": null,
+            "files": [
+              {
+                "role": "manifest",
+                "path": "MANIFEST.json",
+                "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+                "bytes": 1622,
+                "storage_state": "stored"
+              },
+              {
+                "role": "asset",
+                "path": "assets/icon.png",
+                "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+                "bytes": 50,
+                "storage_state": "stored"
+              },
+              {
+                "role": "input",
+                "path": "atum/app.json",
+                "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+                "bytes": 55,
+                "storage_state": "stored"
+              },
+              {
+                "role": "report",
+                "path": "conformance-report.json",
+                "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+                "bytes": 93,
+                "storage_state": "stored"
+              },
+              {
+                "role": "source",
+                "path": "source.tar",
+                "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+                "bytes": 52,
+                "storage_state": "stored"
+              },
+              {
+                "role": "submission",
+                "path": "submission.json",
+                "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+                "bytes": 806,
+                "storage_state": "stored"
+              }
+            ],
+            "domain_proof": {
+              "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+              "expires_at": null,
+              "attempts_remaining": 9,
+              "proven_at": "2026-12-14T03:20:00.000Z"
+            },
+            "decision": {
+              "decision": "accept",
+              "reason": null,
+              "decided_at": "2026-12-14T05:00:00.000Z"
+            },
+            "problems": [],
+            "withdrawal_requested_at": null,
+            "begun_at": "2026-12-14T03:10:00.000Z",
+            "received_at": "2026-12-14T03:12:00.000Z",
+            "state_changed_at": "2026-12-14T08:00:00.000Z"
+          }
+        }
+      },
+      {
+        "name": "rolled back",
+        "status": 200,
+        "body": {
+          "submission": {
+            "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "state": "rolled_back",
+            "origin": "https://lotus.atum-app.example",
+            "requested_slug": "lotus",
+            "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+            "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+            "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+            "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "predecessor_version_id": null,
+            "supersedes_submission_id": null,
+            "files": [
+              {
+                "role": "manifest",
+                "path": "MANIFEST.json",
+                "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+                "bytes": 1622,
+                "storage_state": "stored"
+              },
+              {
+                "role": "asset",
+                "path": "assets/icon.png",
+                "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+                "bytes": 50,
+                "storage_state": "stored"
+              },
+              {
+                "role": "input",
+                "path": "atum/app.json",
+                "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+                "bytes": 55,
+                "storage_state": "stored"
+              },
+              {
+                "role": "report",
+                "path": "conformance-report.json",
+                "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+                "bytes": 93,
+                "storage_state": "stored"
+              },
+              {
+                "role": "source",
+                "path": "source.tar",
+                "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+                "bytes": 52,
+                "storage_state": "stored"
+              },
+              {
+                "role": "submission",
+                "path": "submission.json",
+                "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+                "bytes": 806,
+                "storage_state": "stored"
+              }
+            ],
+            "domain_proof": {
+              "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+              "expires_at": null,
+              "attempts_remaining": 9,
+              "proven_at": "2026-12-14T03:20:00.000Z"
+            },
+            "decision": {
+              "decision": "accept",
+              "reason": null,
+              "decided_at": "2026-12-14T05:00:00.000Z"
+            },
+            "problems": [],
+            "withdrawal_requested_at": null,
+            "begun_at": "2026-12-14T03:10:00.000Z",
+            "received_at": "2026-12-14T03:12:00.000Z",
+            "state_changed_at": "2026-12-14T08:00:00.000Z"
+          }
+        }
+      },
+      {
+        "name": "superseded",
+        "status": 200,
+        "body": {
+          "submission": {
+            "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "state": "superseded",
+            "origin": "https://lotus.atum-app.example",
+            "requested_slug": "lotus",
+            "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+            "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+            "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+            "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "predecessor_version_id": null,
+            "supersedes_submission_id": null,
+            "files": [
+              {
+                "role": "manifest",
+                "path": "MANIFEST.json",
+                "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+                "bytes": 1622,
+                "storage_state": "stored"
+              },
+              {
+                "role": "asset",
+                "path": "assets/icon.png",
+                "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+                "bytes": 50,
+                "storage_state": "stored"
+              },
+              {
+                "role": "input",
+                "path": "atum/app.json",
+                "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+                "bytes": 55,
+                "storage_state": "stored"
+              },
+              {
+                "role": "report",
+                "path": "conformance-report.json",
+                "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+                "bytes": 93,
+                "storage_state": "stored"
+              },
+              {
+                "role": "source",
+                "path": "source.tar",
+                "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+                "bytes": 52,
+                "storage_state": "stored"
+              },
+              {
+                "role": "submission",
+                "path": "submission.json",
+                "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+                "bytes": 806,
+                "storage_state": "stored"
+              }
+            ],
+            "domain_proof": {
+              "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+              "expires_at": null,
+              "attempts_remaining": 9,
+              "proven_at": "2026-12-14T03:20:00.000Z"
+            },
+            "decision": {
+              "decision": "accept",
+              "reason": null,
+              "decided_at": "2026-12-14T05:00:00.000Z"
+            },
+            "problems": [],
+            "withdrawal_requested_at": null,
+            "begun_at": "2026-12-14T03:10:00.000Z",
+            "received_at": "2026-12-14T03:12:00.000Z",
+            "state_changed_at": "2026-12-14T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "name": "expired upload",
+        "status": 200,
+        "body": {
+          "submission": {
+            "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "state": "expired",
+            "origin": "https://lotus.atum-app.example",
+            "requested_slug": "lotus",
+            "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+            "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+            "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+            "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "predecessor_version_id": null,
+            "supersedes_submission_id": null,
+            "files": [
+              {
+                "role": "manifest",
+                "path": "MANIFEST.json",
+                "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+                "bytes": 1622,
+                "storage_state": "stored"
+              },
+              {
+                "role": "asset",
+                "path": "assets/icon.png",
+                "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+                "bytes": 50,
+                "storage_state": "missing"
+              },
+              {
+                "role": "input",
+                "path": "atum/app.json",
+                "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+                "bytes": 55,
+                "storage_state": "stored"
+              },
+              {
+                "role": "report",
+                "path": "conformance-report.json",
+                "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+                "bytes": 93,
+                "storage_state": "stored"
+              },
+              {
+                "role": "source",
+                "path": "source.tar",
+                "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+                "bytes": 52,
+                "storage_state": "expected"
+              },
+              {
+                "role": "submission",
+                "path": "submission.json",
+                "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+                "bytes": 806,
+                "storage_state": "stored"
+              }
+            ],
+            "domain_proof": null,
+            "decision": null,
+            "problems": [],
+            "withdrawal_requested_at": null,
+            "begun_at": "2026-12-14T03:10:00.000Z",
+            "received_at": null,
+            "state_changed_at": "2026-12-15T03:11:00.000Z"
+          }
+        }
+      },
+      {
+        "name": "changes requested",
+        "status": 200,
+        "body": {
+          "submission": {
+            "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "state": "changes_requested",
+            "origin": "https://lotus.atum-app.example",
+            "requested_slug": "lotus",
+            "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+            "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+            "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+            "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "predecessor_version_id": null,
+            "supersedes_submission_id": null,
+            "files": [
+              {
+                "role": "manifest",
+                "path": "MANIFEST.json",
+                "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+                "bytes": 1622,
+                "storage_state": "stored"
+              },
+              {
+                "role": "asset",
+                "path": "assets/icon.png",
+                "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+                "bytes": 50,
+                "storage_state": "stored"
+              },
+              {
+                "role": "input",
+                "path": "atum/app.json",
+                "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+                "bytes": 55,
+                "storage_state": "stored"
+              },
+              {
+                "role": "report",
+                "path": "conformance-report.json",
+                "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+                "bytes": 93,
+                "storage_state": "stored"
+              },
+              {
+                "role": "source",
+                "path": "source.tar",
+                "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+                "bytes": 52,
+                "storage_state": "stored"
+              },
+              {
+                "role": "submission",
+                "path": "submission.json",
+                "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+                "bytes": 806,
+                "storage_state": "stored"
+              }
+            ],
+            "domain_proof": {
+              "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+              "expires_at": null,
+              "attempts_remaining": 9,
+              "proven_at": "2026-12-14T03:20:00.000Z"
+            },
+            "decision": {
+              "decision": "request_changes",
+              "reason": "local_conformance_unsupported",
+              "decided_at": "2026-12-14T05:00:00.000Z"
+            },
+            "problems": [],
+            "withdrawal_requested_at": null,
+            "begun_at": "2026-12-14T03:10:00.000Z",
+            "received_at": "2026-12-14T03:12:00.000Z",
+            "state_changed_at": "2026-12-14T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "name": "closed for a storage fault",
+        "status": 200,
+        "body": {
+          "submission": {
+            "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "state": "rejected",
+            "origin": "https://lotus.atum-app.example",
+            "requested_slug": "lotus",
+            "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+            "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+            "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+            "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "predecessor_version_id": null,
+            "supersedes_submission_id": null,
+            "files": [
+              {
+                "role": "manifest",
+                "path": "MANIFEST.json",
+                "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+                "bytes": 1622,
+                "storage_state": "stored"
+              },
+              {
+                "role": "asset",
+                "path": "assets/icon.png",
+                "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+                "bytes": 50,
+                "storage_state": "stored"
+              },
+              {
+                "role": "input",
+                "path": "atum/app.json",
+                "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+                "bytes": 55,
+                "storage_state": "stored"
+              },
+              {
+                "role": "report",
+                "path": "conformance-report.json",
+                "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+                "bytes": 93,
+                "storage_state": "stored"
+              },
+              {
+                "role": "source",
+                "path": "source.tar",
+                "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+                "bytes": 52,
+                "storage_state": "stored"
+              },
+              {
+                "role": "submission",
+                "path": "submission.json",
+                "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+                "bytes": 806,
+                "storage_state": "stored"
+              }
+            ],
+            "domain_proof": {
+              "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+              "expires_at": null,
+              "attempts_remaining": 9,
+              "proven_at": "2026-12-14T03:20:00.000Z"
+            },
+            "decision": {
+              "decision": "reject",
+              "reason": "storage_fault",
+              "decided_at": "2026-12-14T05:00:00.000Z"
+            },
+            "problems": [],
+            "withdrawal_requested_at": null,
+            "begun_at": "2026-12-14T03:10:00.000Z",
+            "received_at": "2026-12-14T03:12:00.000Z",
+            "state_changed_at": "2026-12-14T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "name": "withdrawal requested after live",
+        "status": 200,
+        "body": {
+          "submission": {
+            "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "state": "live",
+            "origin": "https://lotus.atum-app.example",
+            "requested_slug": "lotus",
+            "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+            "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+            "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+            "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "predecessor_version_id": null,
+            "supersedes_submission_id": null,
+            "files": [
+              {
+                "role": "manifest",
+                "path": "MANIFEST.json",
+                "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+                "bytes": 1622,
+                "storage_state": "stored"
+              },
+              {
+                "role": "asset",
+                "path": "assets/icon.png",
+                "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+                "bytes": 50,
+                "storage_state": "stored"
+              },
+              {
+                "role": "input",
+                "path": "atum/app.json",
+                "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+                "bytes": 55,
+                "storage_state": "stored"
+              },
+              {
+                "role": "report",
+                "path": "conformance-report.json",
+                "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+                "bytes": 93,
+                "storage_state": "stored"
+              },
+              {
+                "role": "source",
+                "path": "source.tar",
+                "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+                "bytes": 52,
+                "storage_state": "stored"
+              },
+              {
+                "role": "submission",
+                "path": "submission.json",
+                "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+                "bytes": 806,
+                "storage_state": "stored"
+              }
+            ],
+            "domain_proof": {
+              "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+              "expires_at": null,
+              "attempts_remaining": 9,
+              "proven_at": "2026-12-14T03:20:00.000Z"
+            },
+            "decision": {
+              "decision": "accept",
+              "reason": null,
+              "decided_at": "2026-12-14T05:00:00.000Z"
+            },
+            "problems": [],
+            "withdrawal_requested_at": "2026-12-15T01:00:00.000Z",
+            "begun_at": "2026-12-14T03:10:00.000Z",
+            "received_at": "2026-12-14T03:12:00.000Z",
+            "state_changed_at": "2026-12-14T08:00:00.000Z"
+          }
+        }
+      }
+    ]
+  },
+  "list": {
+    "responses": [
+      {
+        "name": "no submissions",
+        "status": 200,
+        "body": {
+          "submissions": []
+        }
+      },
+      {
+        "name": "two submissions",
+        "status": 200,
+        "body": {
+          "submissions": [
+            {
+              "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+              "state": "pending_review",
+              "origin": "https://lotus.atum-app.example",
+              "requested_slug": "lotus",
+              "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+              "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+              "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+              "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+              "predecessor_version_id": null,
+              "supersedes_submission_id": null,
+              "files": [
+                {
+                  "role": "manifest",
+                  "path": "MANIFEST.json",
+                  "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+                  "bytes": 1622,
+                  "storage_state": "stored"
+                },
+                {
+                  "role": "asset",
+                  "path": "assets/icon.png",
+                  "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+                  "bytes": 50,
+                  "storage_state": "stored"
+                },
+                {
+                  "role": "input",
+                  "path": "atum/app.json",
+                  "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+                  "bytes": 55,
+                  "storage_state": "stored"
+                },
+                {
+                  "role": "report",
+                  "path": "conformance-report.json",
+                  "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+                  "bytes": 93,
+                  "storage_state": "stored"
+                },
+                {
+                  "role": "source",
+                  "path": "source.tar",
+                  "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+                  "bytes": 52,
+                  "storage_state": "stored"
+                },
+                {
+                  "role": "submission",
+                  "path": "submission.json",
+                  "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+                  "bytes": 806,
+                  "storage_state": "stored"
+                }
+              ],
+              "domain_proof": {
+                "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+                "expires_at": null,
+                "attempts_remaining": 9,
+                "proven_at": "2026-12-14T03:20:00.000Z"
+              },
+              "decision": null,
+              "problems": [],
+              "withdrawal_requested_at": null,
+              "begun_at": "2026-12-14T03:10:00.000Z",
+              "received_at": "2026-12-14T03:12:00.000Z",
+              "state_changed_at": "2026-12-14T03:20:00.000Z"
+            },
+            {
+              "id": "1460baaf-ffd4-4d39-9013-eecd6582729e",
+              "state": "uploading",
+              "origin": "https://harbor.atum-app.example",
+              "requested_slug": "harbor",
+              "app_revision": "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b",
+              "submission_digest": "db47fe794fa027fb4aa8fe19cb818ec9383b28b948363618de1b3c4177c938f8",
+              "bundle_id": "cea095bb604f5ffdd96df1a9d6a566c3c6950cabba605d53fe87272f67b40f72",
+              "manifest_sha256": "6269d0e30f6d13bdf443a6e6dee2e955e14d33fd50b5d2a3c88671ed63563a34",
+              "predecessor_version_id": "7c1e2d3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+              "supersedes_submission_id": "2b9d6c1a-4e5f-4a7b-8c9d-0e1f2a3b4c5d",
+              "files": [
+                {
+                  "role": "manifest",
+                  "path": "MANIFEST.json",
+                  "sha256": "6269d0e30f6d13bdf443a6e6dee2e955e14d33fd50b5d2a3c88671ed63563a34",
+                  "bytes": 2657,
+                  "storage_state": "expected"
+                },
+                {
+                  "role": "asset",
+                  "path": "assets/ground.svg",
+                  "sha256": "2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed",
+                  "bytes": 193,
+                  "storage_state": "expected"
+                },
+                {
+                  "role": "asset",
+                  "path": "assets/icon.png",
+                  "sha256": "ef139a6331baef8f92e8a4fca5cb8a96cba0e7b5ac365a99b52e84ffceb3fb34",
+                  "bytes": 51,
+                  "storage_state": "expected"
+                },
+                {
+                  "role": "input",
+                  "path": "atum/app.json",
+                  "sha256": "0d08ec6650835ca18aaaeb37dbea1bb50994fc5c722d34e426bea4a8bff888f2",
+                  "bytes": 56,
+                  "storage_state": "expected"
+                },
+                {
+                  "role": "input",
+                  "path": "atum/look/ground.svg",
+                  "sha256": "2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed",
+                  "bytes": 193,
+                  "storage_state": "expected"
+                },
+                {
+                  "role": "input",
+                  "path": "atum/look/submission.json",
+                  "sha256": "b17a99fc90439cfa9f304ed8c603c6ad2f5d7cd32dc9718aa6b87017663661f4",
+                  "bytes": 68,
+                  "storage_state": "expected"
+                },
+                {
+                  "role": "input",
+                  "path": "atum/surface.json",
+                  "sha256": "b2216c68993fa25b7418c6de3b9a6a894ad54e287b19fbb4441f537f38177da5",
+                  "bytes": 60,
+                  "storage_state": "expected"
+                },
+                {
+                  "role": "report",
+                  "path": "conformance-report.json",
+                  "sha256": "0bedf7576640b088eaae53a323e17b1ba1fe7e3bd1362749b10695b46cbddafe",
+                  "bytes": 94,
+                  "storage_state": "expected"
+                },
+                {
+                  "role": "source",
+                  "path": "source.tar",
+                  "sha256": "0e299ab313b015d9d41681a508998a8f5809c49f3bb1c8442390ab7eafc0f78b",
+                  "bytes": 53,
+                  "storage_state": "expected"
+                },
+                {
+                  "role": "submission",
+                  "path": "submission.json",
+                  "sha256": "82ba99aeecab110a2e17556ee375acac2a5644fc468bdc62c0952fbb50ec788b",
+                  "bytes": 2665,
+                  "storage_state": "expected"
+                }
+              ],
+              "domain_proof": null,
+              "decision": null,
+              "problems": [],
+              "withdrawal_requested_at": null,
+              "begun_at": "2026-12-14T03:10:00.000Z",
+              "received_at": null,
+              "state_changed_at": "2026-12-14T03:10:00.000Z"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "verify_domain": {
+    "requests": [
+      {
+        "name": "check the issued token",
+        "valid": true,
+        "body": {}
+      },
+      {
+        "name": "rotate the token",
+        "valid": true,
+        "body": {
+          "reissue": true
+        }
+      },
+      {
+        "name": "token supplied by the developer",
+        "valid": false,
+        "body": {
+          "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+        }
+      },
+      {
+        "name": "reissue that is not a boolean",
+        "valid": false,
+        "body": {
+          "reissue": "yes"
+        }
+      }
+    ],
+    "responses": [
+      {
+        "name": "token issued, shown once",
+        "status": 200,
+        "body": {
+          "submission": {
+            "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "state": "awaiting_domain_proof",
+            "origin": "https://lotus.atum-app.example",
+            "requested_slug": "lotus",
+            "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+            "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+            "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+            "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "predecessor_version_id": null,
+            "supersedes_submission_id": null,
+            "files": [
+              {
+                "role": "manifest",
+                "path": "MANIFEST.json",
+                "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+                "bytes": 1622,
+                "storage_state": "stored"
+              },
+              {
+                "role": "asset",
+                "path": "assets/icon.png",
+                "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+                "bytes": 50,
+                "storage_state": "stored"
+              },
+              {
+                "role": "input",
+                "path": "atum/app.json",
+                "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+                "bytes": 55,
+                "storage_state": "stored"
+              },
+              {
+                "role": "report",
+                "path": "conformance-report.json",
+                "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+                "bytes": 93,
+                "storage_state": "stored"
+              },
+              {
+                "role": "source",
+                "path": "source.tar",
+                "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+                "bytes": 52,
+                "storage_state": "stored"
+              },
+              {
+                "role": "submission",
+                "path": "submission.json",
+                "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+                "bytes": 806,
+                "storage_state": "stored"
+              }
+            ],
+            "domain_proof": {
+              "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+              "expires_at": "2026-12-14T03:43:00.000Z",
+              "attempts_remaining": 10,
+              "proven_at": null
+            },
+            "decision": null,
+            "problems": [],
+            "withdrawal_requested_at": null,
+            "begun_at": "2026-12-14T03:10:00.000Z",
+            "received_at": "2026-12-14T03:12:00.000Z",
+            "state_changed_at": "2026-12-14T03:13:00.000Z"
+          },
+          "challenge": {
+            "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "token": "ant2dvlLDznvuaUwXU4fOZarcLqZ7H_c4M_oEmok8GQ",
+            "expires_at": "2026-12-14T03:43:00.000Z"
+          }
+        }
+      },
+      {
+        "name": "not yet served",
+        "status": 200,
+        "body": {
+          "submission": {
+            "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "state": "awaiting_domain_proof",
+            "origin": "https://lotus.atum-app.example",
+            "requested_slug": "lotus",
+            "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+            "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+            "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+            "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "predecessor_version_id": null,
+            "supersedes_submission_id": null,
+            "files": [
+              {
+                "role": "manifest",
+                "path": "MANIFEST.json",
+                "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+                "bytes": 1622,
+                "storage_state": "stored"
+              },
+              {
+                "role": "asset",
+                "path": "assets/icon.png",
+                "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+                "bytes": 50,
+                "storage_state": "stored"
+              },
+              {
+                "role": "input",
+                "path": "atum/app.json",
+                "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+                "bytes": 55,
+                "storage_state": "stored"
+              },
+              {
+                "role": "report",
+                "path": "conformance-report.json",
+                "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+                "bytes": 93,
+                "storage_state": "stored"
+              },
+              {
+                "role": "source",
+                "path": "source.tar",
+                "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+                "bytes": 52,
+                "storage_state": "stored"
+              },
+              {
+                "role": "submission",
+                "path": "submission.json",
+                "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+                "bytes": 806,
+                "storage_state": "stored"
+              }
+            ],
+            "domain_proof": {
+              "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+              "expires_at": "2026-12-14T03:43:00.000Z",
+              "attempts_remaining": 9,
+              "proven_at": null
+            },
+            "decision": null,
+            "problems": [],
+            "withdrawal_requested_at": null,
+            "begun_at": "2026-12-14T03:10:00.000Z",
+            "received_at": "2026-12-14T03:12:00.000Z",
+            "state_changed_at": "2026-12-14T03:13:00.000Z"
+          },
+          "challenge": null
+        }
+      },
+      {
+        "name": "proven",
+        "status": 200,
+        "body": {
+          "submission": {
+            "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "state": "pending_review",
+            "origin": "https://lotus.atum-app.example",
+            "requested_slug": "lotus",
+            "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+            "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+            "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+            "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "predecessor_version_id": null,
+            "supersedes_submission_id": null,
+            "files": [
+              {
+                "role": "manifest",
+                "path": "MANIFEST.json",
+                "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+                "bytes": 1622,
+                "storage_state": "stored"
+              },
+              {
+                "role": "asset",
+                "path": "assets/icon.png",
+                "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+                "bytes": 50,
+                "storage_state": "stored"
+              },
+              {
+                "role": "input",
+                "path": "atum/app.json",
+                "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+                "bytes": 55,
+                "storage_state": "stored"
+              },
+              {
+                "role": "report",
+                "path": "conformance-report.json",
+                "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+                "bytes": 93,
+                "storage_state": "stored"
+              },
+              {
+                "role": "source",
+                "path": "source.tar",
+                "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+                "bytes": 52,
+                "storage_state": "stored"
+              },
+              {
+                "role": "submission",
+                "path": "submission.json",
+                "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+                "bytes": 806,
+                "storage_state": "stored"
+              }
+            ],
+            "domain_proof": {
+              "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+              "expires_at": null,
+              "attempts_remaining": 9,
+              "proven_at": "2026-12-14T03:20:00.000Z"
+            },
+            "decision": null,
+            "problems": [],
+            "withdrawal_requested_at": null,
+            "begun_at": "2026-12-14T03:10:00.000Z",
+            "received_at": "2026-12-14T03:12:00.000Z",
+            "state_changed_at": "2026-12-14T03:20:00.000Z"
+          },
+          "challenge": null
+        }
+      }
+    ]
+  },
+  "withdraw": {
+    "requests": [
+      {
+        "name": "empty object",
+        "valid": true,
+        "body": {}
+      },
+      {
+        "name": "any key",
+        "valid": false,
+        "body": {
+          "reason": "changed my mind"
+        }
+      }
+    ],
+    "responses": [
+      {
+        "name": "withdrawn before live",
+        "status": 200,
+        "body": {
+          "submission": {
+            "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "state": "withdrawn",
+            "origin": "https://lotus.atum-app.example",
+            "requested_slug": "lotus",
+            "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+            "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+            "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+            "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "predecessor_version_id": null,
+            "supersedes_submission_id": null,
+            "files": [
+              {
+                "role": "manifest",
+                "path": "MANIFEST.json",
+                "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+                "bytes": 1622,
+                "storage_state": "stored"
+              },
+              {
+                "role": "asset",
+                "path": "assets/icon.png",
+                "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+                "bytes": 50,
+                "storage_state": "stored"
+              },
+              {
+                "role": "input",
+                "path": "atum/app.json",
+                "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+                "bytes": 55,
+                "storage_state": "stored"
+              },
+              {
+                "role": "report",
+                "path": "conformance-report.json",
+                "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+                "bytes": 93,
+                "storage_state": "stored"
+              },
+              {
+                "role": "source",
+                "path": "source.tar",
+                "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+                "bytes": 52,
+                "storage_state": "stored"
+              },
+              {
+                "role": "submission",
+                "path": "submission.json",
+                "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+                "bytes": 806,
+                "storage_state": "stored"
+              }
+            ],
+            "domain_proof": {
+              "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+              "expires_at": null,
+              "attempts_remaining": 9,
+              "proven_at": "2026-12-14T03:20:00.000Z"
+            },
+            "decision": null,
+            "problems": [],
+            "withdrawal_requested_at": null,
+            "begun_at": "2026-12-14T03:10:00.000Z",
+            "received_at": "2026-12-14T03:12:00.000Z",
+            "state_changed_at": "2026-12-14T04:00:00.000Z"
+          }
+        }
+      },
+      {
+        "name": "recorded after live; nothing live changes",
+        "status": 200,
+        "body": {
+          "submission": {
+            "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "state": "live",
+            "origin": "https://lotus.atum-app.example",
+            "requested_slug": "lotus",
+            "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+            "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+            "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+            "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "predecessor_version_id": null,
+            "supersedes_submission_id": null,
+            "files": [
+              {
+                "role": "manifest",
+                "path": "MANIFEST.json",
+                "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+                "bytes": 1622,
+                "storage_state": "stored"
+              },
+              {
+                "role": "asset",
+                "path": "assets/icon.png",
+                "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+                "bytes": 50,
+                "storage_state": "stored"
+              },
+              {
+                "role": "input",
+                "path": "atum/app.json",
+                "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+                "bytes": 55,
+                "storage_state": "stored"
+              },
+              {
+                "role": "report",
+                "path": "conformance-report.json",
+                "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+                "bytes": 93,
+                "storage_state": "stored"
+              },
+              {
+                "role": "source",
+                "path": "source.tar",
+                "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+                "bytes": 52,
+                "storage_state": "stored"
+              },
+              {
+                "role": "submission",
+                "path": "submission.json",
+                "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+                "bytes": 806,
+                "storage_state": "stored"
+              }
+            ],
+            "domain_proof": {
+              "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+              "expires_at": null,
+              "attempts_remaining": 9,
+              "proven_at": "2026-12-14T03:20:00.000Z"
+            },
+            "decision": {
+              "decision": "accept",
+              "reason": null,
+              "decided_at": "2026-12-14T05:00:00.000Z"
+            },
+            "problems": [],
+            "withdrawal_requested_at": "2026-12-15T01:00:00.000Z",
+            "begun_at": "2026-12-14T03:10:00.000Z",
+            "received_at": "2026-12-14T03:12:00.000Z",
+            "state_changed_at": "2026-12-14T08:00:00.000Z"
+          }
+        }
+      }
+    ]
+  },
+  "review": {
+    "requests": [
+      {
+        "name": "accept",
+        "valid": true,
+        "body": {
+          "decision": "accept"
+        }
+      },
+      {
+        "name": "accept with a label",
+        "valid": true,
+        "body": {
+          "decision": "accept",
+          "reason": null,
+          "operator_label": "release desk"
+        }
+      },
+      {
+        "name": "request changes",
+        "valid": true,
+        "body": {
+          "decision": "request_changes",
+          "reason": "local_conformance_unsupported"
+        }
+      },
+      {
+        "name": "close for a storage fault",
+        "valid": true,
+        "body": {
+          "decision": "reject",
+          "reason": "storage_fault"
+        }
+      },
+      {
+        "name": "accept with a reason",
+        "valid": false,
+        "body": {
+          "decision": "accept",
+          "reason": "policy"
+        }
+      },
+      {
+        "name": "reject without a reason",
+        "valid": false,
+        "body": {
+          "decision": "reject"
+        }
+      },
+      {
+        "name": "free-text reason",
+        "valid": false,
+        "body": {
+          "decision": "reject",
+          "reason": "we did not like it"
+        }
+      },
+      {
+        "name": "unknown decision",
+        "valid": false,
+        "body": {
+          "decision": "approve"
+        }
+      },
+      {
+        "name": "actor in the body",
+        "valid": false,
+        "body": {
+          "decision": "accept",
+          "reviewed_by": "someone"
+        }
+      },
+      {
+        "name": "two-character label",
+        "valid": false,
+        "body": {
+          "decision": "accept",
+          "operator_label": "me"
+        }
+      }
+    ],
+    "responses": [
+      {
+        "name": "accepted",
+        "status": 200,
+        "body": {
+          "submission": {
+            "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "state": "accepted",
+            "origin": "https://lotus.atum-app.example",
+            "requested_slug": "lotus",
+            "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+            "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+            "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+            "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "predecessor_version_id": null,
+            "supersedes_submission_id": null,
+            "files": [
+              {
+                "role": "manifest",
+                "path": "MANIFEST.json",
+                "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+                "bytes": 1622,
+                "storage_state": "stored"
+              },
+              {
+                "role": "asset",
+                "path": "assets/icon.png",
+                "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+                "bytes": 50,
+                "storage_state": "stored"
+              },
+              {
+                "role": "input",
+                "path": "atum/app.json",
+                "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+                "bytes": 55,
+                "storage_state": "stored"
+              },
+              {
+                "role": "report",
+                "path": "conformance-report.json",
+                "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+                "bytes": 93,
+                "storage_state": "stored"
+              },
+              {
+                "role": "source",
+                "path": "source.tar",
+                "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+                "bytes": 52,
+                "storage_state": "stored"
+              },
+              {
+                "role": "submission",
+                "path": "submission.json",
+                "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+                "bytes": 806,
+                "storage_state": "stored"
+              }
+            ],
+            "domain_proof": {
+              "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+              "expires_at": null,
+              "attempts_remaining": 9,
+              "proven_at": "2026-12-14T03:20:00.000Z"
+            },
+            "decision": {
+              "decision": "accept",
+              "reason": null,
+              "decided_at": "2026-12-14T05:00:00.000Z"
+            },
+            "problems": [],
+            "withdrawal_requested_at": null,
+            "begun_at": "2026-12-14T03:10:00.000Z",
+            "received_at": "2026-12-14T03:12:00.000Z",
+            "state_changed_at": "2026-12-14T05:00:00.000Z"
+          }
+        }
+      },
+      {
+        "name": "changes requested",
+        "status": 200,
+        "body": {
+          "submission": {
+            "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+            "state": "changes_requested",
+            "origin": "https://lotus.atum-app.example",
+            "requested_slug": "lotus",
+            "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+            "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+            "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+            "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "predecessor_version_id": null,
+            "supersedes_submission_id": null,
+            "files": [
+              {
+                "role": "manifest",
+                "path": "MANIFEST.json",
+                "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+                "bytes": 1622,
+                "storage_state": "stored"
+              },
+              {
+                "role": "asset",
+                "path": "assets/icon.png",
+                "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+                "bytes": 50,
+                "storage_state": "stored"
+              },
+              {
+                "role": "input",
+                "path": "atum/app.json",
+                "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+                "bytes": 55,
+                "storage_state": "stored"
+              },
+              {
+                "role": "report",
+                "path": "conformance-report.json",
+                "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+                "bytes": 93,
+                "storage_state": "stored"
+              },
+              {
+                "role": "source",
+                "path": "source.tar",
+                "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+                "bytes": 52,
+                "storage_state": "stored"
+              },
+              {
+                "role": "submission",
+                "path": "submission.json",
+                "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+                "bytes": 806,
+                "storage_state": "stored"
+              }
+            ],
+            "domain_proof": {
+              "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+              "expires_at": null,
+              "attempts_remaining": 9,
+              "proven_at": "2026-12-14T03:20:00.000Z"
+            },
+            "decision": {
+              "decision": "request_changes",
+              "reason": "local_conformance_unsupported",
+              "decided_at": "2026-12-14T05:00:00.000Z"
+            },
+            "problems": [],
+            "withdrawal_requested_at": null,
+            "begun_at": "2026-12-14T03:10:00.000Z",
+            "received_at": "2026-12-14T03:12:00.000Z",
+            "state_changed_at": "2026-12-14T05:00:00.000Z"
+          }
+        }
+      }
+    ]
+  },
+  "submission_cases": [
+    {
+      "name": "received while files are missing",
+      "valid": false,
+      "value": {
+        "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+        "state": "received",
+        "origin": "https://lotus.atum-app.example",
+        "requested_slug": "lotus",
+        "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+        "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+        "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+        "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+        "predecessor_version_id": null,
+        "supersedes_submission_id": null,
+        "files": [
+          {
+            "role": "manifest",
+            "path": "MANIFEST.json",
+            "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "bytes": 1622,
+            "storage_state": "stored"
+          },
+          {
+            "role": "asset",
+            "path": "assets/icon.png",
+            "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+            "bytes": 50,
+            "storage_state": "missing"
+          },
+          {
+            "role": "input",
+            "path": "atum/app.json",
+            "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+            "bytes": 55,
+            "storage_state": "stored"
+          },
+          {
+            "role": "report",
+            "path": "conformance-report.json",
+            "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+            "bytes": 93,
+            "storage_state": "stored"
+          },
+          {
+            "role": "source",
+            "path": "source.tar",
+            "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+            "bytes": 52,
+            "storage_state": "expected"
+          },
+          {
+            "role": "submission",
+            "path": "submission.json",
+            "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+            "bytes": 806,
+            "storage_state": "stored"
+          }
+        ],
+        "domain_proof": null,
+        "decision": null,
+        "problems": [],
+        "withdrawal_requested_at": null,
+        "begun_at": "2026-12-14T03:10:00.000Z",
+        "received_at": "2026-12-14T03:12:00.000Z",
+        "state_changed_at": "2026-12-14T03:12:00.000Z"
+      }
+    },
+    {
+      "name": "proof before receipt",
+      "valid": false,
+      "value": {
+        "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+        "state": "uploading",
+        "origin": "https://lotus.atum-app.example",
+        "requested_slug": "lotus",
+        "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+        "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+        "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+        "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+        "predecessor_version_id": null,
+        "supersedes_submission_id": null,
+        "files": [
+          {
+            "role": "manifest",
+            "path": "MANIFEST.json",
+            "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "bytes": 1622,
+            "storage_state": "expected"
+          },
+          {
+            "role": "asset",
+            "path": "assets/icon.png",
+            "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+            "bytes": 50,
+            "storage_state": "expected"
+          },
+          {
+            "role": "input",
+            "path": "atum/app.json",
+            "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+            "bytes": 55,
+            "storage_state": "expected"
+          },
+          {
+            "role": "report",
+            "path": "conformance-report.json",
+            "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+            "bytes": 93,
+            "storage_state": "expected"
+          },
+          {
+            "role": "source",
+            "path": "source.tar",
+            "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+            "bytes": 52,
+            "storage_state": "expected"
+          },
+          {
+            "role": "submission",
+            "path": "submission.json",
+            "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+            "bytes": 806,
+            "storage_state": "expected"
+          }
+        ],
+        "domain_proof": {
+          "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+          "expires_at": "2026-12-14T03:43:00.000Z",
+          "attempts_remaining": 10,
+          "proven_at": null
+        },
+        "decision": null,
+        "problems": [],
+        "withdrawal_requested_at": null,
+        "begun_at": "2026-12-14T03:10:00.000Z",
+        "received_at": null,
+        "state_changed_at": "2026-12-14T03:10:00.000Z"
+      }
+    },
+    {
+      "name": "unproven pending review",
+      "valid": false,
+      "value": {
+        "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+        "state": "pending_review",
+        "origin": "https://lotus.atum-app.example",
+        "requested_slug": "lotus",
+        "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+        "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+        "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+        "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+        "predecessor_version_id": null,
+        "supersedes_submission_id": null,
+        "files": [
+          {
+            "role": "manifest",
+            "path": "MANIFEST.json",
+            "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "bytes": 1622,
+            "storage_state": "stored"
+          },
+          {
+            "role": "asset",
+            "path": "assets/icon.png",
+            "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+            "bytes": 50,
+            "storage_state": "stored"
+          },
+          {
+            "role": "input",
+            "path": "atum/app.json",
+            "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+            "bytes": 55,
+            "storage_state": "stored"
+          },
+          {
+            "role": "report",
+            "path": "conformance-report.json",
+            "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+            "bytes": 93,
+            "storage_state": "stored"
+          },
+          {
+            "role": "source",
+            "path": "source.tar",
+            "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+            "bytes": 52,
+            "storage_state": "stored"
+          },
+          {
+            "role": "submission",
+            "path": "submission.json",
+            "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+            "bytes": 806,
+            "storage_state": "stored"
+          }
+        ],
+        "domain_proof": null,
+        "decision": null,
+        "problems": [],
+        "withdrawal_requested_at": null,
+        "begun_at": "2026-12-14T03:10:00.000Z",
+        "received_at": "2026-12-14T03:12:00.000Z",
+        "state_changed_at": "2026-12-14T03:20:00.000Z"
+      }
+    },
+    {
+      "name": "accepted without an acceptance",
+      "valid": false,
+      "value": {
+        "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+        "state": "accepted",
+        "origin": "https://lotus.atum-app.example",
+        "requested_slug": "lotus",
+        "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+        "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+        "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+        "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+        "predecessor_version_id": null,
+        "supersedes_submission_id": null,
+        "files": [
+          {
+            "role": "manifest",
+            "path": "MANIFEST.json",
+            "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "bytes": 1622,
+            "storage_state": "stored"
+          },
+          {
+            "role": "asset",
+            "path": "assets/icon.png",
+            "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+            "bytes": 50,
+            "storage_state": "stored"
+          },
+          {
+            "role": "input",
+            "path": "atum/app.json",
+            "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+            "bytes": 55,
+            "storage_state": "stored"
+          },
+          {
+            "role": "report",
+            "path": "conformance-report.json",
+            "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+            "bytes": 93,
+            "storage_state": "stored"
+          },
+          {
+            "role": "source",
+            "path": "source.tar",
+            "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+            "bytes": 52,
+            "storage_state": "stored"
+          },
+          {
+            "role": "submission",
+            "path": "submission.json",
+            "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+            "bytes": 806,
+            "storage_state": "stored"
+          }
+        ],
+        "domain_proof": {
+          "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+          "expires_at": null,
+          "attempts_remaining": 9,
+          "proven_at": "2026-12-14T03:20:00.000Z"
+        },
+        "decision": null,
+        "problems": [],
+        "withdrawal_requested_at": null,
+        "begun_at": "2026-12-14T03:10:00.000Z",
+        "received_at": "2026-12-14T03:12:00.000Z",
+        "state_changed_at": "2026-12-14T05:00:00.000Z"
+      }
+    },
+    {
+      "name": "manifest hash differs from the frozen file",
+      "valid": false,
+      "value": {
+        "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+        "state": "uploading",
+        "origin": "https://lotus.atum-app.example",
+        "requested_slug": "lotus",
+        "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+        "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+        "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+        "manifest_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "predecessor_version_id": null,
+        "supersedes_submission_id": null,
+        "files": [
+          {
+            "role": "manifest",
+            "path": "MANIFEST.json",
+            "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "bytes": 1622,
+            "storage_state": "expected"
+          },
+          {
+            "role": "asset",
+            "path": "assets/icon.png",
+            "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+            "bytes": 50,
+            "storage_state": "expected"
+          },
+          {
+            "role": "input",
+            "path": "atum/app.json",
+            "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+            "bytes": 55,
+            "storage_state": "expected"
+          },
+          {
+            "role": "report",
+            "path": "conformance-report.json",
+            "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+            "bytes": 93,
+            "storage_state": "expected"
+          },
+          {
+            "role": "source",
+            "path": "source.tar",
+            "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+            "bytes": 52,
+            "storage_state": "expected"
+          },
+          {
+            "role": "submission",
+            "path": "submission.json",
+            "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+            "bytes": 806,
+            "storage_state": "expected"
+          }
+        ],
+        "domain_proof": null,
+        "decision": null,
+        "problems": [],
+        "withdrawal_requested_at": null,
+        "begun_at": "2026-12-14T03:10:00.000Z",
+        "received_at": null,
+        "state_changed_at": "2026-12-14T03:10:00.000Z"
+      }
+    },
+    {
+      "name": "app id in a developer view",
+      "valid": false,
+      "value": {
+        "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+        "state": "pending_review",
+        "origin": "https://lotus.atum-app.example",
+        "requested_slug": "lotus",
+        "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+        "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+        "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+        "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+        "predecessor_version_id": null,
+        "supersedes_submission_id": null,
+        "files": [
+          {
+            "role": "manifest",
+            "path": "MANIFEST.json",
+            "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "bytes": 1622,
+            "storage_state": "stored"
+          },
+          {
+            "role": "asset",
+            "path": "assets/icon.png",
+            "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+            "bytes": 50,
+            "storage_state": "stored"
+          },
+          {
+            "role": "input",
+            "path": "atum/app.json",
+            "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+            "bytes": 55,
+            "storage_state": "stored"
+          },
+          {
+            "role": "report",
+            "path": "conformance-report.json",
+            "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+            "bytes": 93,
+            "storage_state": "stored"
+          },
+          {
+            "role": "source",
+            "path": "source.tar",
+            "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+            "bytes": 52,
+            "storage_state": "stored"
+          },
+          {
+            "role": "submission",
+            "path": "submission.json",
+            "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+            "bytes": 806,
+            "storage_state": "stored"
+          }
+        ],
+        "domain_proof": {
+          "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+          "expires_at": null,
+          "attempts_remaining": 9,
+          "proven_at": "2026-12-14T03:20:00.000Z"
+        },
+        "decision": null,
+        "problems": [],
+        "withdrawal_requested_at": null,
+        "begun_at": "2026-12-14T03:10:00.000Z",
+        "received_at": "2026-12-14T03:12:00.000Z",
+        "state_changed_at": "2026-12-14T03:20:00.000Z",
+        "app_id": "00000000-0000-4000-8000-000000000099"
+      }
+    },
+    {
+      "name": "reviewer in a developer view",
+      "valid": false,
+      "value": {
+        "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+        "state": "accepted",
+        "origin": "https://lotus.atum-app.example",
+        "requested_slug": "lotus",
+        "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+        "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+        "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+        "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+        "predecessor_version_id": null,
+        "supersedes_submission_id": null,
+        "files": [
+          {
+            "role": "manifest",
+            "path": "MANIFEST.json",
+            "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "bytes": 1622,
+            "storage_state": "stored"
+          },
+          {
+            "role": "asset",
+            "path": "assets/icon.png",
+            "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+            "bytes": 50,
+            "storage_state": "stored"
+          },
+          {
+            "role": "input",
+            "path": "atum/app.json",
+            "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+            "bytes": 55,
+            "storage_state": "stored"
+          },
+          {
+            "role": "report",
+            "path": "conformance-report.json",
+            "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+            "bytes": 93,
+            "storage_state": "stored"
+          },
+          {
+            "role": "source",
+            "path": "source.tar",
+            "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+            "bytes": 52,
+            "storage_state": "stored"
+          },
+          {
+            "role": "submission",
+            "path": "submission.json",
+            "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+            "bytes": 806,
+            "storage_state": "stored"
+          }
+        ],
+        "domain_proof": {
+          "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+          "expires_at": null,
+          "attempts_remaining": 9,
+          "proven_at": "2026-12-14T03:20:00.000Z"
+        },
+        "decision": {
+          "decision": "accept",
+          "reason": null,
+          "decided_at": "2026-12-14T05:00:00.000Z"
+        },
+        "problems": [],
+        "withdrawal_requested_at": null,
+        "begun_at": "2026-12-14T03:10:00.000Z",
+        "received_at": "2026-12-14T03:12:00.000Z",
+        "state_changed_at": "2026-12-14T05:00:00.000Z",
+        "reviewed_by": "operator"
+      }
+    },
+    {
+      "name": "assigned slug in a developer view",
+      "valid": false,
+      "value": {
+        "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+        "state": "accepted",
+        "origin": "https://lotus.atum-app.example",
+        "requested_slug": "lotus",
+        "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+        "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+        "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+        "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+        "predecessor_version_id": null,
+        "supersedes_submission_id": null,
+        "files": [
+          {
+            "role": "manifest",
+            "path": "MANIFEST.json",
+            "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "bytes": 1622,
+            "storage_state": "stored"
+          },
+          {
+            "role": "asset",
+            "path": "assets/icon.png",
+            "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+            "bytes": 50,
+            "storage_state": "stored"
+          },
+          {
+            "role": "input",
+            "path": "atum/app.json",
+            "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+            "bytes": 55,
+            "storage_state": "stored"
+          },
+          {
+            "role": "report",
+            "path": "conformance-report.json",
+            "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+            "bytes": 93,
+            "storage_state": "stored"
+          },
+          {
+            "role": "source",
+            "path": "source.tar",
+            "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+            "bytes": 52,
+            "storage_state": "stored"
+          },
+          {
+            "role": "submission",
+            "path": "submission.json",
+            "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+            "bytes": 806,
+            "storage_state": "stored"
+          }
+        ],
+        "domain_proof": {
+          "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+          "expires_at": null,
+          "attempts_remaining": 9,
+          "proven_at": "2026-12-14T03:20:00.000Z"
+        },
+        "decision": {
+          "decision": "accept",
+          "reason": null,
+          "decided_at": "2026-12-14T05:00:00.000Z"
+        },
+        "problems": [],
+        "withdrawal_requested_at": null,
+        "begun_at": "2026-12-14T03:10:00.000Z",
+        "received_at": "2026-12-14T03:12:00.000Z",
+        "state_changed_at": "2026-12-14T05:00:00.000Z",
+        "assigned_slug": "lotus"
+      }
+    },
+    {
+      "name": "token digest in a developer view",
+      "valid": false,
+      "value": {
+        "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+        "state": "awaiting_domain_proof",
+        "origin": "https://lotus.atum-app.example",
+        "requested_slug": "lotus",
+        "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+        "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+        "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+        "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+        "predecessor_version_id": null,
+        "supersedes_submission_id": null,
+        "files": [
+          {
+            "role": "manifest",
+            "path": "MANIFEST.json",
+            "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "bytes": 1622,
+            "storage_state": "stored"
+          },
+          {
+            "role": "asset",
+            "path": "assets/icon.png",
+            "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+            "bytes": 50,
+            "storage_state": "stored"
+          },
+          {
+            "role": "input",
+            "path": "atum/app.json",
+            "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+            "bytes": 55,
+            "storage_state": "stored"
+          },
+          {
+            "role": "report",
+            "path": "conformance-report.json",
+            "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+            "bytes": 93,
+            "storage_state": "stored"
+          },
+          {
+            "role": "source",
+            "path": "source.tar",
+            "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+            "bytes": 52,
+            "storage_state": "stored"
+          },
+          {
+            "role": "submission",
+            "path": "submission.json",
+            "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+            "bytes": 806,
+            "storage_state": "stored"
+          }
+        ],
+        "domain_proof": {
+          "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+          "expires_at": "2026-12-14T03:43:00.000Z",
+          "attempts_remaining": 10,
+          "proven_at": null,
+          "token_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "decision": null,
+        "problems": [],
+        "withdrawal_requested_at": null,
+        "begun_at": "2026-12-14T03:10:00.000Z",
+        "received_at": "2026-12-14T03:12:00.000Z",
+        "state_changed_at": "2026-12-14T03:13:00.000Z"
+      }
+    },
+    {
+      "name": "unknown state",
+      "valid": false,
+      "value": {
+        "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+        "state": "approved",
+        "origin": "https://lotus.atum-app.example",
+        "requested_slug": "lotus",
+        "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+        "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+        "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+        "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+        "predecessor_version_id": null,
+        "supersedes_submission_id": null,
+        "files": [
+          {
+            "role": "manifest",
+            "path": "MANIFEST.json",
+            "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "bytes": 1622,
+            "storage_state": "stored"
+          },
+          {
+            "role": "asset",
+            "path": "assets/icon.png",
+            "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+            "bytes": 50,
+            "storage_state": "stored"
+          },
+          {
+            "role": "input",
+            "path": "atum/app.json",
+            "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+            "bytes": 55,
+            "storage_state": "stored"
+          },
+          {
+            "role": "report",
+            "path": "conformance-report.json",
+            "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+            "bytes": 93,
+            "storage_state": "stored"
+          },
+          {
+            "role": "source",
+            "path": "source.tar",
+            "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+            "bytes": 52,
+            "storage_state": "stored"
+          },
+          {
+            "role": "submission",
+            "path": "submission.json",
+            "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+            "bytes": 806,
+            "storage_state": "stored"
+          }
+        ],
+        "domain_proof": {
+          "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+          "expires_at": null,
+          "attempts_remaining": 9,
+          "proven_at": "2026-12-14T03:20:00.000Z"
+        },
+        "decision": null,
+        "problems": [],
+        "withdrawal_requested_at": null,
+        "begun_at": "2026-12-14T03:10:00.000Z",
+        "received_at": "2026-12-14T03:12:00.000Z",
+        "state_changed_at": "2026-12-14T03:20:00.000Z"
+      }
+    },
+    {
+      "name": "proof path of another submission",
+      "valid": false,
+      "value": {
+        "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+        "state": "awaiting_domain_proof",
+        "origin": "https://lotus.atum-app.example",
+        "requested_slug": "lotus",
+        "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+        "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+        "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+        "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+        "predecessor_version_id": null,
+        "supersedes_submission_id": null,
+        "files": [
+          {
+            "role": "manifest",
+            "path": "MANIFEST.json",
+            "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "bytes": 1622,
+            "storage_state": "stored"
+          },
+          {
+            "role": "asset",
+            "path": "assets/icon.png",
+            "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+            "bytes": 50,
+            "storage_state": "stored"
+          },
+          {
+            "role": "input",
+            "path": "atum/app.json",
+            "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+            "bytes": 55,
+            "storage_state": "stored"
+          },
+          {
+            "role": "report",
+            "path": "conformance-report.json",
+            "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+            "bytes": 93,
+            "storage_state": "stored"
+          },
+          {
+            "role": "source",
+            "path": "source.tar",
+            "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+            "bytes": 52,
+            "storage_state": "stored"
+          },
+          {
+            "role": "submission",
+            "path": "submission.json",
+            "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+            "bytes": 806,
+            "storage_state": "stored"
+          }
+        ],
+        "domain_proof": {
+          "path": "/.well-known/atum-app-verification/2b9d6c1a-4e5f-4a7b-8c9d-0e1f2a3b4c5d",
+          "expires_at": "2026-12-14T03:43:00.000Z",
+          "attempts_remaining": 10,
+          "proven_at": null
+        },
+        "decision": null,
+        "problems": [],
+        "withdrawal_requested_at": null,
+        "begun_at": "2026-12-14T03:10:00.000Z",
+        "received_at": "2026-12-14T03:12:00.000Z",
+        "state_changed_at": "2026-12-14T03:13:00.000Z"
+      }
+    },
+    {
+      "name": "unknown storage state",
+      "valid": false,
+      "value": {
+        "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+        "state": "uploading",
+        "origin": "https://lotus.atum-app.example",
+        "requested_slug": "lotus",
+        "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+        "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+        "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+        "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+        "predecessor_version_id": null,
+        "supersedes_submission_id": null,
+        "files": [
+          {
+            "role": "manifest",
+            "path": "MANIFEST.json",
+            "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "bytes": 1622,
+            "storage_state": "uploaded"
+          },
+          {
+            "role": "asset",
+            "path": "assets/icon.png",
+            "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+            "bytes": 50,
+            "storage_state": "expected"
+          },
+          {
+            "role": "input",
+            "path": "atum/app.json",
+            "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+            "bytes": 55,
+            "storage_state": "expected"
+          },
+          {
+            "role": "report",
+            "path": "conformance-report.json",
+            "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+            "bytes": 93,
+            "storage_state": "expected"
+          },
+          {
+            "role": "source",
+            "path": "source.tar",
+            "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+            "bytes": 52,
+            "storage_state": "expected"
+          },
+          {
+            "role": "submission",
+            "path": "submission.json",
+            "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+            "bytes": 806,
+            "storage_state": "expected"
+          }
+        ],
+        "domain_proof": null,
+        "decision": null,
+        "problems": [],
+        "withdrawal_requested_at": null,
+        "begun_at": "2026-12-14T03:10:00.000Z",
+        "received_at": null,
+        "state_changed_at": "2026-12-14T03:10:00.000Z"
+      }
+    },
+    {
+      "name": "accepted decision carrying a reason",
+      "valid": false,
+      "value": {
+        "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+        "state": "accepted",
+        "origin": "https://lotus.atum-app.example",
+        "requested_slug": "lotus",
+        "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+        "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+        "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+        "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+        "predecessor_version_id": null,
+        "supersedes_submission_id": null,
+        "files": [
+          {
+            "role": "manifest",
+            "path": "MANIFEST.json",
+            "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "bytes": 1622,
+            "storage_state": "stored"
+          },
+          {
+            "role": "asset",
+            "path": "assets/icon.png",
+            "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+            "bytes": 50,
+            "storage_state": "stored"
+          },
+          {
+            "role": "input",
+            "path": "atum/app.json",
+            "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+            "bytes": 55,
+            "storage_state": "stored"
+          },
+          {
+            "role": "report",
+            "path": "conformance-report.json",
+            "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+            "bytes": 93,
+            "storage_state": "stored"
+          },
+          {
+            "role": "source",
+            "path": "source.tar",
+            "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+            "bytes": 52,
+            "storage_state": "stored"
+          },
+          {
+            "role": "submission",
+            "path": "submission.json",
+            "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+            "bytes": 806,
+            "storage_state": "stored"
+          }
+        ],
+        "domain_proof": {
+          "path": "/.well-known/atum-app-verification/5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+          "expires_at": null,
+          "attempts_remaining": 9,
+          "proven_at": "2026-12-14T03:20:00.000Z"
+        },
+        "decision": {
+          "decision": "accept",
+          "reason": "policy",
+          "decided_at": "2026-12-14T05:00:00.000Z"
+        },
+        "problems": [],
+        "withdrawal_requested_at": null,
+        "begun_at": "2026-12-14T03:10:00.000Z",
+        "received_at": "2026-12-14T03:12:00.000Z",
+        "state_changed_at": "2026-12-14T05:00:00.000Z"
+      }
+    },
+    {
+      "name": "ids omitted instead of null",
+      "valid": false,
+      "value": {
+        "id": "5d0c1f0e-7a3b-4c2d-9e1f-0a1b2c3d4e5f",
+        "state": "uploading",
+        "origin": "https://lotus.atum-app.example",
+        "requested_slug": "lotus",
+        "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+        "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+        "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+        "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+        "predecessor_version_id": null,
+        "files": [
+          {
+            "role": "manifest",
+            "path": "MANIFEST.json",
+            "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+            "bytes": 1622,
+            "storage_state": "expected"
+          },
+          {
+            "role": "asset",
+            "path": "assets/icon.png",
+            "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+            "bytes": 50,
+            "storage_state": "expected"
+          },
+          {
+            "role": "input",
+            "path": "atum/app.json",
+            "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+            "bytes": 55,
+            "storage_state": "expected"
+          },
+          {
+            "role": "report",
+            "path": "conformance-report.json",
+            "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+            "bytes": 93,
+            "storage_state": "expected"
+          },
+          {
+            "role": "source",
+            "path": "source.tar",
+            "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+            "bytes": 52,
+            "storage_state": "expected"
+          },
+          {
+            "role": "submission",
+            "path": "submission.json",
+            "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+            "bytes": 806,
+            "storage_state": "expected"
+          }
+        ],
+        "domain_proof": null,
+        "decision": null,
+        "problems": [],
+        "withdrawal_requested_at": null,
+        "begun_at": "2026-12-14T03:10:00.000Z",
+        "received_at": null,
+        "state_changed_at": "2026-12-14T03:10:00.000Z"
+      }
+    }
+  ],
+  "errors": [
+    {
+      "name": "validation failure lists each issue",
+      "status": 422,
+      "valid": true,
+      "body": {
+        "error": "invalid_request",
+        "request_id": "req_01JF3Z7Q2M",
+        "issues": [
+          {
+            "path": "submission.identity.requested_slug",
+            "message": "Invalid string: must match pattern /^[a-z][a-z0-9]{1,31}$/u"
+          }
+        ]
+      }
+    },
+    {
+      "name": "one body for every authentication failure",
+      "status": 401,
+      "valid": true,
+      "body": {
+        "error": "unauthorized",
+        "request_id": "req_01JF3Z7Q2N"
+      }
+    },
+    {
+      "name": "origin owned by another developer",
+      "status": 403,
+      "valid": true,
+      "body": {
+        "error": "origin_owned",
+        "request_id": "req_01JF3Z7Q2P"
+      }
+    },
+    {
+      "name": "unknown or foreign submission",
+      "status": 404,
+      "valid": true,
+      "body": {
+        "error": "not_found",
+        "request_id": "req_01JF3Z7Q2Q"
+      }
+    },
+    {
+      "name": "supersedes_submission_id is not the latest accepted",
+      "status": 409,
+      "valid": true,
+      "body": {
+        "error": "stale_revision",
+        "request_id": "req_01JF3Z7Q2R"
+      }
+    },
+    {
+      "name": "action not allowed in this state",
+      "status": 409,
+      "valid": true,
+      "body": {
+        "error": "invalid_state",
+        "request_id": "req_01JF3Z7Q2S"
+      }
+    },
+    {
+      "name": "complete while files are missing",
+      "status": 409,
+      "valid": true,
+      "body": {
+        "error": "files_incomplete",
+        "request_id": "req_01JF3Z7Q2T",
+        "missing": [
+          {
+            "role": "asset",
+            "path": "assets/icon.png",
+            "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+            "bytes": 50,
+            "storage_state": "missing"
+          },
+          {
+            "role": "source",
+            "path": "source.tar",
+            "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+            "bytes": 52,
+            "storage_state": "expected"
+          }
+        ]
+      }
+    },
+    {
+      "name": "hash that the manifest does not list",
+      "status": 422,
+      "valid": true,
+      "body": {
+        "error": "file_not_expected",
+        "request_id": "req_01JF3Z7Q2U",
+        "issues": [
+          {
+            "path": "sha256",
+            "message": "Unexpected file hash"
+          }
+        ]
+      }
+    },
+    {
+      "name": "bytes that do not match the frozen hash or size",
+      "status": 422,
+      "valid": true,
+      "body": {
+        "error": "file_mismatch",
+        "request_id": "req_01JF3Z7Q2V",
+        "issues": [
+          {
+            "path": "assets/icon.png",
+            "message": "Hash or size mismatch"
+          }
+        ]
+      }
+    },
+    {
+      "name": "validation failure without issues",
+      "status": 422,
+      "valid": false,
+      "body": {
+        "error": "invalid_request",
+        "request_id": "req_01JF3Z7Q33"
+      }
+    },
+    {
+      "name": "body over the limit",
+      "status": 413,
+      "valid": true,
+      "body": {
+        "error": "payload_too_large",
+        "request_id": "req_01JF3Z7Q2W"
+      }
+    },
+    {
+      "name": "budget reached",
+      "status": 429,
+      "valid": true,
+      "body": {
+        "error": "budget_exceeded",
+        "request_id": "req_01JF3Z7Q2X",
+        "retry_after_seconds": 3600
+      }
+    },
+    {
+      "name": "intake cannot write",
+      "status": 503,
+      "valid": true,
+      "body": {
+        "error": "temporarily_unavailable",
+        "request_id": "req_01JF3Z7Q2Y"
+      }
+    },
+    {
+      "name": "budget refusal without a retry time",
+      "status": 429,
+      "valid": false,
+      "body": {
+        "error": "budget_exceeded",
+        "request_id": "req_01JF3Z7Q2Z"
+      }
+    },
+    {
+      "name": "files_incomplete without the list",
+      "status": 409,
+      "valid": false,
+      "body": {
+        "error": "files_incomplete",
+        "request_id": "req_01JF3Z7Q30"
+      }
+    },
+    {
+      "name": "authentication failure that explains itself",
+      "status": 401,
+      "valid": false,
+      "body": {
+        "error": "unauthorized",
+        "request_id": "req_01JF3Z7Q31",
+        "detail": "token expired"
+      }
+    },
+    {
+      "name": "unknown error code",
+      "status": 400,
+      "valid": false,
+      "body": {
+        "error": "bad_request",
+        "request_id": "req_01JF3Z7Q32"
+      }
+    },
+    {
+      "name": "refusal without a request id",
+      "status": 404,
+      "valid": false,
+      "body": {
+        "error": "not_found"
+      }
+    }
+  ]
+}

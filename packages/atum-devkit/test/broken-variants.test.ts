@@ -36,7 +36,7 @@ describe("atum-app verify broken-variant detection (S2 full L2, §5.3 row 15)", 
     const cli = join(repoRoot, "packages", "atum-devkit", "dist", "cli.js");
     run(
       process.execPath,
-      [cli, "init", baseAppDir, "--bootstrap-dir", bootstrapDir, "--slug", "variant-base", "--origin", "https://variant.example.test"],
+      [cli, "init", baseAppDir, "--bootstrap-dir", bootstrapDir, "--slug", "variantbase", "--origin", "https://variant.example.test"],
       repoRoot,
     );
     run("npm", ["ci", "--ignore-scripts"], baseAppDir);

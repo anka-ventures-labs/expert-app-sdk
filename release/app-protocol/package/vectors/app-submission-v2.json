@@ -1,0 +1,2716 @@
+{
+  "version": "atum.app-submission-v2.vectors/1",
+  "profiles": {
+    "submission": "atum.app-submission/2",
+    "bundle": "atum.app-submission-bundle/2"
+  },
+  "format": "Each case applies `ops` in order to a deep copy of the named `base` value. `set` assigns `value` at `path` (creating the last key); `remove` deletes the key or array index at `path`.",
+  "digest": "sha256 over the UTF-8 canonical JSON of the validated document: NFC strings, object keys in ascending code-unit order, no insignificant whitespace.",
+  "file_text": "submission.json and MANIFEST.json are UTF-8 canonical JSON followed by one LF. The file hashes and byte counts include that LF.",
+  "submissions": {
+    "chat_only": {
+      "endpoint_profile": "chat_only",
+      "digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+      "value": {
+        "profile": "atum.app-submission/2",
+        "declared_origin": "https://lotus.atum-app.example",
+        "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+        "identity": {
+          "requested_slug": "lotus",
+          "name": "Lotus",
+          "name_i18n": {
+            "vi": "Sen",
+            "en": "Lotus"
+          },
+          "subtitle": {
+            "vi": "Bạn đồng hành thiền mỗi ngày",
+            "en": "A daily meditation companion"
+          },
+          "description": null,
+          "accent": "#2F7D6B",
+          "icon": {
+            "file": "icon.png",
+            "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+            "bytes": 50
+          }
+        },
+        "legal": {
+          "terms_url": "https://lotus.atum-app.example/terms",
+          "privacy_url": "https://lotus.atum-app.example/privacy"
+        },
+        "endpoints": {
+          "authorize_path": null,
+          "lifecycle_path": null,
+          "launch_path": null,
+          "return_paths": []
+        },
+        "transport": "bot_api",
+        "surface": null,
+        "requests": {
+          "capabilities": [
+            "response.streaming"
+          ],
+          "memory_categories": []
+        }
+      }
+    },
+    "account_linking": {
+      "endpoint_profile": "account_linking",
+      "digest": "db47fe794fa027fb4aa8fe19cb818ec9383b28b948363618de1b3c4177c938f8",
+      "value": {
+        "profile": "atum.app-submission/2",
+        "declared_origin": "https://harbor.atum-app.example",
+        "app_revision": "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b",
+        "identity": {
+          "requested_slug": "harbor",
+          "name": "Harbor",
+          "name_i18n": {
+            "vi": "Bến Cảng",
+            "en": "Harbor"
+          },
+          "subtitle": {
+            "vi": "Thư viện và tài khoản của bạn",
+            "en": "Your library and account"
+          },
+          "description": {
+            "vi": "Trò chuyện với Harbor và mở thư viện của bạn sau khi liên kết tài khoản.",
+            "en": "Chat with Harbor and open your library once your account is linked."
+          },
+          "accent": null,
+          "icon": {
+            "file": "icon.png",
+            "sha256": "ef139a6331baef8f92e8a4fca5cb8a96cba0e7b5ac365a99b52e84ffceb3fb34",
+            "bytes": 51
+          }
+        },
+        "legal": {
+          "terms_url": "https://harbor.atum-app.example/legal/terms",
+          "privacy_url": "https://harbor.atum-app.example/legal/privacy",
+          "support_url": "https://harbor.atum-app.example/support"
+        },
+        "endpoints": {
+          "authorize_path": "/atum/connect",
+          "lifecycle_path": "/atum/lifecycle",
+          "launch_path": "/atum/launch",
+          "return_paths": [
+            "/atum/callback"
+          ]
+        },
+        "transport": "bot_api",
+        "surface": {
+          "panel_menu": [
+            {
+              "id": "chat",
+              "label_vi": "Trò chuyện",
+              "label_en": "Chat",
+              "icon": "chat-circle",
+              "path": "/chat"
+            },
+            {
+              "id": "library",
+              "label_vi": "Thư viện",
+              "label_en": "Library",
+              "icon": "book-open-text",
+              "path": "/library",
+              "ios_route": {
+                "id": "library-reader",
+                "path": "/reader/library"
+              }
+            },
+            {
+              "id": "account",
+              "label_vi": "Tài khoản",
+              "label_en": "Account",
+              "icon": "user-circle",
+              "path": "/account"
+            },
+            {
+              "id": "settings",
+              "label_vi": "Cài đặt",
+              "label_en": "Settings",
+              "icon": "gear",
+              "path": "/settings"
+            }
+          ],
+          "composer_actions": [
+            {
+              "id": "library",
+              "label_vi": "Thư viện",
+              "label_en": "Library",
+              "icon": "book-open-text",
+              "path": "/library",
+              "ios_route": {
+                "id": "library-reader",
+                "path": "/reader/library"
+              }
+            }
+          ],
+          "chat_chips": true,
+          "ios_non_commerce_route_ids": [
+            "chat",
+            "library-reader",
+            "account",
+            "settings"
+          ],
+          "starter_chips": [
+            {
+              "id": "open_library",
+              "label": {
+                "vi": "Mở thư viện",
+                "en": "Open library"
+              },
+              "icon": "book-open-text",
+              "action": {
+                "kind": "route",
+                "route_id": "library-reader"
+              }
+            }
+          ],
+          "manage": {
+            "account_route_id": "account",
+            "settings_route_id": "settings"
+          }
+        },
+        "requests": {
+          "capabilities": [
+            "response.streaming",
+            "panel.embed"
+          ],
+          "memory_categories": [
+            "preference",
+            "fact"
+          ]
+        },
+        "look": {
+          "submission": {
+            "profile": "atum.look-pack/1",
+            "name": {
+              "en": "Harbor",
+              "vi": "Bến Cảng"
+            },
+            "accent": {
+              "light": "#1D625D",
+              "dark": "#68D4C8"
+            },
+            "chat": {
+              "background": {
+                "light": {
+                  "tone": "light",
+                  "base": "#F1F5F4",
+                  "layers": [
+                    {
+                      "asset": {
+                        "file": "ground.svg"
+                      },
+                      "fit": "tile",
+                      "tile_px": 64,
+                      "position": "center",
+                      "opacity": 0.25
+                    }
+                  ]
+                },
+                "dark": {
+                  "tone": "dark",
+                  "base": "#172421",
+                  "layers": []
+                }
+              },
+              "tokens": null
+            },
+            "start_card": null,
+            "regions": {}
+          },
+          "assets": [
+            {
+              "file": "ground.svg",
+              "sha256": "2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed",
+              "bytes": 193
+            }
+          ]
+        }
+      }
+    }
+  },
+  "submission_cases": [
+    {
+      "name": "support_url may be declared by a chat-only app",
+      "base": "chat_only",
+      "valid": true,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "legal",
+            "support_url"
+          ],
+          "value": "https://lotus.atum-app.example/support"
+        }
+      ]
+    },
+    {
+      "name": "subtitle may be null",
+      "base": "chat_only",
+      "valid": true,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "identity",
+            "subtitle"
+          ],
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "a chat-only app may declare a launch path",
+      "base": "chat_only",
+      "valid": true,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "endpoints",
+            "launch_path"
+          ],
+          "value": "/atum/launch"
+        }
+      ]
+    },
+    {
+      "name": "an account-linking app may omit the launch path",
+      "base": "account_linking",
+      "valid": true,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "endpoints",
+            "launch_path"
+          ],
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "an account-linking app may have no surface",
+      "base": "account_linking",
+      "valid": true,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "surface"
+          ],
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "up to four return paths",
+      "base": "account_linking",
+      "valid": true,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "endpoints",
+            "return_paths"
+          ],
+          "value": [
+            "/atum/callback",
+            "/atum/callback/ios",
+            "/atum/callback/web",
+            "/atum/done"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "look is optional",
+      "base": "account_linking",
+      "valid": true,
+      "ops": [
+        {
+          "op": "remove",
+          "path": [
+            "look"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "accent accepts lower-case hex",
+      "base": "chat_only",
+      "valid": true,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "identity",
+            "accent"
+          ],
+          "value": "#2f7d6b"
+        }
+      ]
+    },
+    {
+      "name": "wrong profile",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "profile"
+          ],
+          "value": "atum.app-submission/1"
+        }
+      ]
+    },
+    {
+      "name": "declared_origin with a trailing slash",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "declared_origin"
+          ],
+          "value": "https://lotus.atum-app.example/"
+        }
+      ]
+    },
+    {
+      "name": "declared_origin over http",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "declared_origin"
+          ],
+          "value": "http://lotus.atum-app.example"
+        }
+      ]
+    },
+    {
+      "name": "declared_origin with an upper-case host",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "declared_origin"
+          ],
+          "value": "https://Lotus.atum-app.example"
+        }
+      ]
+    },
+    {
+      "name": "app_revision shorter than 40 characters",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "app_revision"
+          ],
+          "value": "3f1c2d4"
+        }
+      ]
+    },
+    {
+      "name": "app_revision in upper case",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "app_revision"
+          ],
+          "value": "3F1C2D4E5A6B7C8D9E0F1A2B3C4D5E6F7A8B9C0D"
+        }
+      ]
+    },
+    {
+      "name": "hyphenated requested_slug",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "identity",
+            "requested_slug"
+          ],
+          "value": "lotus-app"
+        }
+      ]
+    },
+    {
+      "name": "requested_slug with an underscore",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "identity",
+            "requested_slug"
+          ],
+          "value": "lotus_app"
+        }
+      ]
+    },
+    {
+      "name": "one-character requested_slug",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "identity",
+            "requested_slug"
+          ],
+          "value": "l"
+        }
+      ]
+    },
+    {
+      "name": "requested_slug starting with a digit",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "identity",
+            "requested_slug"
+          ],
+          "value": "1lotus"
+        }
+      ]
+    },
+    {
+      "name": "name supplied only as a locale map",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "identity",
+            "name"
+          ],
+          "value": {
+            "vi": "Sen",
+            "en": "Lotus"
+          }
+        }
+      ]
+    },
+    {
+      "name": "name missing",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "remove",
+          "path": [
+            "identity",
+            "name"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "blank name",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "identity",
+            "name"
+          ],
+          "value": "   "
+        }
+      ]
+    },
+    {
+      "name": "name with surrounding whitespace",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "identity",
+            "name"
+          ],
+          "value": " Lotus"
+        }
+      ]
+    },
+    {
+      "name": "name longer than 120 characters",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "identity",
+            "name"
+          ],
+          "value": "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL"
+        }
+      ]
+    },
+    {
+      "name": "name_i18n supplied as a scalar",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "identity",
+            "name_i18n"
+          ],
+          "value": "Lotus"
+        }
+      ]
+    },
+    {
+      "name": "name_i18n with one language",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "identity",
+            "name_i18n"
+          ],
+          "value": {
+            "en": "Lotus"
+          }
+        }
+      ]
+    },
+    {
+      "name": "name_i18n with a third language",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "identity",
+            "name_i18n"
+          ],
+          "value": {
+            "vi": "Sen",
+            "en": "Lotus",
+            "fr": "Lotus"
+          }
+        }
+      ]
+    },
+    {
+      "name": "subtitle with one language",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "identity",
+            "subtitle"
+          ],
+          "value": {
+            "en": "A daily meditation companion"
+          }
+        }
+      ]
+    },
+    {
+      "name": "subtitle supplied as a scalar",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "identity",
+            "subtitle"
+          ],
+          "value": "A daily meditation companion"
+        }
+      ]
+    },
+    {
+      "name": "subtitle key missing",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "remove",
+          "path": [
+            "identity",
+            "subtitle"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "description with one language",
+      "base": "account_linking",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "identity",
+            "description"
+          ],
+          "value": {
+            "vi": "Trò chuyện với Harbor."
+          }
+        }
+      ]
+    },
+    {
+      "name": "accent that is not #RRGGBB",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "identity",
+            "accent"
+          ],
+          "value": "#2F7"
+        }
+      ]
+    },
+    {
+      "name": "icon without a hash",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "remove",
+          "path": [
+            "identity",
+            "icon",
+            "sha256"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "icon file with a path separator",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "identity",
+            "icon",
+            "file"
+          ],
+          "value": "assets/icon.png"
+        }
+      ]
+    },
+    {
+      "name": "icon with an extra key",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "identity",
+            "icon",
+            "url"
+          ],
+          "value": "https://lotus.atum-app.example/icon.png"
+        }
+      ]
+    },
+    {
+      "name": "terms_url missing",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "remove",
+          "path": [
+            "legal",
+            "terms_url"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "privacy_url over http",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "legal",
+            "privacy_url"
+          ],
+          "value": "http://lotus.atum-app.example/privacy"
+        }
+      ]
+    },
+    {
+      "name": "support_url with a query",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "legal",
+            "support_url"
+          ],
+          "value": "https://lotus.atum-app.example/support?from=atum"
+        }
+      ]
+    },
+    {
+      "name": "hybrid endpoints: authorize without lifecycle",
+      "base": "account_linking",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "endpoints",
+            "lifecycle_path"
+          ],
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "hybrid endpoints: authorize and lifecycle without a return path",
+      "base": "account_linking",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "endpoints",
+            "return_paths"
+          ],
+          "value": []
+        }
+      ]
+    },
+    {
+      "name": "hybrid endpoints: lifecycle without authorize",
+      "base": "account_linking",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "endpoints",
+            "authorize_path"
+          ],
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "hybrid endpoints: chat-only with a lifecycle path",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "endpoints",
+            "lifecycle_path"
+          ],
+          "value": "/atum/lifecycle"
+        }
+      ]
+    },
+    {
+      "name": "hybrid endpoints: chat-only with a return path",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "endpoints",
+            "return_paths"
+          ],
+          "value": [
+            "/atum/callback"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "endpoint key missing",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "remove",
+          "path": [
+            "endpoints",
+            "launch_path"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "five return paths",
+      "base": "account_linking",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "endpoints",
+            "return_paths"
+          ],
+          "value": [
+            "/a",
+            "/b",
+            "/c",
+            "/d",
+            "/e"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "duplicate return paths",
+      "base": "account_linking",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "endpoints",
+            "return_paths"
+          ],
+          "value": [
+            "/atum/callback",
+            "/atum/callback"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "endpoint path traversal",
+      "base": "account_linking",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "endpoints",
+            "authorize_path"
+          ],
+          "value": "/atum/../admin"
+        }
+      ]
+    },
+    {
+      "name": "endpoint path with a single-dot segment",
+      "base": "account_linking",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "endpoints",
+            "lifecycle_path"
+          ],
+          "value": "/atum/./lifecycle"
+        }
+      ]
+    },
+    {
+      "name": "endpoint path that switches host",
+      "base": "account_linking",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "endpoints",
+            "authorize_path"
+          ],
+          "value": "//evil.example/atum/connect"
+        }
+      ]
+    },
+    {
+      "name": "endpoint supplied as an absolute URL",
+      "base": "account_linking",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "endpoints",
+            "authorize_path"
+          ],
+          "value": "https://harbor.atum-app.example/atum/connect"
+        }
+      ]
+    },
+    {
+      "name": "endpoint path with a query",
+      "base": "account_linking",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "endpoints",
+            "return_paths"
+          ],
+          "value": [
+            "/atum/callback?next=1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "invalid launch path /@host",
+      "base": "account_linking",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "endpoints",
+            "launch_path"
+          ],
+          "value": "/@host"
+        }
+      ]
+    },
+    {
+      "name": "invalid launch path /launch#fragment",
+      "base": "account_linking",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "endpoints",
+            "launch_path"
+          ],
+          "value": "/launch#fragment"
+        }
+      ]
+    },
+    {
+      "name": "invalid launch path /a\\b",
+      "base": "account_linking",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "endpoints",
+            "launch_path"
+          ],
+          "value": "/a\\b"
+        }
+      ]
+    },
+    {
+      "name": "invalid launch path //harbor.atum-app.example/path",
+      "base": "account_linking",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "endpoints",
+            "launch_path"
+          ],
+          "value": "//harbor.atum-app.example/path"
+        }
+      ]
+    },
+    {
+      "name": "invalid launch path /%2e%2e/admin",
+      "base": "account_linking",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "endpoints",
+            "launch_path"
+          ],
+          "value": "/%2e%2e/admin"
+        }
+      ]
+    },
+    {
+      "name": "authorize only without return paths",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "endpoints",
+            "authorize_path"
+          ],
+          "value": "/authorize"
+        }
+      ]
+    },
+    {
+      "name": "endpoint path without a leading slash",
+      "base": "account_linking",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "endpoints",
+            "launch_path"
+          ],
+          "value": "atum/launch"
+        }
+      ]
+    },
+    {
+      "name": "endpoint path longer than 255 characters",
+      "base": "account_linking",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "endpoints",
+            "launch_path"
+          ],
+          "value": "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ]
+    },
+    {
+      "name": "transport other than bot_api",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "transport"
+          ],
+          "value": "legacy_turn"
+        }
+      ]
+    },
+    {
+      "name": "surface key missing",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "remove",
+          "path": [
+            "surface"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "malformed surface URL is a validation failure",
+      "base": "account_linking",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "surface",
+            "panel_menu",
+            0,
+            "path"
+          ],
+          "value": "//"
+        }
+      ]
+    },
+    {
+      "name": "malformed look URL is a validation failure",
+      "base": "account_linking",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "look",
+            "submission",
+            "chat",
+            "background",
+            "light",
+            "layers",
+            0,
+            "asset"
+          ],
+          "value": {
+            "url": "bad"
+          }
+        }
+      ]
+    },
+    {
+      "name": "surface carrying web_origin",
+      "base": "account_linking",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "surface",
+            "web_origin"
+          ],
+          "value": "https://harbor.atum-app.example"
+        }
+      ]
+    },
+    {
+      "name": "surface glyph outside the shared vocabulary",
+      "base": "account_linking",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "surface",
+            "panel_menu",
+            0,
+            "icon"
+          ],
+          "value": "not-a-real-glyph"
+        }
+      ]
+    },
+    {
+      "name": "capability that is not a namespaced identifier",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "requests",
+            "capabilities"
+          ],
+          "value": [
+            "streaming"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "duplicate capability",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "requests",
+            "capabilities"
+          ],
+          "value": [
+            "response.streaming",
+            "response.streaming"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unknown memory category",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "requests",
+            "memory_categories"
+          ],
+          "value": [
+            "finances"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "requests carrying a grant",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "requests",
+            "granted"
+          ],
+          "value": [
+            "response.streaming"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "look asset sharing the icon's file name with other bytes",
+      "base": "account_linking",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "identity",
+            "icon",
+            "file"
+          ],
+          "value": "ground.svg"
+        }
+      ]
+    },
+    {
+      "name": "platform-owned key app_id",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "app_id"
+          ],
+          "value": "00000000-0000-4000-8000-000000000099"
+        }
+      ]
+    },
+    {
+      "name": "platform-owned key appId",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "appId"
+          ],
+          "value": "00000000-0000-4000-8000-000000000099"
+        }
+      ]
+    },
+    {
+      "name": "platform-owned key version_id",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "version_id"
+          ],
+          "value": "11111111-1111-4111-8111-111111111111"
+        }
+      ]
+    },
+    {
+      "name": "platform-owned key app_version_id",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "app_version_id"
+          ],
+          "value": "11111111-1111-4111-8111-111111111111"
+        }
+      ]
+    },
+    {
+      "name": "platform-owned key digest",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "digest"
+          ],
+          "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ]
+    },
+    {
+      "name": "platform-owned key manifest_digest",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "manifest_digest"
+          ],
+          "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ]
+    },
+    {
+      "name": "platform-owned key tier",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "tier"
+          ],
+          "value": "official"
+        }
+      ]
+    },
+    {
+      "name": "platform-owned key verification_tier",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "verification_tier"
+          ],
+          "value": "verified"
+        }
+      ]
+    },
+    {
+      "name": "platform-owned key roster",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "roster"
+          ],
+          "value": {
+            "default": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "platform-owned key roster_default",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "roster_default"
+          ],
+          "value": true
+        }
+      ]
+    },
+    {
+      "name": "platform-owned key grants",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "grants"
+          ],
+          "value": {
+            "capabilities": [
+              "response.streaming"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "platform-owned key history",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "history"
+          ],
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "platform-owned key intake_profile",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "intake_profile"
+          ],
+          "value": "atum.intake/1"
+        }
+      ]
+    },
+    {
+      "name": "platform-owned key ordinaryProfile",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "ordinaryProfile"
+          ],
+          "value": "atum.turn/1"
+        }
+      ]
+    },
+    {
+      "name": "platform-owned key ordinary_profile",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "ordinary_profile"
+          ],
+          "value": "atum.turn/1"
+        }
+      ]
+    },
+    {
+      "name": "platform-owned key specialist",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "specialist"
+          ],
+          "value": {
+            "id": "lotus"
+          }
+        }
+      ]
+    },
+    {
+      "name": "platform-owned key presentation",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "presentation"
+          ],
+          "value": {
+            "roster_default": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "platform-owned key connection",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "connection"
+          ],
+          "value": null
+        }
+      ]
+    },
+    {
+      "name": "platform-owned key web_origin",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "web_origin"
+          ],
+          "value": "https://lotus.atum-app.example"
+        }
+      ]
+    },
+    {
+      "name": "platform-owned key state",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "state"
+          ],
+          "value": "accepted"
+        }
+      ]
+    },
+    {
+      "name": "platform-owned key reviewed_by",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "reviewed_by"
+          ],
+          "value": "operator"
+        }
+      ]
+    },
+    {
+      "name": "platform-owned key inside identity",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "identity",
+            "slug"
+          ],
+          "value": "lotus"
+        }
+      ]
+    }
+  ],
+  "bundles": {
+    "chat_only": {
+      "submission": "chat_only",
+      "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+      "manifest_text": "{\"app_revision\":\"3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d\",\"assets\":[{\"bytes\":50,\"file\":\"icon.png\",\"path\":\"assets/icon.png\",\"sha256\":\"1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634\"}],\"bundle_files\":[{\"bytes\":50,\"path\":\"assets/icon.png\",\"role\":\"asset\",\"sha256\":\"1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634\"},{\"bytes\":55,\"path\":\"atum/app.json\",\"role\":\"input\",\"sha256\":\"d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c\"},{\"bytes\":93,\"path\":\"conformance-report.json\",\"role\":\"report\",\"sha256\":\"bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f\"},{\"bytes\":52,\"path\":\"source.tar\",\"role\":\"source\",\"sha256\":\"97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec\"},{\"bytes\":806,\"path\":\"submission.json\",\"role\":\"submission\",\"sha256\":\"b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb\"}],\"bundle_id\":\"d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc\",\"devkit\":{\"name\":\"@anka-ventures/expert-atum-devkit\",\"version\":\"0.3.0\"},\"files\":[{\"bytes\":55,\"path\":\"atum/app.json\",\"sha256\":\"d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c\"}],\"generated_at\":\"2026-12-14T03:00:00.000Z\",\"profile\":\"atum.app-submission-bundle/2\",\"protocol_installed_tree_sha256\":\"ce73472b58742bc6f93d38cbe6782fa4e4fcd66eb9870f20e5a6ddba26ebe9b1\",\"source\":{\"bytes\":52,\"path\":\"source.tar\",\"sha256\":\"97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec\"},\"submission_digest\":\"1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147\",\"submission_sha256\":\"b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb\"}\n",
+      "manifest_sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+      "expected_files": [
+        {
+          "role": "manifest",
+          "path": "MANIFEST.json",
+          "sha256": "ee1c4742925437eb5796bc4863a358531dea6f8a4e81d20f58060381076b698e",
+          "bytes": 1622
+        },
+        {
+          "role": "asset",
+          "path": "assets/icon.png",
+          "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+          "bytes": 50
+        },
+        {
+          "role": "input",
+          "path": "atum/app.json",
+          "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+          "bytes": 55
+        },
+        {
+          "role": "report",
+          "path": "conformance-report.json",
+          "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+          "bytes": 93
+        },
+        {
+          "role": "source",
+          "path": "source.tar",
+          "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+          "bytes": 52
+        },
+        {
+          "role": "submission",
+          "path": "submission.json",
+          "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+          "bytes": 806
+        }
+      ],
+      "value": {
+        "profile": "atum.app-submission-bundle/2",
+        "bundle_id": "d86f543b7572cd1dba58ee947e5be2eb362e07459222d98b466c43a531fbdbcc",
+        "submission_digest": "1c847333341d7425d84ce939b93bf0eb6be98560869e2d0f96c01bba6a8f7147",
+        "submission_sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+        "app_revision": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+        "files": [
+          {
+            "path": "atum/app.json",
+            "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+            "bytes": 55
+          }
+        ],
+        "assets": [
+          {
+            "file": "icon.png",
+            "path": "assets/icon.png",
+            "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+            "bytes": 50
+          }
+        ],
+        "source": {
+          "path": "source.tar",
+          "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+          "bytes": 52
+        },
+        "protocol_installed_tree_sha256": "ce73472b58742bc6f93d38cbe6782fa4e4fcd66eb9870f20e5a6ddba26ebe9b1",
+        "bundle_files": [
+          {
+            "role": "asset",
+            "path": "assets/icon.png",
+            "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+            "bytes": 50
+          },
+          {
+            "role": "input",
+            "path": "atum/app.json",
+            "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+            "bytes": 55
+          },
+          {
+            "role": "report",
+            "path": "conformance-report.json",
+            "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+            "bytes": 93
+          },
+          {
+            "role": "source",
+            "path": "source.tar",
+            "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+            "bytes": 52
+          },
+          {
+            "role": "submission",
+            "path": "submission.json",
+            "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+            "bytes": 806
+          }
+        ],
+        "generated_at": "2026-12-14T03:00:00.000Z",
+        "devkit": {
+          "name": "@anka-ventures/expert-atum-devkit",
+          "version": "0.3.0"
+        }
+      }
+    },
+    "account_linking": {
+      "submission": "account_linking",
+      "bundle_id": "cea095bb604f5ffdd96df1a9d6a566c3c6950cabba605d53fe87272f67b40f72",
+      "manifest_text": "{\"app_revision\":\"9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b\",\"assets\":[{\"bytes\":193,\"file\":\"ground.svg\",\"path\":\"assets/ground.svg\",\"sha256\":\"2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed\"},{\"bytes\":51,\"file\":\"icon.png\",\"path\":\"assets/icon.png\",\"sha256\":\"ef139a6331baef8f92e8a4fca5cb8a96cba0e7b5ac365a99b52e84ffceb3fb34\"}],\"bundle_files\":[{\"bytes\":193,\"path\":\"assets/ground.svg\",\"role\":\"asset\",\"sha256\":\"2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed\"},{\"bytes\":51,\"path\":\"assets/icon.png\",\"role\":\"asset\",\"sha256\":\"ef139a6331baef8f92e8a4fca5cb8a96cba0e7b5ac365a99b52e84ffceb3fb34\"},{\"bytes\":56,\"path\":\"atum/app.json\",\"role\":\"input\",\"sha256\":\"0d08ec6650835ca18aaaeb37dbea1bb50994fc5c722d34e426bea4a8bff888f2\"},{\"bytes\":193,\"path\":\"atum/look/ground.svg\",\"role\":\"input\",\"sha256\":\"2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed\"},{\"bytes\":68,\"path\":\"atum/look/submission.json\",\"role\":\"input\",\"sha256\":\"b17a99fc90439cfa9f304ed8c603c6ad2f5d7cd32dc9718aa6b87017663661f4\"},{\"bytes\":60,\"path\":\"atum/surface.json\",\"role\":\"input\",\"sha256\":\"b2216c68993fa25b7418c6de3b9a6a894ad54e287b19fbb4441f537f38177da5\"},{\"bytes\":94,\"path\":\"conformance-report.json\",\"role\":\"report\",\"sha256\":\"0bedf7576640b088eaae53a323e17b1ba1fe7e3bd1362749b10695b46cbddafe\"},{\"bytes\":53,\"path\":\"source.tar\",\"role\":\"source\",\"sha256\":\"0e299ab313b015d9d41681a508998a8f5809c49f3bb1c8442390ab7eafc0f78b\"},{\"bytes\":2665,\"path\":\"submission.json\",\"role\":\"submission\",\"sha256\":\"82ba99aeecab110a2e17556ee375acac2a5644fc468bdc62c0952fbb50ec788b\"}],\"bundle_id\":\"cea095bb604f5ffdd96df1a9d6a566c3c6950cabba605d53fe87272f67b40f72\",\"devkit\":{\"name\":\"@anka-ventures/expert-atum-devkit\",\"version\":\"0.3.0\"},\"files\":[{\"bytes\":56,\"path\":\"atum/app.json\",\"sha256\":\"0d08ec6650835ca18aaaeb37dbea1bb50994fc5c722d34e426bea4a8bff888f2\"},{\"bytes\":193,\"path\":\"atum/look/ground.svg\",\"sha256\":\"2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed\"},{\"bytes\":68,\"path\":\"atum/look/submission.json\",\"sha256\":\"b17a99fc90439cfa9f304ed8c603c6ad2f5d7cd32dc9718aa6b87017663661f4\"},{\"bytes\":60,\"path\":\"atum/surface.json\",\"sha256\":\"b2216c68993fa25b7418c6de3b9a6a894ad54e287b19fbb4441f537f38177da5\"}],\"generated_at\":\"2026-12-14T03:05:00.000Z\",\"profile\":\"atum.app-submission-bundle/2\",\"protocol_installed_tree_sha256\":\"ce73472b58742bc6f93d38cbe6782fa4e4fcd66eb9870f20e5a6ddba26ebe9b1\",\"source\":{\"bytes\":53,\"path\":\"source.tar\",\"sha256\":\"0e299ab313b015d9d41681a508998a8f5809c49f3bb1c8442390ab7eafc0f78b\"},\"submission_digest\":\"db47fe794fa027fb4aa8fe19cb818ec9383b28b948363618de1b3c4177c938f8\",\"submission_sha256\":\"82ba99aeecab110a2e17556ee375acac2a5644fc468bdc62c0952fbb50ec788b\"}\n",
+      "manifest_sha256": "6269d0e30f6d13bdf443a6e6dee2e955e14d33fd50b5d2a3c88671ed63563a34",
+      "expected_files": [
+        {
+          "role": "manifest",
+          "path": "MANIFEST.json",
+          "sha256": "6269d0e30f6d13bdf443a6e6dee2e955e14d33fd50b5d2a3c88671ed63563a34",
+          "bytes": 2657
+        },
+        {
+          "role": "asset",
+          "path": "assets/ground.svg",
+          "sha256": "2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed",
+          "bytes": 193
+        },
+        {
+          "role": "asset",
+          "path": "assets/icon.png",
+          "sha256": "ef139a6331baef8f92e8a4fca5cb8a96cba0e7b5ac365a99b52e84ffceb3fb34",
+          "bytes": 51
+        },
+        {
+          "role": "input",
+          "path": "atum/app.json",
+          "sha256": "0d08ec6650835ca18aaaeb37dbea1bb50994fc5c722d34e426bea4a8bff888f2",
+          "bytes": 56
+        },
+        {
+          "role": "input",
+          "path": "atum/look/ground.svg",
+          "sha256": "2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed",
+          "bytes": 193
+        },
+        {
+          "role": "input",
+          "path": "atum/look/submission.json",
+          "sha256": "b17a99fc90439cfa9f304ed8c603c6ad2f5d7cd32dc9718aa6b87017663661f4",
+          "bytes": 68
+        },
+        {
+          "role": "input",
+          "path": "atum/surface.json",
+          "sha256": "b2216c68993fa25b7418c6de3b9a6a894ad54e287b19fbb4441f537f38177da5",
+          "bytes": 60
+        },
+        {
+          "role": "report",
+          "path": "conformance-report.json",
+          "sha256": "0bedf7576640b088eaae53a323e17b1ba1fe7e3bd1362749b10695b46cbddafe",
+          "bytes": 94
+        },
+        {
+          "role": "source",
+          "path": "source.tar",
+          "sha256": "0e299ab313b015d9d41681a508998a8f5809c49f3bb1c8442390ab7eafc0f78b",
+          "bytes": 53
+        },
+        {
+          "role": "submission",
+          "path": "submission.json",
+          "sha256": "82ba99aeecab110a2e17556ee375acac2a5644fc468bdc62c0952fbb50ec788b",
+          "bytes": 2665
+        }
+      ],
+      "value": {
+        "profile": "atum.app-submission-bundle/2",
+        "bundle_id": "cea095bb604f5ffdd96df1a9d6a566c3c6950cabba605d53fe87272f67b40f72",
+        "submission_digest": "db47fe794fa027fb4aa8fe19cb818ec9383b28b948363618de1b3c4177c938f8",
+        "submission_sha256": "82ba99aeecab110a2e17556ee375acac2a5644fc468bdc62c0952fbb50ec788b",
+        "app_revision": "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b",
+        "files": [
+          {
+            "path": "atum/app.json",
+            "sha256": "0d08ec6650835ca18aaaeb37dbea1bb50994fc5c722d34e426bea4a8bff888f2",
+            "bytes": 56
+          },
+          {
+            "path": "atum/look/ground.svg",
+            "sha256": "2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed",
+            "bytes": 193
+          },
+          {
+            "path": "atum/look/submission.json",
+            "sha256": "b17a99fc90439cfa9f304ed8c603c6ad2f5d7cd32dc9718aa6b87017663661f4",
+            "bytes": 68
+          },
+          {
+            "path": "atum/surface.json",
+            "sha256": "b2216c68993fa25b7418c6de3b9a6a894ad54e287b19fbb4441f537f38177da5",
+            "bytes": 60
+          }
+        ],
+        "assets": [
+          {
+            "file": "ground.svg",
+            "path": "assets/ground.svg",
+            "sha256": "2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed",
+            "bytes": 193
+          },
+          {
+            "file": "icon.png",
+            "path": "assets/icon.png",
+            "sha256": "ef139a6331baef8f92e8a4fca5cb8a96cba0e7b5ac365a99b52e84ffceb3fb34",
+            "bytes": 51
+          }
+        ],
+        "source": {
+          "path": "source.tar",
+          "sha256": "0e299ab313b015d9d41681a508998a8f5809c49f3bb1c8442390ab7eafc0f78b",
+          "bytes": 53
+        },
+        "protocol_installed_tree_sha256": "ce73472b58742bc6f93d38cbe6782fa4e4fcd66eb9870f20e5a6ddba26ebe9b1",
+        "bundle_files": [
+          {
+            "role": "asset",
+            "path": "assets/ground.svg",
+            "sha256": "2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed",
+            "bytes": 193
+          },
+          {
+            "role": "asset",
+            "path": "assets/icon.png",
+            "sha256": "ef139a6331baef8f92e8a4fca5cb8a96cba0e7b5ac365a99b52e84ffceb3fb34",
+            "bytes": 51
+          },
+          {
+            "role": "input",
+            "path": "atum/app.json",
+            "sha256": "0d08ec6650835ca18aaaeb37dbea1bb50994fc5c722d34e426bea4a8bff888f2",
+            "bytes": 56
+          },
+          {
+            "role": "input",
+            "path": "atum/look/ground.svg",
+            "sha256": "2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed",
+            "bytes": 193
+          },
+          {
+            "role": "input",
+            "path": "atum/look/submission.json",
+            "sha256": "b17a99fc90439cfa9f304ed8c603c6ad2f5d7cd32dc9718aa6b87017663661f4",
+            "bytes": 68
+          },
+          {
+            "role": "input",
+            "path": "atum/surface.json",
+            "sha256": "b2216c68993fa25b7418c6de3b9a6a894ad54e287b19fbb4441f537f38177da5",
+            "bytes": 60
+          },
+          {
+            "role": "report",
+            "path": "conformance-report.json",
+            "sha256": "0bedf7576640b088eaae53a323e17b1ba1fe7e3bd1362749b10695b46cbddafe",
+            "bytes": 94
+          },
+          {
+            "role": "source",
+            "path": "source.tar",
+            "sha256": "0e299ab313b015d9d41681a508998a8f5809c49f3bb1c8442390ab7eafc0f78b",
+            "bytes": 53
+          },
+          {
+            "role": "submission",
+            "path": "submission.json",
+            "sha256": "82ba99aeecab110a2e17556ee375acac2a5644fc468bdc62c0952fbb50ec788b",
+            "bytes": 2665
+          }
+        ],
+        "generated_at": "2026-12-14T03:05:00.000Z",
+        "devkit": {
+          "name": "@anka-ventures/expert-atum-devkit",
+          "version": "0.3.0"
+        }
+      }
+    }
+  },
+  "bundle_format": "`recompute_bundle_id: true` means: after the ops, replace `bundle_id` with the recomputed identity, so the case is not decided merely by the identity having changed. `same_bundle_id: true` means the recomputed identity equals the base bundle's.",
+  "bundle_cases": [
+    {
+      "name": "a later generated_at keeps the identity",
+      "base": "account_linking",
+      "valid": true,
+      "same_bundle_id": true,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "generated_at"
+          ],
+          "value": "2026-12-15T09:30:00.000Z"
+        }
+      ]
+    },
+    {
+      "name": "another devkit version keeps the identity",
+      "base": "account_linking",
+      "valid": true,
+      "same_bundle_id": true,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "devkit",
+            "version"
+          ],
+          "value": "0.3.1"
+        }
+      ]
+    },
+    {
+      "name": "another report hash keeps the identity",
+      "base": "chat_only",
+      "valid": true,
+      "same_bundle_id": true,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            2,
+            "sha256"
+          ],
+          "value": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        }
+      ]
+    },
+    {
+      "name": "wrong profile",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "profile"
+          ],
+          "value": "atum.app-submission-bundle/1"
+        }
+      ]
+    },
+    {
+      "name": "claimed bundle_id that is not the recomputed identity",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "bundle_id"
+          ],
+          "value": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      ]
+    },
+    {
+      "name": "changed source hash under the old bundle_id",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "source",
+            "sha256"
+          ],
+          "value": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        },
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            3,
+            "sha256"
+          ],
+          "value": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+        }
+      ]
+    },
+    {
+      "name": "source archive under another name",
+      "base": "chat_only",
+      "valid": false,
+      "recompute_bundle_id": true,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "source",
+            "path"
+          ],
+          "value": "source.tar.gz"
+        }
+      ]
+    },
+    {
+      "name": "source archive over 4 MiB",
+      "base": "chat_only",
+      "valid": false,
+      "recompute_bundle_id": true,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "source",
+            "bytes"
+          ],
+          "value": 4194305
+        },
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            3,
+            "bytes"
+          ],
+          "value": 4194305
+        }
+      ]
+    },
+    {
+      "name": "bundle over 8 MiB in total",
+      "base": "account_linking",
+      "valid": false,
+      "recompute_bundle_id": true,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "source",
+            "bytes"
+          ],
+          "value": 4194304
+        },
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            7,
+            "bytes"
+          ],
+          "value": 4194304
+        },
+        {
+          "op": "set",
+          "path": [
+            "assets",
+            1,
+            "bytes"
+          ],
+          "value": 4194304
+        },
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            1,
+            "bytes"
+          ],
+          "value": 4194304
+        },
+        {
+          "op": "set",
+          "path": [
+            "files",
+            0,
+            "bytes"
+          ],
+          "value": 1024
+        },
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            2,
+            "bytes"
+          ],
+          "value": 1024
+        }
+      ]
+    },
+    {
+      "name": "manifest itself takes the bundle over budget",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            2,
+            "bytes"
+          ],
+          "value": 8387108
+        }
+      ]
+    },
+    {
+      "name": "no checked inputs",
+      "base": "chat_only",
+      "valid": false,
+      "recompute_bundle_id": true,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "files"
+          ],
+          "value": []
+        },
+        {
+          "op": "remove",
+          "path": [
+            "bundle_files",
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "name": "one storage hash with incompatible lengths",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            2,
+            "sha256"
+          ],
+          "value": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec"
+        }
+      ]
+    },
+    {
+      "name": "input file also required as a directory",
+      "base": "account_linking",
+      "valid": false,
+      "recompute_bundle_id": true,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "files",
+            0,
+            "path"
+          ],
+          "value": "atum/Look"
+        },
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            2,
+            "path"
+          ],
+          "value": "atum/Look"
+        }
+      ]
+    },
+    {
+      "name": "look input differs from the copied asset",
+      "base": "account_linking",
+      "valid": false,
+      "recompute_bundle_id": true,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "files",
+            1,
+            "sha256"
+          ],
+          "value": "4444444444444444444444444444444444444444444444444444444444444444"
+        },
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            3,
+            "sha256"
+          ],
+          "value": "4444444444444444444444444444444444444444444444444444444444444444"
+        }
+      ]
+    },
+    {
+      "name": "bundle_files omits the conformance report",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "remove",
+          "path": [
+            "bundle_files",
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "name": "bundle_files omits the source archive",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "remove",
+          "path": [
+            "bundle_files",
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "name": "bundle_files omits an input file",
+      "base": "account_linking",
+      "valid": false,
+      "ops": [
+        {
+          "op": "remove",
+          "path": [
+            "bundle_files",
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "name": "bundle_files names a file twice",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            5
+          ],
+          "value": {
+            "role": "source",
+            "path": "source.tar",
+            "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "bytes": 10
+          }
+        }
+      ]
+    },
+    {
+      "name": "bundle_files lists an undeclared file",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            5
+          ],
+          "value": {
+            "role": "input",
+            "path": "zz/extra.json",
+            "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "bytes": 10
+          }
+        }
+      ]
+    },
+    {
+      "name": "bundle_files lists the manifest inside itself",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            0
+          ],
+          "value": {
+            "role": "manifest",
+            "path": "MANIFEST.json",
+            "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "bytes": 10
+          }
+        }
+      ]
+    },
+    {
+      "name": "bundle_files out of path order",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            0
+          ],
+          "value": {
+            "role": "input",
+            "path": "atum/app.json",
+            "sha256": "d4cf6548bcc008f12bddfc4f092e2af17d1176f4eebbff37da1fa1a92cb5263c",
+            "bytes": 55
+          }
+        },
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            1
+          ],
+          "value": {
+            "role": "asset",
+            "path": "assets/icon.png",
+            "sha256": "1b92e2d09a46e4bc81d7985b2261d9bd6fb59707c27fb7602061764be9201634",
+            "bytes": 50
+          }
+        }
+      ]
+    },
+    {
+      "name": "bundle_files disagrees with an input file hash",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            1,
+            "sha256"
+          ],
+          "value": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        }
+      ]
+    },
+    {
+      "name": "bundle_files disagrees with submission_sha256",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            4,
+            "sha256"
+          ],
+          "value": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        }
+      ]
+    },
+    {
+      "name": "bundle_files gives an asset the wrong role",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            0,
+            "role"
+          ],
+          "value": "input"
+        }
+      ]
+    },
+    {
+      "name": "input file outside atum/",
+      "base": "chat_only",
+      "valid": false,
+      "recompute_bundle_id": true,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "files",
+            0,
+            "path"
+          ],
+          "value": "src/app.json"
+        },
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            1,
+            "path"
+          ],
+          "value": "src/app.json"
+        }
+      ]
+    },
+    {
+      "name": "input path traversal",
+      "base": "chat_only",
+      "valid": false,
+      "recompute_bundle_id": true,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "files",
+            0,
+            "path"
+          ],
+          "value": "atum/../secrets.json"
+        }
+      ]
+    },
+    {
+      "name": "absolute input path",
+      "base": "chat_only",
+      "valid": false,
+      "recompute_bundle_id": true,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "files",
+            0,
+            "path"
+          ],
+          "value": "/atum/app.json"
+        }
+      ]
+    },
+    {
+      "name": "asset path that is not assets/<file>",
+      "base": "chat_only",
+      "valid": false,
+      "recompute_bundle_id": true,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "assets",
+            0,
+            "path"
+          ],
+          "value": "art/icon.png"
+        },
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            0,
+            "path"
+          ],
+          "value": "art/icon.png"
+        }
+      ]
+    },
+    {
+      "name": "no asset at all",
+      "base": "chat_only",
+      "valid": false,
+      "recompute_bundle_id": true,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "assets"
+          ],
+          "value": []
+        },
+        {
+          "op": "remove",
+          "path": [
+            "bundle_files",
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "files out of path order",
+      "base": "account_linking",
+      "valid": false,
+      "recompute_bundle_id": true,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "files",
+            0
+          ],
+          "value": {
+            "path": "atum/surface.json",
+            "sha256": "b2216c68993fa25b7418c6de3b9a6a894ad54e287b19fbb4441f537f38177da5",
+            "bytes": 60
+          }
+        },
+        {
+          "op": "set",
+          "path": [
+            "files",
+            3
+          ],
+          "value": {
+            "path": "atum/app.json",
+            "sha256": "0d08ec6650835ca18aaaeb37dbea1bb50994fc5c722d34e426bea4a8bff888f2",
+            "bytes": 56
+          }
+        }
+      ]
+    },
+    {
+      "name": "assets out of path order",
+      "base": "account_linking",
+      "valid": false,
+      "recompute_bundle_id": true,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "assets"
+          ],
+          "value": [
+            {
+              "file": "icon.png",
+              "path": "assets/icon.png",
+              "sha256": "ef139a6331baef8f92e8a4fca5cb8a96cba0e7b5ac365a99b52e84ffceb3fb34",
+              "bytes": 51
+            },
+            {
+              "file": "ground.svg",
+              "path": "assets/ground.svg",
+              "sha256": "2c10a23ef1c66844f145320e6e9746d67cf52d2c0ab471d73b2823441e1c4aed",
+              "bytes": 193
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "paths that collide when case is ignored",
+      "base": "chat_only",
+      "valid": false,
+      "recompute_bundle_id": true,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "files"
+          ],
+          "value": [
+            {
+              "path": "atum/App.json",
+              "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "bytes": 10
+            },
+            {
+              "path": "atum/app.json",
+              "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "bytes": 10
+            }
+          ]
+        },
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            1
+          ],
+          "value": {
+            "role": "input",
+            "path": "atum/App.json",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "bytes": 10
+          }
+        },
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            2
+          ],
+          "value": {
+            "role": "input",
+            "path": "atum/app.json",
+            "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "bytes": 10
+          }
+        },
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            3
+          ],
+          "value": {
+            "role": "report",
+            "path": "conformance-report.json",
+            "sha256": "bf6ea99c74798045968ef28083f5098cd2bc38d00d79bca4fc49c53e5a865b6f",
+            "bytes": 93
+          }
+        },
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            4
+          ],
+          "value": {
+            "role": "source",
+            "path": "source.tar",
+            "sha256": "97bd1e7f5d66b87d48bfd2b53050d5bc96451562e162655b369dd90e782ffdec",
+            "bytes": 52
+          }
+        },
+        {
+          "op": "set",
+          "path": [
+            "bundle_files",
+            5
+          ],
+          "value": {
+            "role": "submission",
+            "path": "submission.json",
+            "sha256": "b00e93d01535c117409e3a562409e0726ea54eed5a18d38372aa055d4de738fb",
+            "bytes": 806
+          }
+        }
+      ]
+    },
+    {
+      "name": "generated_at without milliseconds",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "generated_at"
+          ],
+          "value": "2026-12-14T03:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "report hash promoted to a top-level key",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "report_sha256"
+          ],
+          "value": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        }
+      ]
+    },
+    {
+      "name": "app_revision as the /1 object",
+      "base": "chat_only",
+      "valid": false,
+      "ops": [
+        {
+          "op": "set",
+          "path": [
+            "app_revision"
+          ],
+          "value": {
+            "commit": "3f1c2d4e5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c0d",
+            "clean": true
+          }
+        }
+      ]
+    }
+  ]
+}

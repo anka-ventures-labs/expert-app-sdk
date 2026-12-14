@@ -1,4 +1,5 @@
-// Public Atum app protocol, wire slice 2 (0.2.0). Every export is pinned by
+// Public Atum app protocol 0.3.0: wire slice 2 plus the additive app-submission/2,
+// app-intake/1 and dark-mode Look Pack contracts. Every export is pinned by
 // test/export-allowlist.test.ts; the private @atum/protocol re-exports these
 // modules unchanged.
 export * from "./preserved-json.js";
@@ -17,4 +18,5 @@ export * from "./app-manage.js";
 export * from "./app-panel.js";
 export * from "./look-pack.js";
 export * from "./app-submission.js";
+export * from "./app-submission-v2.js";
 export * from "./rejection-reasons.js";

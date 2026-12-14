@@ -1,0 +1,15 @@
+{
+  "version": "atum.app-protocol.vector-manifest/1",
+  "package_version": "0.3.0",
+  "scope": "atum.app-submission/2",
+  "files": {
+    "app-submission-v2.json": {
+      "sha256": "17c3f9bb109dbebdbdee33b1e420b760b4afce226dc1696aa19895cea9656c34",
+      "bytes": 67699
+    },
+    "app-intake-v1.json": {
+      "sha256": "c23259674f1e24c8275a2d29b93ca77c4f38fbf48b0293f37f56888e60ac4076",
+      "bytes": 156361
+    }
+  }
+}

@@ -39,7 +39,7 @@ describe("instrumented template launch order (verify-before-parse & reserve-befo
     const cli = join(repoRoot, "packages", "atum-devkit", "dist", "cli.js");
     run(
       process.execPath,
-      [cli, "init", appDir, "--bootstrap-dir", bootstrapDir, "--slug", "order-app", "--origin", "https://order.example.test"],
+      [cli, "init", appDir, "--bootstrap-dir", bootstrapDir, "--slug", "orderapp", "--origin", "https://order.example.test"],
       repoRoot,
     );
     run("npm", ["ci", "--ignore-scripts"], appDir);
@@ -96,6 +96,7 @@ describe("instrumented template launch order (verify-before-parse & reserve-befo
         ATUM_BOT_ID: botId,
         ATUM_BOT_TOKEN: botToken,
         ATUM_WEBHOOK_SECRET: "whsec_order_test_0001",
+        ATUM_LIFECYCLE_BEARER: "lc_order_test_0001",
         ATUM_BOT_API_TRANSPORT_URL: mock.origin,
         ATUM_LAUNCH_V1_TRANSPORT_URL: mock.origin,
         ATUM_LAUNCH_V1_BEARER_TOKEN: mock.launchV1BearerToken,

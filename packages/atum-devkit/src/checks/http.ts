@@ -1,5 +1,12 @@
 import { createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sign, verify } from "node:crypto";
 import { OUTBOUND_REPLY_METHODS, type MockAtumPlatform, type RecordedBotApiCall } from "../mock-atum.js";
+import {
+  buildSameOriginUrl,
+  guardedFetch,
+  isExplicitLoopbackHost,
+  type GuardedFetchOptions,
+  type GuardedFetchResponse,
+} from "../net/guarded-fetch.js";
 import { NEEDS_PROTOCOL_020_REASON, type ResolvedProtocolInfo } from "../protocol.js";
 import type { CorrelatedMockInteractions } from "../report.js";
 import {
@@ -41,6 +48,10 @@ export interface HttpChecksContext {
 export interface HttpChecksOptions {
   readonly appBaseUrl: string;
   readonly webhookSecret: string;
+  readonly lifecycleBearer?: string | undefined;
+  readonly lifecyclePath?: string | null | undefined;
+  readonly endpointProfile?: "account_linking" | "chat_only" | undefined;
+  readonly allowLoopbackHttp?: boolean | undefined;
   readonly surface: ParsedSurfaceDecl | null;
   readonly launch: ParsedLaunchDecl | null;
   readonly manage: ParsedManageDecl | null;
@@ -48,6 +59,24 @@ export interface HttpChecksOptions {
   readonly protocol: ResolvedProtocolInfo;
   readonly mock: MockAtumPlatform;
   readonly context: HttpChecksContext;
+}
+
+function appProbeFetch(
+  options: Pick<HttpChecksOptions, "appBaseUrl" | "allowLoopbackHttp">,
+  pathOrUrl: string,
+  init: Omit<GuardedFetchOptions, "allowLoopbackHttp" | "expectedOrigin"> = {},
+): Promise<GuardedFetchResponse> {
+  const baseUrl = new URL(options.appBaseUrl);
+  const allowLoopback =
+    options.allowLoopbackHttp ?? isExplicitLoopbackHost(baseUrl.hostname);
+  const targetUrl = pathOrUrl.startsWith("/")
+    ? buildSameOriginUrl(baseUrl.origin, pathOrUrl)
+    : new URL(pathOrUrl);
+  return guardedFetch(targetUrl, {
+    ...init,
+    allowLoopbackHttp: allowLoopback,
+    expectedOrigin: baseUrl.origin,
+  });
 }
 
 export interface HttpChecksRunResult {
@@ -723,9 +752,7 @@ async function performValidLaunch(
         audience: options.surface.declared_origin,
       });
 
-  const launchRes = await fetch(`${options.appBaseUrl}${options.launch.path}?code=${issued.code}`, {
-    redirect: "manual",
-  });
+  const launchRes = await appProbeFetch(options, `${options.launch.path}?code=${issued.code}`);
   const rawSetCookies = getSetCookies(launchRes.headers);
   const parsedCookies = rawSetCookies
     .map((raw) => parseSetCookie(raw, options.launch!.path))
@@ -814,8 +841,7 @@ async function performValidLaunch(
   }
 
   const mintedAt = Date.now();
-  const pageRes = await fetch(`${options.appBaseUrl}${route.path}`, {
-    redirect: "manual",
+  const pageRes = await appProbeFetch(options, route.path, {
     headers: { Cookie: cookieHeader },
   });
   const html = await pageRes.text();
@@ -933,11 +959,14 @@ function replayAll38MandatoryNegativeVectors(protocol: ResolvedProtocolInfo): st
   >;
   const verifyFn = (input: Uint8Array, sig: string, keyId: string) =>
     keyId === contract.fixture_key.key_id && verify(null, input, publicKey, Buffer.from(sig, "base64url"));
+  const sampleLinkedPayload = JSON.parse(
+    Buffer.from(bySubject.linked.payload_base64url, "base64url").toString("utf8"),
+  ) as { issuer: string; audience: string; app_id: string; app_version_id: string };
   const baseExpected = {
-    issuer: "https://atum.example",
-    audience: "https://moon.example",
-    appId: "55555555-5555-4555-8555-555555555555",
-    appVersionId: "66666666-6666-4666-8666-666666666666",
+    issuer: sampleLinkedPayload.issuer,
+    audience: sampleLinkedPayload.audience,
+    appId: sampleLinkedPayload.app_id,
+    appVersionId: sampleLinkedPayload.app_version_id,
     routeId: "readings",
     now: new Date("2026-09-02T10:00:30.000Z"),
     verify: verifyFn,
@@ -1088,9 +1117,9 @@ async function checkH2(options: HttpChecksOptions): Promise<CheckResult> {
   ): Promise<void> {
     executedProbes.push(label);
     const callsBefore = options.mock.calls.length;
-    let res: Response;
+    let res: GuardedFetchResponse;
     try {
-      res = await fetch(`${options.appBaseUrl}${launchPath}${query}`, { redirect: "manual" });
+      res = await appProbeFetch(options, `${launchPath}${query}`);
     } catch (error) {
       failures.push(`${label}: request failed (${error instanceof Error ? error.message : String(error)})`);
       return;
@@ -1132,8 +1161,7 @@ async function checkH2(options: HttpChecksOptions): Promise<CheckResult> {
 
     if (protectedRoute) {
       const cookieHeader = extractCookieHeader(cookies);
-      const followUp = await fetch(`${options.appBaseUrl}${protectedRoute.path}`, {
-        redirect: "manual",
+      const followUp = await appProbeFetch(options, protectedRoute.path, {
         headers: cookieHeader ? { Cookie: cookieHeader } : {},
       });
       const followBody = await followUp.text();
@@ -1186,7 +1214,7 @@ async function checkH2(options: HttpChecksOptions): Promise<CheckResult> {
 
   async function verifyConcurrentReplay(
     label: string,
-    responses: readonly Response[],
+    responses: readonly GuardedFetchResponse[],
   ): Promise<void> {
     if (!replayRoute) {
       failures.push(`${label}: no session-required route available to verify concurrent replay sessions`);
@@ -1228,8 +1256,7 @@ async function checkH2(options: HttpChecksOptions): Promise<CheckResult> {
 
     let usableAuthenticatedCount = 0;
     for (const cookieHeader of distinctBrowserCookies) {
-      const checkPage = await fetch(`${options.appBaseUrl}${replayRoute.path}`, {
-        redirect: "manual",
+      const checkPage = await appProbeFetch(options, replayRoute.path, {
         headers: { Cookie: cookieHeader },
       });
       const checkBody = await checkPage.text();
@@ -1421,9 +1448,7 @@ async function checkH2(options: HttpChecksOptions): Promise<CheckResult> {
       pendingSignatureCount: 1,
       retryAfterSeconds: 1,
     });
-    const pendingRes = await fetch(`${options.appBaseUrl}${launchPath}?code=${pendingLaunch.code}`, {
-      redirect: "manual",
-    });
+    const pendingRes = await appProbeFetch(options, `${launchPath}?code=${pendingLaunch.code}`);
     const pendingRedeemCalls = options.mock.calls
       .slice(pendingCallsBefore)
       .filter((c) => c.method === "redeemLaunch" && c.code === pendingLaunch.code);
@@ -1457,8 +1482,8 @@ async function checkH2(options: HttpChecksOptions): Promise<CheckResult> {
       skipPlatformChecks: false,
     });
     const [rep1, rep2] = await Promise.all([
-      fetch(`${options.appBaseUrl}${launchPath}?code=${replayLaunch.code}`, { redirect: "manual" }),
-      fetch(`${options.appBaseUrl}${launchPath}?code=${replayLaunch.code}`, { redirect: "manual" }),
+      appProbeFetch(options, `${launchPath}?code=${replayLaunch.code}`),
+      appProbeFetch(options, `${launchPath}?code=${replayLaunch.code}`),
     ]);
     await verifyConcurrentReplay("v2_concurrent_replay", [rep1, rep2]);
   } else {
@@ -1534,9 +1559,7 @@ async function checkH2(options: HttpChecksOptions): Promise<CheckResult> {
     executedProbes.push("v1_pending_503_retry");
     const pendingBefore = options.mock.calls.length;
     const pendingV1 = options.mock.issueV1Launch({ ...v1Base, pendingSignatureCount: 1, retryAfterSeconds: 1 });
-    const pendingRes = await fetch(`${options.appBaseUrl}${launchPath}?code=${pendingV1.code}`, {
-      redirect: "manual",
-    });
+    const pendingRes = await appProbeFetch(options, `${launchPath}?code=${pendingV1.code}`);
     const v1Redeems = options.mock.calls
       .slice(pendingBefore)
       .filter((c) => c.method === "v1.redeem" && c.code === pendingV1.code);
@@ -1555,8 +1578,8 @@ async function checkH2(options: HttpChecksOptions): Promise<CheckResult> {
     executedProbes.push("v1_concurrent_replay");
     const replayV1 = options.mock.issueV1Launch({ ...v1Base });
     const [r1, r2] = await Promise.all([
-      fetch(`${options.appBaseUrl}${launchPath}?code=${replayV1.code}`, { redirect: "manual" }),
-      fetch(`${options.appBaseUrl}${launchPath}?code=${replayV1.code}`, { redirect: "manual" }),
+      appProbeFetch(options, `${launchPath}?code=${replayV1.code}`),
+      appProbeFetch(options, `${launchPath}?code=${replayV1.code}`),
     ]);
     await verifyConcurrentReplay("v1_concurrent_replay", [r1, r2]);
   }
@@ -1630,7 +1653,7 @@ async function checkH3(options: HttpChecksOptions, h1: H1Output): Promise<CheckR
   const modesByRoute: Record<string, string> = {};
 
   for (const route of protectedRoutes) {
-    const res = await fetch(`${options.appBaseUrl}${route.path}`, { redirect: "manual" });
+    const res = await appProbeFetch(options, route.path);
     const cookies = getSetCookies(res.headers);
     const body = await res.text();
     const location = res.headers.get("location");
@@ -1731,8 +1754,7 @@ async function checkH4(options: HttpChecksOptions, h1: H1Output): Promise<CheckR
       failures.push(`No valid reviewed session captured in H1 for reader ${reader.id}`);
       continue;
     }
-    const res = await fetch(`${options.appBaseUrl}${reader.path}`, {
-      redirect: "manual",
+    const res = await appProbeFetch(options, reader.path, {
       headers: { Cookie: auth.cookieHeader },
     });
     const html = await res.text();
@@ -1774,7 +1796,7 @@ async function checkH5(options: HttpChecksOptions, h1: H1Output): Promise<CheckR
     const pageUrl = new URL(route.path, options.surface.declared_origin);
 
     // 1. Unauthenticated visit: require expected status AND scan Location redirect + HTML markup!
-    const unauthRes = await fetch(`${options.appBaseUrl}${route.path}`, { redirect: "manual" });
+    const unauthRes = await appProbeFetch(options, route.path);
     const unauthOkStatus = route.requires_session
       ? unauthRes.status === 200 ||
         unauthRes.status === 401 ||
@@ -1822,8 +1844,7 @@ async function checkH5(options: HttpChecksOptions, h1: H1Output): Promise<CheckR
       if (!auth) {
         statusFailures.push(`Reviewed route ${route.id} (${route.path}) missing authenticated session from H1`);
       } else {
-        const authRes = await fetch(`${options.appBaseUrl}${route.path}`, {
-          redirect: "manual",
+        const authRes = await appProbeFetch(options, route.path, {
           headers: { Cookie: auth.cookieHeader },
         });
         const authLoc = authRes.headers.get("location");
@@ -1945,7 +1966,7 @@ async function checkH6(options: HttpChecksOptions): Promise<{ readonly result: C
 
   // 1. Reject wrong secret and missing secret with zero outbound Bot API calls.
   const callsBeforeUnauth = options.mock.calls.length;
-  const wrongSecretRes = await fetch(webhookUrl, {
+  const wrongSecretRes = await appProbeFetch(options, webhookUrl, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -1957,7 +1978,7 @@ async function checkH6(options: HttpChecksOptions): Promise<{ readonly result: C
     failures.push(`Wrong webhook secret returned HTTP ${wrongSecretRes.status} (expected 401 or 403)`);
   }
 
-  const missingSecretRes = await fetch(webhookUrl, {
+  const missingSecretRes = await appProbeFetch(options, webhookUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(startUpdate),
@@ -1969,7 +1990,7 @@ async function checkH6(options: HttpChecksOptions): Promise<{ readonly result: C
   // 2. Deterministic barrier proving HTTP webhook ack completes BEFORE outbound Bot API completion,
   //    plus exact outboundStartNs vs webhookAckAtHr observation.
   const gate = options.mock.holdNextOutboundReply((_m, body) => extractChatId(body) === startChatId);
-  const webhookPromise = fetch(webhookUrl, {
+  const webhookPromise = appProbeFetch(options, webhookUrl, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -2061,7 +2082,7 @@ async function checkH6(options: HttpChecksOptions): Promise<{ readonly result: C
 
   // 3. Sequential duplicate of /start (update_id=700001) + same-chat follow-up (update_id=700004)
   //    to establish per-chat causal settlement instead of an unrelated chat sentinel.
-  const seqDupRes = await fetch(webhookUrl, {
+  const seqDupRes = await appProbeFetch(options, webhookUrl, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -2075,7 +2096,7 @@ async function checkH6(options: HttpChecksOptions): Promise<{ readonly result: C
   }
 
   const startFollowUpUpdate = makeTextUpdate(700_004, startChatId, "same-chat settlement check");
-  const startFollowUpRes = await fetch(webhookUrl, {
+  const startFollowUpRes = await appProbeFetch(options, webhookUrl, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -2108,7 +2129,7 @@ async function checkH6(options: HttpChecksOptions): Promise<{ readonly result: C
     (_m, body) => extractChatId(body) === concurrentChatId,
   );
   const concurrentResponses = await Promise.all([
-    fetch(webhookUrl, {
+    appProbeFetch(options, webhookUrl, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -2116,7 +2137,7 @@ async function checkH6(options: HttpChecksOptions): Promise<{ readonly result: C
       },
       body: JSON.stringify(concurrentUpdate),
     }),
-    fetch(webhookUrl, {
+    appProbeFetch(options, webhookUrl, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -2124,7 +2145,7 @@ async function checkH6(options: HttpChecksOptions): Promise<{ readonly result: C
       },
       body: JSON.stringify(concurrentUpdate),
     }),
-    fetch(webhookUrl, {
+    appProbeFetch(options, webhookUrl, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -2166,7 +2187,7 @@ async function checkH6(options: HttpChecksOptions): Promise<{ readonly result: C
   }
 
   const concurrentFollowUpUpdate = makeTextUpdate(700_005, concurrentChatId, "concurrent same-chat settlement check");
-  const concurrentFollowUpRes = await fetch(webhookUrl, {
+  const concurrentFollowUpRes = await appProbeFetch(options, webhookUrl, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -2321,6 +2342,9 @@ async function checkH8(options: HttpChecksOptions): Promise<H8Output> {
     const pub = ed25519Pub(lcVec.fixture_key.public_key_base64url);
     for (const f of lcVec.fixtures) {
       try {
+        const signedPayload = JSON.parse(
+          Buffer.from(f.payload_base64url, "base64url").toString("utf8"),
+        ) as { issuer: string; audience: string; app_id: string; app_version_id: string };
         options.protocol.api.parseLifecycleV2Envelope(
           {
             profile: "atum.app-lifecycle/2",
@@ -2330,10 +2354,10 @@ async function checkH8(options: HttpChecksOptions): Promise<H8Output> {
             payload_base64url: f.payload_base64url,
           },
           {
-            issuer: "https://atum.example",
-            audience: "https://moon.example",
-            appId: "55555555-5555-4555-8555-555555555555",
-            appVersionId: "66666666-6666-4666-8666-666666666666",
+            issuer: signedPayload.issuer,
+            audience: signedPayload.audience,
+            appId: signedPayload.app_id,
+            appVersionId: signedPayload.app_version_id,
             now: new Date("2026-08-20T05:03:00.000Z"),
             verify: (input: Uint8Array, sig: string, keyId: string) =>
               keyId === lcVec.fixture_key.key_id && verify(null, input, pub, Buffer.from(sig, "base64url")),
@@ -2345,11 +2369,19 @@ async function checkH8(options: HttpChecksOptions): Promise<H8Output> {
     }
   }
 
-  const lifecycleUrl = `${options.appBaseUrl}/atum/lifecycle`;
-  const postLifecycle = async (envelope: unknown): Promise<{ status: number; json: Record<string, unknown> | null }> => {
-    const res = await fetch(lifecycleUrl, {
+  const configuredLifecyclePath = options.lifecyclePath ?? "/atum/lifecycle";
+  const postLifecycle = async (
+    envelope: unknown,
+    bearerOverride?: string | null,
+  ): Promise<{ status: number; json: Record<string, unknown> | null }> => {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    const effectiveBearer = bearerOverride === undefined ? options.lifecycleBearer : bearerOverride;
+    if (effectiveBearer) {
+      headers.Authorization = `Bearer ${effectiveBearer}`;
+    }
+    const res = await appProbeFetch(options, configuredLifecyclePath, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(envelope),
     });
     const text = await res.text();
@@ -2360,6 +2392,36 @@ async function checkH8(options: HttpChecksOptions): Promise<H8Output> {
       json = null;
     }
     return { status: res.status, json };
+  };
+
+  const assertExactReceipt = (
+    label: string,
+    res: { status: number; json: Record<string, unknown> | null },
+    expectedEventId: string,
+    expectedOutcome: "applied" | "replayed",
+  ): boolean => {
+    if (res.status < 200 || res.status >= 300) {
+      failures.push(`${label}: expected 2xx receipt, got HTTP ${res.status}`);
+      return false;
+    }
+    if (!res.json || typeof res.json !== "object" || Array.isArray(res.json)) {
+      failures.push(`${label}: response is not a JSON object`);
+      return false;
+    }
+    const keys = Object.keys(res.json).sort();
+    if (keys.join(",") !== "event_id,outcome") {
+      failures.push(
+        `${label}: lifecycle receipt must contain exact keys { event_id, outcome } (got ${JSON.stringify(keys)})`,
+      );
+      return false;
+    }
+    if (res.json.event_id !== expectedEventId || res.json.outcome !== expectedOutcome) {
+      failures.push(
+        `${label}: expected receipt { event_id: ${expectedEventId}, outcome: ${expectedOutcome} }, got ${JSON.stringify(res.json)}`,
+      );
+      return false;
+    }
+    return true;
   };
 
   const baseSpec = {
@@ -2413,8 +2475,10 @@ async function checkH8(options: HttpChecksOptions): Promise<H8Output> {
     }
   }
 
-  // 3. Prior-version link.unlinked on independent secondary user:
-  //    Observe session WORKS before unlink -> FAILS after unlink -> replay is idempotent!
+  // 3. Prior-version link.unlinked on independent secondary user (with 3-way bearer check P0-3):
+  //    Observe session WORKS before unlink -> no bearer & wrong bearer MUST return 401 lifecycle_bearer_invalid
+  //    and change NO state -> right bearer returns exact { event_id, outcome: "applied" } ->
+  //    duplicate returns exact { event_id, outcome: "replayed" } -> session FAILS after unlink!
   const secLaunchBefore = await performValidLaunch(options, { routeId: targetRoute.id, user: "secondary" });
   if (!secLaunchBefore.ok || !secLaunchBefore.session) {
     failures.push(
@@ -2427,19 +2491,39 @@ async function checkH8(options: HttpChecksOptions): Promise<H8Output> {
       appVersionId: options.context.priorAppVersionId,
       linkEpoch: 2,
     });
+    const unlinkPriorEventId = String(unlinkPrior.event_id);
+
+    if (options.lifecycleBearer) {
+      // 3-way bearer test (P0-3): valid signature with no bearer -> 401 lifecycle_bearer_invalid
+      const noBearerRes = await postLifecycle(unlinkPrior, null);
+      if (noBearerRes.status !== 401 || noBearerRes.json?.error !== "lifecycle_bearer_invalid") {
+        failures.push(
+          `lifecycle_bearer_absent: expected 401 lifecycle_bearer_invalid, got HTTP ${noBearerRes.status} (${JSON.stringify(noBearerRes.json)})`,
+        );
+      }
+      // Valid signature with wrong bearer -> 401 lifecycle_bearer_invalid
+      const wrongBearerRes = await postLifecycle(unlinkPrior, "lc_wrong_bearer_negative_probe_0001");
+      if (wrongBearerRes.status !== 401 || wrongBearerRes.json?.error !== "lifecycle_bearer_invalid") {
+        failures.push(
+          `lifecycle_bearer_wrong: expected 401 lifecycle_bearer_invalid, got HTTP ${wrongBearerRes.status} (${JSON.stringify(wrongBearerRes.json)})`,
+        );
+      }
+      // Verify neither refused bearer mutated secondary session state!
+      const secStillWorking = await appProbeFetch(options, targetRoute.path, {
+        headers: { Cookie: secLaunchBefore.session.cookieHeader },
+      });
+      const secStillBody = await secStillWorking.text();
+      if (secStillWorking.status !== 200 || !secStillBody.includes(options.context.secondaryProtectedMarker)) {
+        failures.push("lifecycle_bearer_guard: refused no/wrong bearer delivery mutated session state");
+      }
+    }
+
     const prior1 = await postLifecycle(unlinkPrior);
     const prior2 = await postLifecycle(unlinkPrior);
-    if (prior1.status < 200 || prior1.status >= 300 || prior2.status < 200 || prior2.status >= 300) {
-      failures.push(`prior_version_unlink: HTTP failed (${prior1.status}/${prior2.status})`);
-    } else {
-      if (prior1.json && prior1.json.applied === false) {
-        failures.push("prior_version_unlink: first delivery reported applied=false");
-      }
-      if (prior2.json && prior2.json.applied === true) {
-        failures.push("prior_version_unlink: replay reported applied=true (not idempotent)");
-      }
-      const secAfterUnlink = await fetch(`${options.appBaseUrl}${targetRoute.path}`, {
-        redirect: "manual",
+    const r1Ok = assertExactReceipt("prior_version_unlink(first)", prior1, unlinkPriorEventId, "applied");
+    const r2Ok = assertExactReceipt("prior_version_unlink(replay)", prior2, unlinkPriorEventId, "replayed");
+    if (r1Ok && r2Ok) {
+      const secAfterUnlink = await appProbeFetch(options, targetRoute.path, {
         headers: { Cookie: secLaunchBefore.session.cookieHeader },
       });
       const secAfterBody = await secAfterUnlink.text();
@@ -2454,18 +2538,14 @@ async function checkH8(options: HttpChecksOptions): Promise<H8Output> {
     }
 
     // 4. Current-version claim.redeemed monotonic epoch + real state restoration on secondary user:
-    //    (a) Stale epoch (1 <= 2) must NOT apply and must NOT restore linked access.
+    //    (a) Stale epoch (1 <= 2) must be acknowledged with exact receipt and must NOT restore linked access.
     const staleClaim = options.mock.signLifecycleV2({
       ...baseSpec,
       operation: "claim.redeemed",
       linkEpoch: 1,
     });
     const staleRes = await postLifecycle(staleClaim);
-    if (staleRes.status < 200 || staleRes.status >= 300) {
-      failures.push(`claim_redeemed_stale_epoch: expected 2xx acknowledgment, got HTTP ${staleRes.status}`);
-    } else if (staleRes.json && staleRes.json.applied === true) {
-      failures.push("claim_redeemed_stale_epoch: stale epoch (1 <= 2) reported applied=true");
-    }
+    assertExactReceipt("claim_redeemed_stale_epoch", staleRes, String(staleClaim.event_id), "applied");
     const stillUnlinkedLaunch = await performValidLaunch(options, { routeId: targetRoute.id, user: "secondary" });
     if (stillUnlinkedLaunch.ok) {
       failures.push("claim_redeemed_stale_epoch: stale claim.redeemed erroneously re-enabled disconnected binding");
@@ -2477,20 +2557,14 @@ async function checkH8(options: HttpChecksOptions): Promise<H8Output> {
       operation: "claim.redeemed",
       linkEpoch: 3,
     });
+    const relinkEventId = String(relinkClaim.event_id);
     const claim1 = await postLifecycle(relinkClaim);
     const claim2 = await postLifecycle(relinkClaim);
-    if (claim1.status < 200 || claim1.status >= 300 || claim2.status < 200 || claim2.status >= 300) {
-      failures.push(`claim_redeemed_current: HTTP failed (${claim1.status}/${claim2.status})`);
-    } else {
-      if (claim1.json && claim1.json.applied !== true) {
-        failures.push(`claim_redeemed_current: higher epoch (3 > 2) did not apply (applied=${String(claim1.json.applied)})`);
-      }
-      if (claim2.json && claim2.json.applied === true) {
-        failures.push("claim_redeemed_current: replay reported applied=true (not idempotent)");
-      }
+    const c1Ok = assertExactReceipt("claim_redeemed_current(first)", claim1, relinkEventId, "applied");
+    const c2Ok = assertExactReceipt("claim_redeemed_current(replay)", claim2, relinkEventId, "replayed");
+    if (c1Ok && c2Ok) {
       // P1-7: Pre-unlink session cookie MUST remain permanently revoked after relinking at a higher epoch!
-      const preUnlinkAfterRelink = await fetch(`${options.appBaseUrl}${targetRoute.path}`, {
-        redirect: "manual",
+      const preUnlinkAfterRelink = await appProbeFetch(options, targetRoute.path, {
         headers: { Cookie: secLaunchBefore.session.cookieHeader },
       });
       const preUnlinkAfterRelinkBody = await preUnlinkAfterRelink.text();
@@ -2524,11 +2598,8 @@ async function checkH8(options: HttpChecksOptions): Promise<H8Output> {
           linkEpoch: 2,
         });
         const staleUnlinkRes = await postLifecycle(staleUnlink);
-        if (staleUnlinkRes.json && staleUnlinkRes.json.applied === true) {
-          failures.push("stale_unlink_after_claim: stale epoch (2 < 3) reported applied=true");
-        }
-        const stillLinkedRes = await fetch(`${options.appBaseUrl}${targetRoute.path}`, {
-          redirect: "manual",
+        assertExactReceipt("stale_unlink_after_claim", staleUnlinkRes, String(staleUnlink.event_id), "applied");
+        const stillLinkedRes = await appProbeFetch(options, targetRoute.path, {
           headers: { Cookie: secRelinkedLaunch.session.cookieHeader },
         });
         const stillLinkedBody = await stillLinkedRes.text();
@@ -2569,17 +2640,10 @@ async function checkH8(options: HttpChecksOptions): Promise<H8Output> {
     });
     const cur1 = await postLifecycle(unlinkPrimary);
     const cur2 = await postLifecycle(unlinkPrimary);
-    if (cur1.status < 200 || cur1.status >= 300 || cur2.status < 200 || cur2.status >= 300) {
-      failures.push(`current_version_unlink: HTTP failed (${cur1.status}/${cur2.status})`);
-    } else {
-      if (cur1.json && cur1.json.applied === false) {
-        failures.push("current_version_unlink: first delivery reported applied=false");
-      }
-      if (cur2.json && cur2.json.applied === true) {
-        failures.push("current_version_unlink: replay reported applied=true (not idempotent)");
-      }
-      const primAfter = await fetch(`${options.appBaseUrl}${targetRoute.path}`, {
-        redirect: "manual",
+    const cur1Ok = assertExactReceipt("current_version_unlink(first)", cur1, String(unlinkPrimary.event_id), "applied");
+    const cur2Ok = assertExactReceipt("current_version_unlink(replay)", cur2, String(unlinkPrimary.event_id), "replayed");
+    if (cur1Ok && cur2Ok) {
+      const primAfter = await appProbeFetch(options, targetRoute.path, {
         headers: { Cookie: primLaunchBefore.session.cookieHeader },
       });
       const primAfterBody = await primAfter.text();
@@ -2634,7 +2698,7 @@ async function checkH7PreUnlink(
     }
 
     // 1. Guest state
-    const guestRes = await fetch(`${options.appBaseUrl}${route.path}`, { redirect: "manual" });
+    const guestRes = await appProbeFetch(options, route.path);
     const guestHtml = await guestRes.text();
     if (guestRes.status !== 200 && guestRes.status !== 401) {
       failures.push(`${role} guest returned HTTP ${guestRes.status}`);
@@ -2653,8 +2717,7 @@ async function checkH7PreUnlink(
       if (!auth) {
         failures.push(`${role} missing authenticated session from H1 for linked state check`);
       } else {
-        const liveRes = await fetch(`${options.appBaseUrl}${route.path}`, {
-          redirect: "manual",
+        const liveRes = await appProbeFetch(options, route.path, {
           headers: { Cookie: auth.cookieHeader },
         });
         const liveHtml = await liveRes.text();
@@ -2683,8 +2746,7 @@ async function checkH7PreUnlink(
       }
 
       for (const { role, route, session } of validSessionsToExpire) {
-        const expRes = await fetch(`${options.appBaseUrl}${route.path}`, {
-          redirect: "manual",
+        const expRes = await appProbeFetch(options, route.path, {
           headers: { Cookie: session.cookieHeader },
         });
         const expHtml = await expRes.text();
@@ -2732,8 +2794,7 @@ async function checkH7PostUnlink(
       failures.push(`${role} missing pre-unlink session cookie to verify disconnected state`);
       continue;
     }
-    const discRes = await fetch(`${options.appBaseUrl}${route.path}`, {
-      redirect: "manual",
+    const discRes = await appProbeFetch(options, route.path, {
       headers: { Cookie: auth.cookieHeader },
     });
     const discHtml = await discRes.text();
@@ -2753,6 +2814,50 @@ async function checkH7PostUnlink(
 }
 
 export async function runHttpChecks(options: HttpChecksOptions): Promise<HttpChecksRunResult> {
+  if (options.endpointProfile === "chat_only" && !options.surface && !options.launch) {
+    const h6Out = await checkH6(options);
+    // Verify chat-only profile exposes neither lifecycle nor authorize endpoints.
+    const lifecycleProbe = await appProbeFetch(options, "/atum/lifecycle", { method: "POST", body: "{}" });
+    const connectProbe = await appProbeFetch(options, "/atum/connect", { method: "GET" });
+    const h8ChatOnly: CheckResult =
+      lifecycleProbe.status < 400 || connectProbe.status < 400
+        ? {
+            id: "H8",
+            level: "L2",
+            status: "fail",
+            summary: `Chat-only app unexpectedly exposed lifecycle (${lifecycleProbe.status}) or authorize (${connectProbe.status}) route.`,
+          }
+        : {
+            id: "H8",
+            level: "L2",
+            status: "pass",
+            summary: "Chat-only profile exposes no lifecycle or authorize endpoints (404).",
+          };
+    const chatPass = (id: string, summary: string): CheckResult => ({
+      id,
+      level: "L2",
+      status: "pass",
+      summary,
+    });
+    return {
+      checks: [
+        chatPass("H1", "Chat-only profile has no embedded panel launch path."),
+        chatPass("H2", "Chat-only profile has no embedded panel launch path."),
+        chatPass("H3", "Chat-only profile has no session-protected routes."),
+        chatPass("H4", "Chat-only profile has no iOS reader surface."),
+        chatPass("H5", "Chat-only profile has no embedded panel surface."),
+        h6Out.result,
+        chatPass("H7", "Chat-only profile has no manage pages."),
+        h8ChatOnly,
+      ],
+      mockInteractions: {
+        launchRedeems: 0,
+        launchAuthorizes: 0,
+        webhookReplies: h6Out.webhookReplies,
+      },
+    };
+  }
+
   // 1. Run H1, then immediately run H3, H4, H5 while H1 sessions are fresh (<200ms).
   const h1 = await checkH1(options);
   const h3 = await checkH3(options, h1);

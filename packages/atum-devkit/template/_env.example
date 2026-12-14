@@ -7,6 +7,14 @@ ATUM_APP_VERSION_ID=00000000-0000-4000-8000-000000000010
 ATUM_BOT_ID=00000000-0000-4000-8000-000000000002
 # Comma-separated prior version UUIDs accepted for link.unlinked events only.
 ATUM_LIFECYCLE_PRIOR_APP_VERSION_IDS=
+# Dedicated lifecycle delivery bearer (REQUIRED for account-linking apps; ignored by chat-only apps).
+ATUM_LIFECYCLE_BEARER=lc_synthetic_local_dev_bearer_0001
+# Comma-separated prior lifecycle bearers accepted during staged credential rotation.
+ATUM_LIFECYCLE_PRIOR_BEARERS=
+# Inbound claim creation credential (scope: identity.claim.create; account-linking apps only).
+ATUM_CLAIM_BEARER=claim_synthetic_local_dev_bearer_0001
+# Optional file path for restart-safe JSON store (atomic write-and-rename).
+ATUM_STORE_PATH=
 ATUM_BOT_TOKEN=atum_SYNTHETIC0000_0000000000000000000000000000000000000000000
 ATUM_WEBHOOK_SECRET=whsec_synthetic_local_dev_token_0001
 # JSON map of key_id -> base64url Ed25519 public key (separate rings for launch vs lifecycle).
@@ -16,8 +24,9 @@ ATUM_LIFECYCLE_PUBLIC_KEYS_JSON={}
 ATUM_BOT_API_TRANSPORT_URL=
 ATUM_LAUNCH_V1_BEARER_TOKEN=
 ATUM_LAUNCH_V1_TRANSPORT_URL=
+ATUM_CLAIM_TRANSPORT_URL=
 # Operator-declared open route and bot transport mode for static conformance checks (S5/S9).
 ATUM_OPEN_ROUTE_ID=chat
 ATUM_BOT_TRANSPORT_MODE=bot_api
-# Deployed revision identifier reported on /healthz (and X-Atum-App-Revision) for --attest.
+# Deployed revision identifier reported on /healthz (and X-Atum-App-Revision) for attestation.
 ATUM_APP_REVISION=

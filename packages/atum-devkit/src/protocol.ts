@@ -92,6 +92,54 @@ export interface LoadedAppProtocolApi {
   readonly lifecycleV2SigningInput?: (payloadBytes: Uint8Array | string) => Uint8Array;
   readonly parseLifecycleEnvelope?: (input: unknown, expected: unknown) => unknown;
   readonly parseLifecycleV2Envelope?: (input: unknown, expected: unknown) => unknown;
+
+  // 0.3.0 (app-submission/2 + app-intake/1) exports — present when supportsV2Submission === true:
+  readonly APP_SUBMISSION_V2_PROFILE?: string;
+  readonly APP_SUBMISSION_BUNDLE_V2_PROFILE?: string;
+  readonly APP_SUBMISSION_BUNDLE_V2_PATHS?: Readonly<{
+    manifest: string;
+    submission: string;
+    report: string;
+    source: string;
+  }>;
+  readonly APP_SUBMISSION_V2_LIMITS?: Readonly<{
+    returnPaths: number;
+    capabilities: number;
+    memoryCategories: number;
+    inputFiles: number;
+    assets: number;
+    bundleBytes: number;
+    sourceBytes: number;
+  }>;
+  readonly AppSubmissionV2Schema?: ZodLikeSchema<unknown>;
+  readonly appSubmissionV2EndpointProfile?: (submission: unknown) => "account_linking" | "chat_only";
+  readonly appSubmissionV2Digest?: (submission: unknown) => string;
+  readonly appSubmissionV2FileText?: (submission: unknown) => string;
+  readonly resolveAppSubmissionV2Endpoint?: (declaredOrigin: string, path: string) => string | null;
+  readonly AppSubmissionBundleV2Schema?: ZodLikeSchema<unknown>;
+  readonly appSubmissionBundleV2Id?: (bundle: unknown) => string;
+  readonly appSubmissionBundleV2ManifestText?: (manifest: unknown) => string;
+  readonly appSubmissionBundleV2ExpectedFiles?: (
+    manifest: unknown,
+  ) => readonly { role: string; path: string; sha256: string; bytes: number }[];
+  readonly appSubmissionBundleV2Issues?: (
+    submission: unknown,
+    manifest: unknown,
+  ) => readonly { path: readonly (string | number)[]; message: string }[];
+  readonly APP_INTAKE_ROUTES?: Readonly<Record<string, { readonly method: string; readonly path: string }>>;
+  readonly APP_INTAKE_DOMAIN_PROOF_PATH_PREFIX?: string;
+  readonly appIntakeDomainProofPath?: (submissionId: string) => string;
+  readonly AppIntakeBeginRequestSchema?: ZodLikeSchema<unknown>;
+  readonly AppIntakeEmptyRequestSchema?: ZodLikeSchema<unknown>;
+  readonly AppIntakeVerifyDomainRequestSchema?: ZodLikeSchema<unknown>;
+  readonly AppIntakeReviewRequestSchema?: ZodLikeSchema<unknown>;
+  readonly AppIntakeSubmissionSchema?: ZodLikeSchema<unknown>;
+  readonly AppIntakeSubmissionResponseSchema?: ZodLikeSchema<unknown>;
+  readonly AppIntakeSubmissionListResponseSchema?: ZodLikeSchema<unknown>;
+  readonly AppIntakeFileStoredResponseSchema?: ZodLikeSchema<unknown>;
+  readonly AppIntakeVerifyDomainResponseSchema?: ZodLikeSchema<unknown>;
+  readonly AppIntakeErrorSchema?: ZodLikeSchema<unknown>;
+  readonly APP_INTAKE_ERROR_STATUS?: Readonly<Record<string, number>>;
 }
 
 export interface BotApiWireVectors {
@@ -125,6 +173,7 @@ export interface ResolvedProtocolInfo {
   readonly vectorFiles: readonly LoadedVectorFile[];
   readonly vectorsByName: Readonly<Record<string, LoadedVectorFile>>;
   readonly supportsL2: boolean;
+  readonly supportsV2Submission: boolean;
 }
 
 export interface RunningDevkitIdentity {
@@ -195,6 +244,25 @@ export const REQUIRED_L2_EXPORTS: readonly (keyof LoadedAppProtocolApi)[] = [
   "parseAppLaunchV2Envelope",
   "lifecycleV2SigningInput",
   "parseLifecycleV2Envelope",
+];
+
+export const REQUIRED_V2_SUBMISSION_EXPORTS: readonly (keyof LoadedAppProtocolApi)[] = [
+  "AppSubmissionV2Schema",
+  "appSubmissionV2EndpointProfile",
+  "appSubmissionV2Digest",
+  "appSubmissionV2FileText",
+  "AppSubmissionBundleV2Schema",
+  "appSubmissionBundleV2Id",
+  "appSubmissionBundleV2ManifestText",
+  "appSubmissionBundleV2ExpectedFiles",
+  "appSubmissionBundleV2Issues",
+  "AppIntakeBeginRequestSchema",
+  "AppIntakeSubmissionSchema",
+  "AppIntakeSubmissionResponseSchema",
+  "AppIntakeSubmissionListResponseSchema",
+  "AppIntakeFileStoredResponseSchema",
+  "AppIntakeVerifyDomainResponseSchema",
+  "AppIntakeErrorSchema",
 ];
 
 function computePackageTreeDigests(packageDir: string): {
@@ -322,11 +390,20 @@ function loadValidatedProtocolFromPackageJson(
   }
 
   const supportsL2 = compareSemver(manifest.version, "0.2.0") >= 0;
+  const supportsV2Submission = compareSemver(manifest.version, "0.3.0") >= 0;
   if (supportsL2) {
     const missing = REQUIRED_L2_EXPORTS.filter((key) => api[key] === undefined);
     if (missing.length > 0) {
       throw new Error(
         `${PROTOCOL_PACKAGE_NAME}@${manifest.version} at ${packageJsonPath} is missing required L2 exports: ${missing.join(", ")}`,
+      );
+    }
+  }
+  if (supportsV2Submission) {
+    const missingV2 = REQUIRED_V2_SUBMISSION_EXPORTS.filter((key) => api[key] === undefined);
+    if (missingV2.length > 0) {
+      throw new Error(
+        `${PROTOCOL_PACKAGE_NAME}@${manifest.version} at ${packageJsonPath} is missing required 0.3.0 submission/intake exports: ${missingV2.join(", ")}`,
       );
     }
   }
@@ -343,34 +420,42 @@ function loadValidatedProtocolFromPackageJson(
   const vectorsByName: Record<string, LoadedVectorFile> = {};
 
   if (supportsL2) {
-    const vectorManifestPath = join(packageDir, "vectors", "manifest.json");
-    if (!existsSync(vectorManifestPath)) {
-      throw new Error(`Missing vectors/manifest.json in ${packageDir}`);
+    const manifestFilesToLoad = ["manifest.json"];
+    if (supportsV2Submission && existsSync(join(packageDir, "vectors", "manifest-submission-v2.json"))) {
+      manifestFilesToLoad.push("manifest-submission-v2.json");
     }
-    const manifestBytes = readFileSync(vectorManifestPath);
-    const vectorManifest = JSON.parse(manifestBytes.toString("utf8")) as {
-      files?: Record<string, { sha256: string; bytes: number }>;
-    };
-    const names = Object.keys(vectorManifest.files ?? {}).sort();
-    for (const fileName of names) {
-      const pin = vectorManifest.files![fileName]!;
-      const resolvedFile = join(packageDir, "vectors", fileName);
-      const raw = readFileSync(resolvedFile);
-      const digest = createHash("sha256").update(raw).digest("hex");
-      if (raw.byteLength !== pin.bytes || digest !== pin.sha256) {
-        throw new Error(
-          `Installed ${PROTOCOL_PACKAGE_NAME} vector integrity mismatch for vectors/${fileName}`,
-        );
+    for (const manifestFileName of manifestFilesToLoad) {
+      const vectorManifestPath = join(packageDir, "vectors", manifestFileName);
+      if (!existsSync(vectorManifestPath)) {
+        throw new Error(`Missing vectors/${manifestFileName} in ${packageDir}`);
       }
-      const entry: LoadedVectorFile = {
-        path: `vectors/${fileName}`,
-        sha256: digest,
-        bytes: raw.byteLength,
-        data: JSON.parse(raw.toString("utf8")),
+      const manifestBytes = readFileSync(vectorManifestPath);
+      const vectorManifest = JSON.parse(manifestBytes.toString("utf8")) as {
+        files?: Record<string, { sha256: string; bytes: number }>;
       };
-      vectorFiles.push(entry);
-      vectorsByName[fileName] = entry;
+      const names = Object.keys(vectorManifest.files ?? {}).sort();
+      for (const fileName of names) {
+        if (vectorsByName[fileName]) continue;
+        const pin = vectorManifest.files![fileName]!;
+        const resolvedFile = join(packageDir, "vectors", fileName);
+        const raw = readFileSync(resolvedFile);
+        const digest = createHash("sha256").update(raw).digest("hex");
+        if (raw.byteLength !== pin.bytes || digest !== pin.sha256) {
+          throw new Error(
+            `Installed ${PROTOCOL_PACKAGE_NAME} vector integrity mismatch for vectors/${fileName}`,
+          );
+        }
+        const entry: LoadedVectorFile = {
+          path: `vectors/${fileName}`,
+          sha256: digest,
+          bytes: raw.byteLength,
+          data: JSON.parse(raw.toString("utf8")),
+        };
+        vectorFiles.push(entry);
+        vectorsByName[fileName] = entry;
+      }
     }
+    vectorFiles.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   } else {
     const entry: LoadedVectorFile = {
       path: "vectors/bot-api-wire-1.json",
@@ -398,6 +483,7 @@ function loadValidatedProtocolFromPackageJson(
     vectorFiles,
     vectorsByName,
     supportsL2,
+    supportsV2Submission,
   };
 }
 
@@ -537,7 +623,7 @@ export function readRunningDevkitIdentity(): RunningDevkitIdentity {
   const tree = computePackageTreeDigests(pkgDir);
   return {
     name: typeof pkg.name === "string" && pkg.name.length > 0 ? pkg.name : DEVKIT_PACKAGE_NAME,
-    version: typeof pkg.version === "string" && pkg.version.length > 0 ? pkg.version : "0.2.0",
+    version: typeof pkg.version === "string" && pkg.version.length > 0 ? pkg.version : "0.3.0",
     packageDir: pkgDir,
     integrity: tree.treeIntegrity,
   };

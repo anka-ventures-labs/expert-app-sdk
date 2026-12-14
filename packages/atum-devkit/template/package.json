@@ -11,6 +11,9 @@
     "test": "node --test test/atum.test.ts",
     "atum:verify": "atum-app verify",
     "atum:handoff": "atum-app handoff",
+    "atum:submit": "atum-app submit",
+    "atum:status": "atum-app status",
+    "atum:verify-domain": "atum-app verify-domain",
     "atum:doctor": "atum-app doctor"
   },
   "dependencies": {

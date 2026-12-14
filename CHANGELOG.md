@@ -2,6 +2,48 @@
 
 ## Unreleased
 
+- Complete **Plug-and-Play Platform Wave C · Slices C1b + C3** and **Light + Dark
+  Mode Look Pack starter & guidance** (`@atum-platform/app-protocol@0.3.0`,
+  `@anka-ventures/expert-atum@0.3.0`, `@anka-ventures/expert-atum-devkit@0.3.0`):
+  - Import reviewed `@atum-platform/app-protocol@0.3.0` (440 tests, `AppSubmissionV2Schema`,
+    `AppSubmissionBundleV2Schema`, `AppIntake*` schemas, `chat.tokens_dark`, and pinned
+    `manifest-submission-v2.json`, `app-submission-v2.json`, and `app-intake-v1.json`
+    vectors) into `release/app-protocol/`, update `release/app-protocol/verify.mjs`
+    (ESM + CJS + TS smoke for 0.3.0 contracts and `https://app.example` example audience),
+    `.github/workflows/ci.yml`, and `docs/releasing-app-protocol.md`.
+  - Make `@anka-ventures/expert-atum-devkit` version-aware across `/1` and `/2`:
+    - `atum-app init` writes `atum.app-submission/2` projects by default, enforces the
+      `/2` lowercase alphanumeric slug rule, and offers `--profile account-linking` and
+      `--profile chat-only` while preserving `/1` projects unchanged (`--submission-version 1`).
+    - `atum-app handoff` emits strict `atum.app-submission-bundle/2` bundles with hashed
+      icon + look assets, uncompressed `source.tar`, canonical `submission.json`, and
+      verified `bundle_id` in `MANIFEST.json`.
+    - `atum-app verify --attest-local --bundle <dir>` (Phase (a)) recomputes `bundle_id`,
+      `submission_digest`, and every file hash without a git checkout; `atum-app verify
+      --live-probe --bundle <dir> --url <origin>` (Phase (b)) verifies health `revision` +
+      `declarations_sha256` parity, surface routes, authorize redirect origin, and
+      unauthorized lifecycle/webhook rejections through DNS/TLS/bounds-guarded fetch
+      (`src/net/guarded-fetch.ts`), which also replaces all direct `fetch` calls in
+      `verify.ts` and `checks/http.ts`.
+    - Add `atum-app submit [--resume] [--predecessor-version <id>] [--supersedes-submission <id>]`,
+      `atum-app verify-domain`, and `atum-app status [id] [--json]` plus mock platform
+      intake and claim creation routes in `mock-atum.ts`.
+  - Upgrade starter template:
+    - Constant-time lifecycle bearer check (`ATUM_LIFECYCLE_BEARER` +
+      `ATUM_LIFECYCLE_PRIOR_BEARERS`, `401 lifecycle_bearer_invalid`, fail-closed startup
+      for linking apps) and exact two-key lifecycle receipts (`{ event_id, outcome:
+      "applied" | "replayed" }`), enforced by updated Check `H8`.
+    - Add `account-linking` authorize + return handlers calling
+      `POST /api/platform/identity/claims` with `ATUM_CLAIM_BEARER`; omit all linking/lifecycle
+      handlers and credentials from `chat-only`.
+    - Add `declarations_sha256` to `/healthz` and `/api/atum/health` and optional
+      restart-safe file-backed store (`ATUM_STORE_PATH`, atomic write-and-rename).
+  - Add paired light + dark Look Pack (`accent.dark: "#2563eb"` + `chat.tokens_dark`)
+    to starter `atum/look/submission.json` and document paired light + dark Look Packs
+    as optional but encouraged (with `chat.tokens_dark` fallback and Desktop Connect-button
+    contrast rules) in `AGENTS.md`, `docs/atum-app-integration.md`, and
+    `packages/atum-devkit/README.md`.
+
 - Document the standard Account, Settings and About side-panel surfaces
   (`surface.manage` and `presentation.about`) in [AGENTS.md](AGENTS.md) and
   [the Atum app integration guide](docs/atum-app-integration.md), covering the
