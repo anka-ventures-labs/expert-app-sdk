@@ -1,7 +1,209 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { gzipSync } from "node:zlib";
 import { readSafeAtumFile } from "./inputs.js";
 import type { ResolvedProtocolInfo } from "./protocol.js";
+
+/**
+ * Source icon constraints matching Atum's app-icon rendition pipeline:
+ * - Accepted source formats: PNG, JPEG, WebP, SVG.
+ * - Raster icons must be square, single-frame, <= 1,500,000 bytes, >= 256x256 px
+ *   (512x512 px square PNG recommended), <= 4,096 px per side, <= 12,000,000 pixels.
+ * - SVG icons must pass Look Pack SVG sanitization, be square, <= 192 KiB raw,
+ *   and <= 64 KiB gzipped.
+ */
+export const APP_ICON_SOURCE_LIMITS = Object.freeze({
+  minimumSourceSide: 256,
+  recommendedSide: 512,
+  maxRasterSide: 4_096,
+  maxRasterPixels: 12_000_000,
+  maxRasterBytes: 1_500_000,
+  maxVectorRawBytes: 192 * 1024,
+  maxVectorGzipBytes: 64 * 1024,
+} as const);
+
+const PNG_SIGNATURE = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+let crc32Table: Uint32Array | null = null;
+
+function computeCrc32(bytes: Uint8Array): number {
+  if (!crc32Table) {
+    const table = new Uint32Array(256);
+    for (let i = 0; i < 256; i += 1) {
+      let c = i;
+      for (let k = 0; k < 8; k += 1) {
+        c = (c & 1) !== 0 ? (0xedb88320 ^ (c >>> 1)) >>> 0 : c >>> 1;
+      }
+      table[i] = c;
+    }
+    crc32Table = table;
+  }
+  let crc = 0xffffffff;
+  for (let i = 0; i < bytes.byteLength; i += 1) {
+    crc = crc32Table[(crc ^ bytes[i]!) & 0xff]! ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+export type ParsedPngInfoResult =
+  | { readonly ok: true; readonly width: number; readonly height: number }
+  | { readonly ok: false; readonly reason: "icon_invalid" | "icon_animated"; readonly detail: string };
+
+/**
+ * Parses and integrity-checks a PNG byte buffer (signature, IHDR dimensions,
+ * chunk bounds + CRC-32, APNG `acTL` rejection, and zero-length `IEND` at EOF).
+ */
+export function parsePngInfo(bytes: Uint8Array): ParsedPngInfoResult {
+  if (bytes.byteLength < 8) {
+    return { ok: false, reason: "icon_invalid", detail: "PNG is truncated" };
+  }
+  for (let i = 0; i < 8; i += 1) {
+    if (bytes[i] !== PNG_SIGNATURE[i]) {
+      return { ok: false, reason: "icon_invalid", detail: "invalid PNG signature" };
+    }
+  }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let width: number | null = null;
+  let height: number | null = null;
+  for (let offset = 8; offset + 12 <= bytes.byteLength;) {
+    const type = String.fromCharCode(
+      bytes[offset + 4]!,
+      bytes[offset + 5]!,
+      bytes[offset + 6]!,
+      bytes[offset + 7]!,
+    );
+    if (type === "acTL") {
+      return { ok: false, reason: "icon_animated", detail: "animated APNG icons are not supported" };
+    }
+    const length = view.getUint32(offset, false);
+    const end = offset + 8 + length;
+    if (end + 4 > bytes.byteLength) {
+      return { ok: false, reason: "icon_invalid", detail: "truncated PNG chunk" };
+    }
+    const expectedCrc = view.getUint32(end, false);
+    if (computeCrc32(bytes.subarray(offset + 4, end)) !== expectedCrc) {
+      return { ok: false, reason: "icon_invalid", detail: `corrupt PNG ${type} chunk CRC` };
+    }
+    if (offset === 8) {
+      if (type !== "IHDR" || length !== 13) {
+        return { ok: false, reason: "icon_invalid", detail: "PNG must begin with a 13-byte IHDR chunk" };
+      }
+      width = view.getUint32(offset + 8, false);
+      height = view.getUint32(offset + 12, false);
+    }
+    offset = end + 4;
+    if (type === "IEND") {
+      if (length !== 0 || offset !== bytes.byteLength) {
+        return { ok: false, reason: "icon_invalid", detail: "PNG has trailing bytes or invalid IEND chunk" };
+      }
+      if (width === null || height === null || width < 1 || height < 1) {
+        return { ok: false, reason: "icon_invalid", detail: "PNG has invalid IHDR dimensions" };
+      }
+      return { ok: true, width, height };
+    }
+  }
+  return { ok: false, reason: "icon_invalid", detail: "PNG is missing IEND terminator" };
+}
+
+function sniffIconKind(bytes: Uint8Array): "svg" | "png" | "webp" | "jpeg" | null {
+  const head = bytes.subarray(0, 64);
+  const text = new TextDecoder().decode(head).replace(/^\uFEFF/u, "").trimStart();
+  if (text.startsWith("<svg") || text.startsWith("<?xml")) return "svg";
+  if (
+    head.length >= 8 &&
+    head[0] === 0x89 &&
+    head[1] === 0x50 &&
+    head[2] === 0x4e &&
+    head[3] === 0x47
+  ) {
+    return "png";
+  }
+  if (
+    head.length >= 12 &&
+    head[0] === 0x52 &&
+    head[1] === 0x49 &&
+    head[2] === 0x46 &&
+    head[3] === 0x46 &&
+    head[8] === 0x57 &&
+    head[9] === 0x45 &&
+    head[10] === 0x42 &&
+    head[11] === 0x50
+  ) {
+    return "webp";
+  }
+  if (head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) {
+    return "jpeg";
+  }
+  return null;
+}
+
+/**
+ * Validates app icon source bytes locally against Atum's icon intake rules
+ * (format, byte caps, PNG IHDR square/min/max dimensions, APNG/CRC integrity,
+ * JPEG EOI terminator, and SVG safety/squareness). Returns null on success or
+ * an actionable error string on failure.
+ */
+export function validateSubmissionIconBytes(
+  bytes: Uint8Array,
+  iconFile: string,
+  protocol?: Pick<ResolvedProtocolInfo, "api">,
+): string | null {
+  const label = `atum/${iconFile}`;
+  const kind = sniffIconKind(bytes);
+  if (!kind) {
+    return `${label} has an unsupported image format (accepted types are PNG, JPEG, WebP, and SVG)`;
+  }
+  if (kind === "svg") {
+    if (bytes.byteLength > APP_ICON_SOURCE_LIMITS.maxVectorRawBytes) {
+      return `${label} exceeds the ${APP_ICON_SOURCE_LIMITS.maxVectorRawBytes}-byte SVG source limit`;
+    }
+    if (protocol?.api.sanitizeLookPackSvg) {
+      const sanitized = protocol.api.sanitizeLookPackSvg(bytes);
+      if (!sanitized.success) {
+        return `${label} failed SVG sanitization: ${sanitized.detail}`;
+      }
+      if (gzipSync(sanitized.bytes).byteLength > APP_ICON_SOURCE_LIMITS.maxVectorGzipBytes) {
+        return `${label} exceeds the ${APP_ICON_SOURCE_LIMITS.maxVectorGzipBytes}-byte gzipped SVG limit`;
+      }
+      if (sanitized.width !== sanitized.height) {
+        return `${label} SVG viewBox (${sanitized.width}x${sanitized.height}) must be square`;
+      }
+    }
+    return null;
+  }
+
+  if (bytes.byteLength > APP_ICON_SOURCE_LIMITS.maxRasterBytes) {
+    return `${label} exceeds the ${APP_ICON_SOURCE_LIMITS.maxRasterBytes}-byte raster source limit`;
+  }
+
+  if (kind === "png") {
+    const info = parsePngInfo(bytes);
+    if (!info.ok) {
+      return `${label} is invalid (${info.reason}: ${info.detail})`;
+    }
+    if (info.width !== info.height) {
+      return `${label} is ${info.width}x${info.height}px; app icons must be square (512x512px PNG recommended)`;
+    }
+    if (info.width < APP_ICON_SOURCE_LIMITS.minimumSourceSide) {
+      return `${label} is ${info.width}x${info.height}px, below Atum's ${APP_ICON_SOURCE_LIMITS.minimumSourceSide}x${APP_ICON_SOURCE_LIMITS.minimumSourceSide}px minimum (512x512px square PNG recommended)`;
+    }
+    if (
+      info.width > APP_ICON_SOURCE_LIMITS.maxRasterSide ||
+      info.height > APP_ICON_SOURCE_LIMITS.maxRasterSide ||
+      info.width * info.height > APP_ICON_SOURCE_LIMITS.maxRasterPixels
+    ) {
+      return `${label} is ${info.width}x${info.height}px, exceeding Atum's raster dimension/pixel limit (max ${APP_ICON_SOURCE_LIMITS.maxRasterSide}px side and ${APP_ICON_SOURCE_LIMITS.maxRasterPixels} pixels)`;
+    }
+    return null;
+  }
+
+  if (kind === "jpeg") {
+    if (bytes.byteLength < 4 || bytes[bytes.byteLength - 2] !== 0xff || bytes[bytes.byteLength - 1] !== 0xd9) {
+      return `${label} is invalid (icon_invalid: JPEG is missing EOI terminator)`;
+    }
+  }
+
+  return null;
+}
 
 export interface AssembledLookAsset {
   readonly file: string;
@@ -224,6 +426,10 @@ function assembleAppSubmissionV2(
       if (!safeIcon.ok) {
         errors.push(safeIcon.error);
       } else {
+        const iconIssue = validateSubmissionIconBytes(safeIcon.bytes, iconFile, protocol);
+        if (iconIssue) {
+          errors.push(iconIssue);
+        }
         iconAsset = {
           file: iconFile,
           sha256: safeIcon.sha256,

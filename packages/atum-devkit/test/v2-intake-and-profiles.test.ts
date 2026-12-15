@@ -10,12 +10,18 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { deflateSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runHandoff } from "../src/handoff.js";
 import { runInit } from "../src/init.js";
 import { runStatus, runSubmit, runVerifyDomain } from "../src/intake.js";
 import { startMockAtumPlatform } from "../src/mock-atum.js";
 import { resolveAppProtocol } from "../src/protocol.js";
+import {
+  APP_ICON_SOURCE_LIMITS,
+  parsePngInfo,
+  validateSubmissionIconBytes,
+} from "../src/submission.js";
 import {
   runAttestLocalBundle,
   runLiveProbes,
@@ -152,6 +158,9 @@ describe("Wave C · C1b/C3 v2 pipeline, starter profiles, attestation phases (a)
     expect(initRes.profile).toBe("account-linking");
     expect(existsSync(join(appDir, "atum", "app.json"))).toBe(true);
     expect(existsSync(join(appDir, "atum", "icon.png"))).toBe(true);
+    const scaffoldIconBytes = readFileSync(join(appDir, "atum", "icon.png"));
+    expect(scaffoldIconBytes.byteLength).toBeLessThanOrEqual(131_072);
+    expect(parsePngInfo(scaffoldIconBytes)).toEqual({ ok: true, width: 512, height: 512 });
 
     run("npm", ["ci", "--ignore-scripts"], appDir);
     const commitSha = initCleanGitRepo(appDir);
@@ -169,6 +178,11 @@ describe("Wave C · C1b/C3 v2 pipeline, starter profiles, attestation phases (a)
     expect(handoffRes.sourceSha256).toMatch(/^[0-9a-f]{64}$/u);
     expect(existsSync(join(handoffRes.bundleDir, "source.tar"))).toBe(true);
     expect(existsSync(join(handoffRes.bundleDir, "assets", "icon.png"))).toBe(true);
+    expect(parsePngInfo(readFileSync(join(handoffRes.bundleDir, "assets", "icon.png")))).toEqual({
+      ok: true,
+      width: 512,
+      height: 512,
+    });
 
     // 2. Phase (a) --attest-local --bundle (no git checkout needed!)
     const attestLocal = await runAttestLocalBundle({
@@ -642,4 +656,106 @@ describe("Wave C · C1b/C3 v2 pipeline, starter profiles, attestation phases (a)
       await mock.close();
     }
   }, 180_000);
+
+  it("validates starter icon.png (512x512) and rejects undersized, non-square, animated, corrupt, or unsupported icons locally", async () => {
+    const crcTable = new Uint32Array(256);
+    for (let i = 0; i < 256; i += 1) {
+      let c = i;
+      for (let k = 0; k < 8; k += 1) {
+        c = (c & 1) !== 0 ? (0xedb88320 ^ (c >>> 1)) >>> 0 : c >>> 1;
+      }
+      crcTable[i] = c;
+    }
+    const crc32 = (buf: Uint8Array): number => {
+      let crc = 0xffffffff;
+      for (let i = 0; i < buf.byteLength; i += 1) {
+        crc = crcTable[(crc ^ buf[i]!) & 0xff]! ^ (crc >>> 8);
+      }
+      return (crc ^ 0xffffffff) >>> 0;
+    };
+    const makePngChunk = (type: string, data: Uint8Array): Buffer => {
+      const typeBuf = Buffer.from(type, "ascii");
+      const lenBuf = Buffer.alloc(4);
+      lenBuf.writeUInt32BE(data.byteLength, 0);
+      const body = Buffer.concat([typeBuf, data]);
+      const crcBuf = Buffer.alloc(4);
+      crcBuf.writeUInt32BE(crc32(body), 0);
+      return Buffer.concat([lenBuf, body, crcBuf]);
+    };
+    const makeSolidPng = (width: number, height: number): Buffer => {
+      const ihdr = Buffer.alloc(13);
+      ihdr.writeUInt32BE(width, 0);
+      ihdr.writeUInt32BE(height, 4);
+      ihdr[8] = 8; // bit depth
+      ihdr[9] = 2; // RGB
+      const raw = Buffer.alloc(height * (1 + width * 3), 0);
+      const idat = deflateSync(raw);
+      return Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        makePngChunk("IHDR", ihdr),
+        makePngChunk("IDAT", idat),
+        makePngChunk("IEND", Buffer.alloc(0)),
+      ]);
+    };
+
+    const appDir = join(workRoot, "icon-check-app");
+    runInit({
+      targetDir: appDir,
+      slug: "iconcheck",
+      name: "Icon Check",
+      origin: "https://iconcheck.example.test",
+      profile: "chat-only",
+      bootstrapDir,
+    });
+    run("npm", ["ci", "--ignore-scripts"], appDir);
+    initCleanGitRepo(appDir);
+
+    const protocol = resolveAppProtocol(appDir);
+    const starterIcon = readFileSync(join(appDir, "atum", "icon.png"));
+    expect(parsePngInfo(starterIcon)).toEqual({ ok: true, width: 512, height: 512 });
+    expect(validateSubmissionIconBytes(starterIcon, "icon.png", protocol)).toBeNull();
+
+    // Exact minimum boundary: 256x256 passes, 255x255 and 128x128 fail
+    expect(APP_ICON_SOURCE_LIMITS.minimumSourceSide).toBe(256);
+    expect(validateSubmissionIconBytes(makeSolidPng(256, 256), "icon.png", protocol)).toBeNull();
+    expect(validateSubmissionIconBytes(makeSolidPng(255, 255), "icon.png", protocol)).toMatch(/255x255px.*256x256px/u);
+    const png128 = makeSolidPng(128, 128);
+    expect(validateSubmissionIconBytes(png128, "icon.png", protocol)).toMatch(/128x128px.*256x256px/u);
+
+    // Non-square, animated APNG, truncated PNG, bad format, and SVG checks
+    expect(validateSubmissionIconBytes(makeSolidPng(512, 256), "icon.png", protocol)).toMatch(/must be square/u);
+    const valid256 = makeSolidPng(256, 256);
+    const actl = Buffer.concat([Buffer.from([0, 0, 0, 8]), Buffer.from("acTL"), Buffer.alloc(8), Buffer.alloc(4)]);
+    const apng = Buffer.concat([valid256.subarray(0, 33), actl, valid256.subarray(33)]);
+    expect(validateSubmissionIconBytes(apng, "icon.png", protocol)).toMatch(/icon_animated/u);
+    expect(validateSubmissionIconBytes(valid256.subarray(0, -12), "icon.png", protocol)).toMatch(/icon_invalid/u);
+    expect(validateSubmissionIconBytes(Buffer.from("not an image"), "icon.png", protocol)).toMatch(/unsupported image format/u);
+
+    const goodSvg = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><circle cx="32" cy="32" r="24" fill="#1D4ED8"/></svg>',
+    );
+    expect(validateSubmissionIconBytes(goodSvg, "icon.svg", protocol)).toBeNull();
+    const wideSvg = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 32" width="64" height="32"><rect width="64" height="32" fill="#1D4ED8"/></svg>',
+    );
+    expect(validateSubmissionIconBytes(wideSvg, "icon.svg", protocol)).toMatch(/must be square/u);
+    const unsafeSvg = Buffer.from(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><script>alert(1)</script></svg>',
+    );
+    expect(validateSubmissionIconBytes(unsafeSvg, "icon.svg", protocol)).toMatch(/SVG sanitization/u);
+
+    // End-to-end: swapping atum/icon.png to 128x128 fails both `verify` (S10) and `handoff`
+    writeFileSync(join(appDir, "atum", "icon.png"), png128);
+    run("git", ["add", "atum/icon.png"], appDir);
+    run("git", ["commit", "-q", "-m", "replace with undersized 128x128 icon"], appDir);
+
+    const verifyBadIcon = await runVerify({ appDir });
+    expect(verifyBadIcon.exitCode).toBe(1);
+    const s10 = verifyBadIcon.report.checks.find((c) => c.id === "S10");
+    expect(s10?.status).toBe("fail");
+    expect(s10?.detail).toMatch(/128x128px.*256x256px/u);
+
+    const handoffBadIcon = runHandoff({ appDir });
+    expect(handoffBadIcon.ok).toBe(false);
+  }, 120_000);
 });
