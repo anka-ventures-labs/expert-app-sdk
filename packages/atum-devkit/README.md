@@ -30,6 +30,15 @@ rejects embedded `node_modules` and checks the runner's installed protocol tree.
 handoff directory: even a regenerated report or manifest can change frozen
 upload bytes. A resume never creates a fresh submission.
 
+## Submission icons
+
+The starter includes a 512×512 PNG. For `/2`, `verify` (S10) and `handoff` check
+square, single-frame PNG, JPEG and WebP images of at least 256×256 pixels, or
+square SVGs sanitized by the app protocol. Keep Sharp's platform-specific
+optional dependencies installed. The devkit uses Sharp to check the rendered
+dimensions and 131,072-byte PNG budget locally. Handoff preserves the original
+source bytes.
+
 ## Light + dark Look Packs
 
 Paired light + dark Look Packs (`accent.dark`, `chat.background.dark`,

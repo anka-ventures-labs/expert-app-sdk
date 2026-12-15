@@ -115,6 +115,9 @@ function repackDistinctGzip(sourceTgzPath: string, outTgzPath: string): { path: 
 }
 
 async function startLocalRegistry(tarballs: readonly RegistryPackageSpec[]): Promise<LocalRegistryHandle> {
+  // npm ci checks optional dependencies for every platform. Serve lockfile
+  // metadata for other hosts, and real local tarballs for this host below.
+  const { packages } = JSON.parse(readFileSync(join(repoRoot, "package-lock.json"), "utf8"));
   const byName = new Map<
     string,
     { name: string; version: string; bytes: Buffer; filename: string; manifest: Record<string, unknown> }
@@ -153,6 +156,17 @@ async function startLocalRegistry(tarballs: readonly RegistryPackageSpec[]): Pro
     const pkgName = decodeURIComponent(reqUrl.pathname.slice(1));
     const entry = byName.get(pkgName);
     if (!entry) {
+      const locked = packages[`node_modules/${pkgName}`];
+      if (locked?.optional && (pkgName.startsWith("@img/sharp-") || pkgName === "@emnapi/runtime" || pkgName === "tslib")) {
+        const { version, resolved, integrity } = locked;
+        res.writeHead(200, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({
+          name: pkgName,
+          "dist-tags": { latest: version },
+          versions: { [version]: { ...locked, name: pkgName, dist: { tarball: resolved, integrity } } },
+        }));
+        return;
+      }
       res.writeHead(404, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: "Not found" }));
       return;
@@ -1031,8 +1045,17 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
       ? join(repoRoot, "release", "app-protocol", "package", "node_modules", "@noble", "hashes")
       : join(workRoot, "app-local-pack", "node_modules", "@noble", "hashes");
     const nobleHashesPack = packDirectory(nobleHashesDir, registryPacksDir);
+    // The isolated registry must also supply Sharp and the current host's native binaries.
+    const sharpPackages = [
+      "sharp", "detect-libc", "semver",
+      ...readdirSync(join(repoRoot, "node_modules", "@img")).map((name) => `@img/${name}`),
+    ].map((name) => {
+      const { manifest, path } = packDirectory(join(repoRoot, "node_modules", name), registryPacksDir);
+      return { name, version: String(manifest.version), path, manifest };
+    });
 
     const registry = await startLocalRegistry([
+      ...sharpPackages,
       {
         name: bootstrapManifest.packages.protocol.name,
         version: bootstrapManifest.packages.protocol.version,
@@ -1261,6 +1284,7 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
       );
       const strippedPack = packDirectory(strippedAdapterDir, registryPacksDir);
       const brokenRegistry = await startLocalRegistry([
+        ...sharpPackages,
         {
           name: bootstrapManifest.packages.protocol.name,
           version: bootstrapManifest.packages.protocol.version,
