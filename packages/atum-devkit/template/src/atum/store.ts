@@ -9,6 +9,9 @@ import type { AppConfig } from "./config.ts";
  * Keeps sessions, bindings, monotonic `link_epoch`, and applied lifecycle event IDs in memory
  * for zero-dependency runs, and persists them atomically via write-and-rename when
  * `ATUM_STORE_PATH` is configured so replay protection and epoch fencing survive restarts.
+ *
+ * With `ATUM_CHIP_REFRESH_ENABLED`, every link change also queues one binding report in the
+ * same snapshot write as the change itself, so a crash never leaves a change unreported.
  */
 
 export interface LocalBinding {
@@ -70,6 +73,18 @@ export interface PendingClaimRecord {
   readonly createdAt: string;
 }
 
+/** One link transition. Keep its identity stable until Atum settles it. */
+export interface BindingReportRecord {
+  readonly userId: number;
+  readonly state: "linked" | "unlinked";
+  readonly reportId: string;
+  readonly reportSeq: number;
+  readonly queuedAtMs: number;
+  settled: boolean;
+  /** Atum's binding revision, learned from the report answer. */
+  platformBindingRevision?: number | undefined;
+}
+
 export interface LifecycleMutationResult {
   readonly applied: boolean;
   readonly reason: "applied" | "stale_epoch" | "account_not_found";
@@ -83,6 +98,8 @@ interface PersistedStoreSnapshot {
   readonly launchToSessionId: readonly [string, string][];
   readonly appliedLifecycleEvents: readonly [string, AppliedLifecycleRecord][];
   readonly pendingClaims: readonly [string, PendingClaimRecord][];
+  readonly bindingReports?: readonly [number, BindingReportRecord][];
+  readonly earlierReports?: readonly BindingReportRecord[];
 }
 
 export interface AppStore {
@@ -92,6 +109,7 @@ export interface AppStore {
   readonly launchToSessionId: Map<string, string>;
   readonly appliedLifecycleEvents: Map<string, AppliedLifecycleRecord>;
   readonly pendingClaims: Map<string, PendingClaimRecord>;
+  readonly bindingReports: Map<number, BindingReportRecord>;
   getBotBinding(botId: string, userId: number): LocalBinding | undefined;
   getPairwiseBinding(issuer: string, pairwiseSubject: string): LocalBinding | undefined;
   reserveProvisionalSession(params: {
@@ -118,6 +136,12 @@ export interface AppStore {
   ): LifecycleMutationResult;
   recordAppliedLifecycleEvent(record: AppliedLifecycleRecord): void;
   recordPendingClaim(record: PendingClaimRecord): void;
+  /** Reports not yet settled with Atum, oldest sequence first. */
+  pendingBindingReports(): readonly BindingReportRecord[];
+  /** Settle only this report, even if another transition is already queued. */
+  settleBindingReport(reportId: string, platformBindingRevision?: number): void;
+  /** Report a verified link again when the last settled report is older than `maxAgeMs`. */
+  requeueLinkedBindingReport(userId: number, maxAgeMs: number): void;
   readSessionFromRequest(req: IncomingMessage): RequestSessionState;
 }
 
@@ -125,6 +149,11 @@ export const SESSION_COOKIE_NAME = "atum_session";
 
 export function botBindingKey(botId: string, userId: number): string {
   return `bot_api:${botId}:${userId}`;
+}
+
+function botUserIdOf(binding: LocalBinding): number | null {
+  const match = /^bot_api:[^:]+:([1-9][0-9]*)$/u.exec(binding.key);
+  return match ? Number(match[1]) : null;
 }
 
 export function pairwiseBindingKey(issuer: string, pairwiseSubject: string): string {
@@ -151,6 +180,9 @@ export function createAppStore(config: AppConfig): AppStore {
   const launchToSessionId = new Map<string, string>();
   const appliedLifecycleEvents = new Map<string, AppliedLifecycleRecord>();
   const pendingClaims = new Map<string, PendingClaimRecord>();
+  const bindingReports = new Map<number, BindingReportRecord>();
+  const earlierReports = new Map<string, BindingReportRecord>();
+  let lastReportSeq = 0;
 
   const storePath = config.storePath;
 
@@ -164,6 +196,11 @@ export function createAppStore(config: AppConfig): AppStore {
     for (const [k, v] of raw.launchToSessionId ?? []) launchToSessionId.set(k, v);
     for (const [k, v] of raw.appliedLifecycleEvents ?? []) appliedLifecycleEvents.set(k, { ...v });
     for (const [k, v] of raw.pendingClaims ?? []) pendingClaims.set(k, { ...v });
+    for (const report of raw.earlierReports ?? []) earlierReports.set(report.reportId, report);
+    for (const [k, v] of raw.bindingReports ?? []) {
+      bindingReports.set(k, { ...v });
+      lastReportSeq = Math.max(lastReportSeq, v.reportSeq);
+    }
   }
 
   function persistSnapshot(): void {
@@ -178,6 +215,8 @@ export function createAppStore(config: AppConfig): AppStore {
       launchToSessionId: [...launchToSessionId.entries()],
       appliedLifecycleEvents: [...appliedLifecycleEvents.entries()],
       pendingClaims: [...pendingClaims.entries()],
+      bindingReports: [...bindingReports.entries()],
+      earlierReports: [...earlierReports.values()],
     };
     const tmpPath = join(dir, `.atum-store.${process.pid}.${randomBytes(6).toString("hex")}.tmp`);
     writeFileSync(tmpPath, `${JSON.stringify(snapshot, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
@@ -218,6 +257,67 @@ export function createAppStore(config: AppConfig): AppStore {
         });
       }
     }
+  }
+
+  /**
+   * Queue the report for a link change. The caller's next `persistSnapshot()` writes the
+   * change and its report together. `reportSeq` must only ever increase per person: a real
+   * database takes it from a sequence in the same transaction. The clock floor keeps it
+   * increasing when this in-memory store restarts without `ATUM_STORE_PATH`.
+   */
+  function queueBindingReport(binding: LocalBinding): void {
+    const userId = botUserIdOf(binding);
+    if (userId === null) return;
+    const prior = bindingReports.get(userId);
+    if (!config.chipRefreshEnabled && !prior) return;
+    // Skipping an intervening unlink would keep the old chip generation alive.
+    if (prior && !prior.settled) earlierReports.set(prior.reportId, prior);
+    lastReportSeq = Math.max(lastReportSeq + 1, Date.now());
+    bindingReports.set(userId, {
+      userId,
+      state: binding.state === "linked" ? "linked" : "unlinked",
+      reportId: `rb_${randomBytes(18).toString("base64url")}`,
+      reportSeq: lastReportSeq,
+      queuedAtMs: Date.now(),
+      settled: false,
+    });
+  }
+
+  // A link that predates the subscription has never been reported: Atum sends no hint for it until it is.
+  for (const binding of bindings.values()) {
+    const userId = botUserIdOf(binding);
+    if (userId !== null && binding.state === "linked" && !bindingReports.has(userId)) {
+      queueBindingReport(binding);
+    }
+  }
+
+  function pendingBindingReports(): readonly BindingReportRecord[] {
+    return [...earlierReports.values(), ...bindingReports.values()]
+      .filter((report) => !report.settled)
+      .sort((a, b) => a.reportSeq - b.reportSeq);
+  }
+
+  function settleBindingReport(reportId: string, platformBindingRevision?: number): void {
+    if (earlierReports.delete(reportId)) {
+      persistSnapshot();
+      return;
+    }
+    for (const report of bindingReports.values()) {
+      if (report.reportId !== reportId) continue;
+      report.settled = true;
+      report.platformBindingRevision = platformBindingRevision;
+      persistSnapshot();
+      return;
+    }
+  }
+
+  function requeueLinkedBindingReport(userId: number, maxAgeMs: number): void {
+    const binding = getBotBinding(config.botId, userId);
+    const last = bindingReports.get(userId);
+    if (!binding || binding.state !== "linked") return;
+    if (last && (!last.settled || Date.now() - last.queuedAtMs < maxAgeMs)) return;
+    queueBindingReport(binding);
+    persistSnapshot();
   }
 
   function getBotBinding(botId: string, userId: number): LocalBinding | undefined {
@@ -393,6 +493,7 @@ export function createAppStore(config: AppConfig): AppStore {
         binding.lastClaimedAt = params.occurredAt;
         // Fence any prior-epoch active/provisional sessions so relinking NEVER restores old cookies.
         revokeSessionsForBinding(binding.key, params.linkEpoch);
+        queueBindingReport(binding);
         appliedAny = true;
       }
     }
@@ -421,6 +522,7 @@ export function createAppStore(config: AppConfig): AppStore {
         binding.state = "disconnected";
         binding.unlinkedAt = revokedAt;
         revokeSessionsForBinding(binding.key);
+        queueBindingReport(binding);
         appliedAny = true;
       }
     }
@@ -475,6 +577,7 @@ export function createAppStore(config: AppConfig): AppStore {
     launchToSessionId,
     appliedLifecycleEvents,
     pendingClaims,
+    bindingReports,
     getBotBinding,
     getPairwiseBinding,
     reserveProvisionalSession,
@@ -485,6 +588,9 @@ export function createAppStore(config: AppConfig): AppStore {
     disconnectByPairwiseSubject,
     recordAppliedLifecycleEvent,
     recordPendingClaim,
+    pendingBindingReports,
+    settleBindingReport,
+    requeueLinkedBindingReport,
     readSessionFromRequest,
   };
 }

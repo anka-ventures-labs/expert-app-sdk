@@ -418,7 +418,7 @@ if (isEntrypoint) {
 function readDevkitVersion(): string {
   const pkgPath = resolve(import.meta.dirname, "..", "package.json");
   const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as { version?: string };
-  return pkg.version ?? "0.3.0";
+  return pkg.version ?? "0.4.0";
 }
 
 export function runInit(options: InitOptions): InitResult {
@@ -535,8 +535,8 @@ export function runInit(options: InitOptions): InitResult {
   } else {
     const devkitVersion = readDevkitVersion();
     protocolMode = "registry";
-    protocolSpec = "^0.3.0";
-    adapterSpec = "^0.3.0";
+    protocolSpec = "^0.4.0";
+    adapterSpec = "^0.4.0";
     devkitSpec = `^${devkitVersion}`;
     mkdirSync(targetDir, { recursive: true });
   }

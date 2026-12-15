@@ -1,7 +1,7 @@
 # `@anka-ventures/expert-atum-devkit`
 
 Development-only CLI (`atum-app`) and plain `node:http` starter template for
-Atum ecosystem apps with `@atum-platform/app-protocol@0.3.0`, `atum.app-submission/2`
+Atum ecosystem apps with `@atum-platform/app-protocol@0.4.0`, `atum.app-submission/2`
 (plus backwards-compatible `/1`), two-phase attestation, and developer intake commands.
 
 ## Commands
@@ -9,7 +9,7 @@ Atum ecosystem apps with `@atum-platform/app-protocol@0.3.0`, `atum.app-submissi
 | Command | Purpose |
 | --- | --- |
 | `atum-app init [dir] --bootstrap-dir <dir> [--profile account-linking\|chat-only] [--submission-version 2\|1]` | Scaffold a new plain `node:http` Atum app (`/2` by default, enforcing lowercase alphanumeric `/2` slugs), verify and vendor the three pre-npm bootstrap archives into `vendor/atum/`, write `vendor/atum/OWNED.json`, and generate `package-lock.json`. |
-| `atum-app verify [--url <base>]` | Run full L2 static (`S1`–`S10`, `S11` `platform_side`) and runtime (`H1`–`H8`) conformance checks via DNS/TLS/bounds-guarded HTTP against a dual-transport loopback mock Atum platform and write strict `atum/conformance-report.json`. |
+| `atum-app verify [--url <base>]` | Run full L2 static (`S1`–`S10`, `S11` `platform_side`) and runtime (`H1`–`H8`, plus `H9` for an app that subscribes to `chip_refresh`) conformance checks via DNS/TLS/bounds-guarded HTTP against a dual-transport loopback mock Atum platform and write strict `atum/conformance-report.json`. |
 | `atum-app verify --attest-local --bundle <dir> [--trusted-protocol <path>] [--out <file>]` | Phase (a) local attestation: recomputes `bundle_id`, `submission_digest`, and every file hash in a vetted `/2` bundle without needing a git checkout, unpacks `source.tar`, and runs full local conformance on loopback. |
 | `atum-app verify --live-probe --bundle <dir> --url <https-origin> [--trusted-protocol <path>] [--out <file>]` | Phase (b) credential-free live probes through guarded HTTPS fetch checking health `revision` and `declarations_sha256` parity before & after, surface routes, authorize redirect origin, and unauthorized lifecycle/webhook rejections. |
 | `atum-app handoff [--out <dir>]` | Version-aware handoff: for `/2`, hashes the icon + look assets, writes uncompressed `source.tar` from `git archive`, and emits strict `atum.app-submission-bundle/2` `MANIFEST.json` with `bundle_id`. Existing `/1` projects continue emitting `atum.app-submission-bundle/1`. |
@@ -59,13 +59,13 @@ bootstrap bundle once inside `expert-app-sdk`:
 ```sh
 node scripts/build-devkit-bootstrap.mjs --out /tmp/atum-bootstrap --local-pack
 # or, with an exact CI release archive verified against release/app-protocol/reference.json:
-node scripts/build-devkit-bootstrap.mjs --out /tmp/atum-bootstrap --protocol-archive /path/to/atum-platform-app-protocol-0.3.0.tgz
+node scripts/build-devkit-bootstrap.mjs --out /tmp/atum-bootstrap --protocol-archive /path/to/atum-platform-app-protocol-0.4.0.tgz
 ```
 
 Then, in any clean directory outside the SDK checkout:
 
 ```sh
-npm install --ignore-scripts /tmp/atum-bootstrap/anka-ventures-expert-atum-devkit-0.3.0.tgz
+npm install --ignore-scripts /tmp/atum-bootstrap/anka-ventures-expert-atum-devkit-0.4.0.tgz
 npx atum-app init ./myatumapp --bootstrap-dir /tmp/atum-bootstrap
 cd myatumapp
 npm ci --ignore-scripts

@@ -50,6 +50,50 @@ export type AtumChatChip = {
 
 type Failure = { status: "unknown" } | { status: "rejected"; code: number; retryAfterSeconds?: number };
 type Result<T> = { status: "accepted"; value: T } | Failure;
+
+/** Webhook update kinds, in the canonical order the platform stores them. */
+export type AtumAllowedUpdate = "message" | "chip_dismiss" | "chip_refresh";
+export type AtumChipRefreshReason = "expired" | "empty" | "never_set";
+
+export interface AtumChipRefresh {
+  readonly updateId: number;
+  readonly chatId: number;
+  readonly reason: AtumChipRefreshReason;
+  /** The chip revision the platform holds. `0` exactly when `reason` is `never_set`. */
+  readonly revision: number;
+}
+
+export interface AtumSetWebhookOptions {
+  /** Shared secret Atum echoes in `X-Telegram-Bot-Api-Secret-Token`. Required. */
+  readonly secretToken: string;
+  /** Defaults to `["message"]`. Must include `message`; order does not matter. */
+  readonly allowedUpdates?: readonly AtumAllowedUpdate[] | undefined;
+  /** 1 to 8. Omit for the platform default. */
+  readonly maxConnections?: number | undefined;
+}
+
+export interface AtumWebhookRegistration {
+  /** The subscription the platform accepted, in canonical order. */
+  readonly allowedUpdates: readonly AtumAllowedUpdate[];
+}
+
+export interface AtumBindingReport {
+  readonly userId: number;
+  readonly state: "linked" | "unlinked";
+  /** 16 to 64 characters of `A-Z a-z 0-9 _ -`. The same value on every retry of one report. */
+  readonly reportId: string;
+  /** Positive integer that only ever increases per person. */
+  readonly reportSeq: number;
+}
+
+export interface AtumBindingReportOutcome {
+  readonly applied: boolean;
+  readonly stale: boolean;
+  readonly duplicate: boolean;
+  readonly bindingRevision: number;
+  readonly linked: boolean;
+  readonly linkConfirmed: boolean;
+}
 export interface AtumChipSnapshot {
   expected_revision: number;
   expected_binding_revision: number;
@@ -219,13 +263,62 @@ export function renderAtumLinkStatusPage(options: AtumLinkStatusPageOptions): At
   return { status, headers, html };
 }
 
+const ALLOWED_UPDATE_ORDER: readonly AtumAllowedUpdate[] = ["message", "chip_dismiss", "chip_refresh"];
+const CHIP_REFRESH_REASONS: readonly string[] = ["expired", "empty", "never_set"];
+const WEBHOOK_SECRET_RE = /^[A-Za-z0-9_-]{1,256}$/u;
+const REPORT_ID_RE = /^[A-Za-z0-9_-]{16,64}$/u;
+const SET_WEBHOOK_REFUSED = "Bad Request: invalid parameters";
+const REPORT_SEQ_CONFLICT = "Conflict: report_seq_conflict";
+
+function isWebhookUrl(value: unknown): value is string {
+  if (typeof value !== "string" || value.length === 0 || value.length > 2_048) return false;
+  try {
+    const u = new URL(value);
+    return u.protocol === "https:" && !u.port && !u.username && !u.password && !u.hash;
+  } catch {
+    return false;
+  }
+}
+
+function canonicalAllowedUpdates(value: unknown): readonly AtumAllowedUpdate[] {
+  const requested = value === undefined ? ["message"] : value;
+  if (!Array.isArray(requested) || requested.length < 1 || requested.length > ALLOWED_UPDATE_ORDER.length
+    || new Set(requested).size !== requested.length || !requested.includes("message")
+    || requested.some(kind => !ALLOWED_UPDATE_ORDER.includes(kind as AtumAllowedUpdate))) {
+    throw new TypeError("Expected unique allowed updates that include message");
+  }
+  return ALLOWED_UPDATE_ORDER.filter(kind => requested.includes(kind));
+}
+
+/**
+ * Decode a stale-chip hint after the host authenticates the webhook.
+ * Returns `null` for an unknown reason and for an envelope that also carries
+ * `message` or `chip_dismiss`. See the README for what the handler must answer.
+ */
+export function readAtumChipRefresh(update: unknown): AtumChipRefresh | null {
+  const { update_id, chip_refresh, chip_dismiss, message } = record(update);
+  const { chat, from, date, reason, revision: chipRevision } = record(chip_refresh);
+  const person = record(from);
+  const room = record(chat);
+  if (message !== undefined || chip_dismiss !== undefined || !revision(update_id) || update_id === 0
+    || Object.keys(record(update)).length !== 2 || Object.keys(record(chip_refresh)).length !== 5
+    || Object.keys(room).length !== 3 || Object.keys(person).length !== 3
+    || typeof room.first_name !== "string" || !room.first_name.length || room.first_name.length > 128
+    || typeof person.first_name !== "string" || !person.first_name.length || person.first_name.length > 128
+    || !revision(room.id) || room.id === 0 || room.id >= 2 ** 52 || room.type !== "private"
+    || person.is_bot !== false || person.id !== room.id || !revision(date)
+    || typeof reason !== "string" || !CHIP_REFRESH_REASONS.includes(reason)
+    || !revision(chipRevision) || (reason === "never_set") !== (chipRevision === 0)) return null;
+  return { updateId: update_id, chatId: room.id, reason: reason as AtumChipRefreshReason, revision: chipRevision };
+}
+
 /** Decode a dismissal after the host authenticates the webhook. */
 export function readAtumChipDismiss(update: unknown) {
-  const { update_id, chip_dismiss, message } = record(update);
+  const { update_id, chip_dismiss, chip_refresh, message } = record(update);
   const { chat, from, date, chip_id, instance_id, revision: chipRevision } = record(chip_dismiss);
   const person = record(from);
   const room = record(chat);
-  if (message !== undefined || !revision(update_id) || update_id === 0
+  if (message !== undefined || chip_refresh !== undefined || !revision(update_id) || update_id === 0
     || !revision(room.id) || room.id === 0 || room.id >= 2 ** 52 || room.type !== "private"
     || person.is_bot !== false || person.id !== room.id || !revision(date)
     || !revision(chipRevision) || chipRevision === 0
@@ -234,7 +327,11 @@ export function readAtumChipDismiss(update: unknown) {
   return { updateId: update_id, chatId: room.id, chipId: chip_id, instanceId: instance_id, revision: chipRevision };
 }
 
-/** Server-side adapter. Each operation makes at most one HTTP request. */
+/**
+ * Server-side adapter. Each operation makes at most one HTTP request, with one
+ * documented exception: `setWebhook` sends a second request when the platform
+ * refuses a `chip_refresh` subscription (see `setWebhook`).
+ */
 export function createAtumBotClient(options: { token: string; fetch?: typeof fetch }) {
   if (!options.token || /[^A-Za-z0-9_-]/u.test(options.token)) throw new TypeError("Invalid bot token");
   const base = "https://api.atumplatform.com/bot" + options.token + "/";
@@ -325,7 +422,7 @@ export function createAtumBotClient(options: { token: string; fetch?: typeof fet
 
   async function setChatChips(chatId: number, snapshot: AtumChipSnapshot): Promise<
     Result<{ revision: number; unchanged: boolean }> |
-    { status: "conflict"; currentRevision?: number; currentBindingRevision?: number }
+    { status: "conflict"; currentRevision?: number; currentBindingRevision?: number; currentRevisionSource?: "set" | "dismiss" }
   > {
     privateChat(chatId);
     const { chips, expected_revision, expected_binding_revision } = snapshot;
@@ -342,9 +439,99 @@ export function createAtumBotClient(options: { token: string; fetch?: typeof fet
     }
     if (response.http === 409 && response.data.ok === false && response.data.error_code === 409) {
       const params = record(response.data.parameters);
+      const source = params.current_revision_source;
       return { status: "conflict",
+        ...(response.data.description === "Conflict: revision_mismatch"
+          && revision(params.current_revision) && params.current_revision > 0
+          && params.current_binding_revision === expected_binding_revision
+          && (source === "set" || source === "dismiss") && { currentRevisionSource: source }),
         ...(revision(params.current_revision) && { currentRevision: params.current_revision }),
         ...(revision(params.current_binding_revision) && { currentBindingRevision: params.current_binding_revision }) };
+    }
+    return failure(response);
+  }
+
+  /**
+   * Register the webhook and its update subscription. Returns the subscription
+   * the platform accepted.
+   *
+   * This is the one operation that may make two HTTP requests. When
+   * `chip_refresh` was requested and the platform answers exactly HTTP 400
+   * `Bad Request: invalid parameters` (the feature is off for this app), the
+   * same registration is sent once more without `chip_refresh`, every other
+   * option unchanged, and the returned `allowedUpdates` omits it. A timeout,
+   * 5xx, 409, 429 or any other uncertain answer is never retried here.
+   */
+  async function setWebhook(
+    url: string,
+    webhook: AtumSetWebhookOptions,
+    requestOptions?: AtumBotRequestOptions,
+  ): Promise<Result<AtumWebhookRegistration>> {
+    if (!isWebhookUrl(url)) throw new TypeError("Expected an HTTPS webhook URL without a port, credentials or fragment");
+    const { secretToken, maxConnections } = record(webhook);
+    if (typeof secretToken !== "string" || !WEBHOOK_SECRET_RE.test(secretToken)) {
+      throw new TypeError("Invalid webhook secret token");
+    }
+    if (maxConnections !== undefined
+      && (typeof maxConnections !== "number" || !Number.isSafeInteger(maxConnections) || maxConnections < 1 || maxConnections > 8)) {
+      throw new RangeError("Expected max connections between 1 and 8");
+    }
+    const requested = canonicalAllowedUpdates(record(webhook).allowedUpdates);
+    const send = (allowedUpdates: readonly AtumAllowedUpdate[]) => post("setWebhook", {
+      url, secret_token: secretToken, allowed_updates: allowedUpdates,
+      ...(maxConnections !== undefined && { max_connections: maxConnections }),
+    }, undefined, requestOptions);
+
+    let granted = requested;
+    let response = await send(granted);
+    if (requested.includes("chip_refresh") && response.http === 400 && response.data.ok === false
+      && response.data.description === SET_WEBHOOK_REFUSED) {
+      granted = requested.filter(kind => kind !== "chip_refresh");
+      response = await send(granted);
+    }
+    if (success(response) && response.data.result === true) {
+      return { status: "accepted", value: { allowedUpdates: granted } };
+    }
+    return failure(response);
+  }
+
+  /**
+   * Tell Atum that a person's link with your app changed. Call it for every
+   * link and every unlink; a `chip_refresh` subscription depends on it.
+   *
+   * `reportSeq` must only ever increase per person, in the order your own link
+   * state changed. Take it from a database sequence written in the same
+   * transaction as the change, and retry a failed report with the same
+   * `reportId` and `reportSeq`. `stale: true` means a newer report already won:
+   * it is settled and must not be retried. `conflict` means this `reportSeq`
+   * was already used for a different report; it is a bug in the caller's
+   * numbering, not something to retry.
+   */
+  async function reportBinding(
+    report: AtumBindingReport,
+    requestOptions?: AtumBotRequestOptions,
+  ): Promise<Result<AtumBindingReportOutcome> | { status: "conflict" }> {
+    const { userId, state, reportId, reportSeq } = record(report);
+    if (typeof userId !== "number" || !Number.isSafeInteger(userId) || userId <= 0 || userId >= 2 ** 52) {
+      throw new RangeError("Expected a Bot API user ID");
+    }
+    if (state !== "linked" && state !== "unlinked") throw new TypeError("Expected a linked or unlinked binding state");
+    if (typeof reportId !== "string" || !REPORT_ID_RE.test(reportId)) throw new TypeError("Invalid binding report ID");
+    if (typeof reportSeq !== "number" || !Number.isSafeInteger(reportSeq) || reportSeq <= 0) {
+      throw new RangeError("Expected a positive binding report sequence");
+    }
+    const response = await post("reportBinding",
+      { user_id: userId, state, report_id: reportId, report_seq: reportSeq }, undefined, requestOptions);
+    const result = record(response.data.result);
+    const { applied, stale, duplicate, linked, link_confirmed: linkConfirmed, binding_revision: bindingRevision } = result;
+    if (success(response) && typeof applied === "boolean" && typeof stale === "boolean" && typeof duplicate === "boolean"
+      && [applied, stale, duplicate].filter(Boolean).length === 1 && revision(bindingRevision)
+      && typeof linked === "boolean" && typeof linkConfirmed === "boolean" && (!linkConfirmed || linked)) {
+      return { status: "accepted", value: { applied, stale, duplicate, bindingRevision, linked, linkConfirmed } };
+    }
+    if (response.http === 409 && response.data.ok === false && response.data.error_code === 409
+      && response.data.description === REPORT_SEQ_CONFLICT) {
+      return { status: "conflict" };
     }
     return failure(response);
   }
@@ -461,6 +648,7 @@ export function createAtumBotClient(options: { token: string; fetch?: typeof fet
   }
 
   return {
-    getCapabilities, sendMessage, sendPhoto, setChatChips, redeemLaunch, authorizeLaunch, startTyping, withTyping,
+    getCapabilities, sendMessage, sendPhoto, setChatChips, setWebhook, reportBinding,
+    redeemLaunch, authorizeLaunch, startTyping, withTyping,
   };
 }

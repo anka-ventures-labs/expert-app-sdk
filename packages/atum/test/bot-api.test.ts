@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createAtumBotClient,
   readAtumChipDismiss,
+  readAtumChipRefresh,
   readAtumStartParam,
   renderAtumLinkStatusPage,
 } from "../src/bot-api.js";
@@ -27,13 +28,22 @@ const protocolSchemas = existsSync(protocolCjsPath)
       BotApiMethodRequestSchemas: {
         redeemLaunch: { parse(v: unknown): unknown };
         authorizeLaunch: { parse(v: unknown): unknown };
+        setWebhook: { parse(v: unknown): unknown };
+        reportBinding: { parse(v: unknown): unknown };
       };
       BotApiMethodResponseSchemas: {
         redeemLaunch: { parse(v: unknown): unknown };
         authorizeLaunch: { parse(v: unknown): unknown };
+        reportBinding: { parse(v: unknown): unknown };
       };
     })
   : null;
+
+function wireFixture(name: string): Record<string, unknown> {
+  return JSON.parse(
+    readFileSync(resolve(protocolPkgDir, "test/fixtures/bot-api-v1.6", name), "utf8"),
+  ) as Record<string, unknown>;
+}
 
 const receipt = { ok: true, result: { message_id: 7, chat: { type: "private", id: 32 }, from: { is_bot: true } } };
 const snapshot = {
@@ -99,6 +109,22 @@ describe("private Bot API", () => {
     expect(JSON.parse(String(fetch.mock.calls[1]?.[1]?.body))).toEqual({ chat_id: 32, ...snapshot, chips: [] });
     await expect(bot.setChatChips(32, { ...snapshot, expected_binding_revision: NaN })).rejects.toThrow();
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("exposes revision attribution only on a positive same-binding revision mismatch", async () => {
+    const conflict = (source: string, current = 3, binding: number | null = 4, reason = "revision_mismatch") =>
+      setup({ ok: false, error_code: 409, description: `Conflict: ${reason}`,
+        parameters: { current_revision: current, current_revision_source: source,
+          ...(binding !== null && { current_binding_revision: binding }) } }, 409).bot.setChatChips(32, snapshot);
+    for (const source of ["set", "dismiss"]) {
+      expect(await conflict(source)).toEqual({
+        status: "conflict", currentRevision: 3, currentBindingRevision: 4, currentRevisionSource: source,
+      });
+    }
+    for (const result of await Promise.all([conflict("bogus"), conflict("set", 0), conflict("set", 3, null),
+      conflict("set", 3, 5), conflict("set", 3, 4, "binding_revision_mismatch")])) {
+      expect(result).not.toHaveProperty("currentRevisionSource");
+    }
   });
 
   it("renews typing once per interval, drains an in-flight action, and stops", async () => {
@@ -479,5 +505,191 @@ describe("private Bot API", () => {
     });
     expect(clamped.headers["atum-bot-link-error"]).toBe("link_failed");
     expect(() => renderAtumLinkStatusPage({ title: "Bad", message: "Bad", status: 999 })).toThrow(RangeError);
+  });
+
+  it("decodes the three pinned chip_refresh reasons and rejects every pinned bad envelope", () => {
+    expect(readAtumChipRefresh(wireFixture("expired.json"))).toMatchObject({ reason: "expired", chatId: 3141592653 });
+    expect(readAtumChipRefresh(wireFixture("empty.json"))).toMatchObject({ reason: "empty" });
+    expect(readAtumChipRefresh(wireFixture("never_set.json"))).toEqual({
+      updateId: 48211, chatId: 3141592653, reason: "never_set", revision: 0,
+    });
+    for (const name of ["reject-identity.json", "reject-mixed.json", "reject-reason.json", "reject-zero.json"]) {
+      expect(readAtumChipRefresh(wireFixture(name)), name).toBeNull();
+    }
+    const good = wireFixture("expired.json");
+    const event = good.chip_refresh as Record<string, unknown>;
+    const dismiss = { chat: { id: 32, type: "private" }, from: { id: 32, is_bot: false }, date: 1,
+      chip_id: "resume", instance_id: "chip_0123456789abcdef", revision: 3 };
+    // A mixed envelope is nobody's update: neither reader accepts it.
+    expect(readAtumChipRefresh({ ...good, chip_dismiss: dismiss })).toBeNull();
+    expect(readAtumChipRefresh({ ...good, message: { text: "hi" } })).toBeNull();
+    expect(readAtumChipDismiss({ update_id: 5, chip_dismiss: dismiss, chip_refresh: event })).toBeNull();
+    expect(readAtumChipDismiss({ update_id: 5, chip_dismiss: dismiss })).not.toBeNull();
+    // never_set and revision 0 only ever travel together.
+    expect(readAtumChipRefresh({ ...good, chip_refresh: { ...event, revision: 0 } })).toBeNull();
+    expect(readAtumChipRefresh({ ...good, chip_refresh: { ...event, reason: "never_set" } })).toBeNull();
+    expect(readAtumChipRefresh({ ...good, chip_refresh: { ...event, reason: "refresh_now" } })).toBeNull();
+    expect(readAtumChipRefresh(null)).toBeNull();
+  });
+
+  it("rejects hints outside the strict public identity shape", () => {
+    const good = wireFixture("expired.json");
+    const hint = good.chip_refresh as { chat: object; from: object };
+    for (const invalid of [
+      { ...good, extra: true },
+      { ...good, chip_refresh: { ...hint, room_id: "extra" } },
+      { ...good, chip_refresh: { ...hint, from: { ...hint.from, first_name: "" } } },
+      { ...good, chip_refresh: { ...hint, chat: { ...hint.chat, first_name: "a".repeat(129) } } },
+      { ...good, chip_refresh: { ...hint, from: { ...hint.from, username: "extra" } } },
+    ]) expect(readAtumChipRefresh(invalid)).toBeNull();
+  });
+
+  it("registers a webhook with one request and returns the canonical granted subscription", async () => {
+    const { bot, fetch } = setup({ ok: true, result: true });
+    expect(await bot.setWebhook("https://app.example/atum/webhook", {
+      secretToken: "s3cret_token", allowedUpdates: ["chip_refresh", "message"], maxConnections: 2,
+    })).toEqual({ status: "accepted", value: { allowedUpdates: ["message", "chip_refresh"] } });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe("https://api.atumplatform.com/botfixture/setWebhook");
+    const body = JSON.parse(String(init?.body)) as unknown;
+    expect(body).toEqual({
+      url: "https://app.example/atum/webhook", secret_token: "s3cret_token",
+      allowed_updates: ["message", "chip_refresh"], max_connections: 2,
+    });
+    protocolSchemas?.BotApiMethodRequestSchemas.setWebhook.parse(body);
+
+    fetch.mockClear();
+    expect(await bot.setWebhook("https://app.example/atum/webhook", { secretToken: "s3cret_token" }))
+      .toEqual({ status: "accepted", value: { allowedUpdates: ["message"] } });
+    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toEqual({
+      url: "https://app.example/atum/webhook", secret_token: "s3cret_token", allowed_updates: ["message"],
+    });
+  });
+
+  it("retries setWebhook once without chip_refresh only on the exact refusal", async () => {
+    const refusal = { ok: false, error_code: 400, description: "Bad Request: invalid parameters" };
+    const options = { secretToken: "s3cret_token", allowedUpdates: ["message", "chip_dismiss", "chip_refresh"], maxConnections: 4 } as const;
+    const { bot, fetch } = setup({ ok: true, result: true });
+    fetch.mockResolvedValueOnce(Response.json(refusal, { status: 400 }));
+    expect(await bot.setWebhook("https://app.example/hook", options))
+      .toEqual({ status: "accepted", value: { allowedUpdates: ["message", "chip_dismiss"] } });
+    expect(fetch).toHaveBeenCalledTimes(2);
+    const [first, second] = fetch.mock.calls.map(call => JSON.parse(String(call[1]?.body)) as Record<string, unknown>);
+    expect(first).toEqual({ url: "https://app.example/hook", secret_token: "s3cret_token",
+      allowed_updates: ["message", "chip_dismiss", "chip_refresh"], max_connections: 4 });
+    expect(second).toEqual({ ...first, allowed_updates: ["message", "chip_dismiss"] });
+
+    // The same refusal twice is a rejection, never a third request.
+    const refused = setup(refusal, 400);
+    expect(await refused.bot.setWebhook("https://app.example/hook", options)).toEqual({ status: "rejected", code: 400 });
+    expect(refused.fetch).toHaveBeenCalledTimes(2);
+
+    // Without chip_refresh in the request there is nothing to fall back to.
+    const plain = setup(refusal, 400);
+    expect(await plain.bot.setWebhook("https://app.example/hook", { secretToken: "s3cret_token", allowedUpdates: ["message", "chip_dismiss"] }))
+      .toEqual({ status: "rejected", code: 400 });
+    expect(plain.fetch).toHaveBeenCalledTimes(1);
+
+    // Any other answer, including another 400, is returned from the first request.
+    const uncertain: [unknown, number, unknown][] = [
+      [{ ok: false, error_code: 400, description: "Bad Request: webhook url is not allowed" }, 400, { status: "rejected", code: 400 }],
+      [{ ok: false, error_code: 409, description: "Conflict: webhook busy" }, 409, { status: "unknown" }],
+      [{ ok: false, error_code: 429, description: "Too Many Requests", parameters: { retry_after: 3 } }, 429, { status: "rejected", code: 429, retryAfterSeconds: 3 }],
+      [{ ok: false, error_code: 503, description: "Service Unavailable" }, 503, { status: "unknown" }],
+      [{ ok: true, result: false }, 200, { status: "unknown" }],
+    ];
+    for (const [body, status, expected] of uncertain) {
+      const once = setup(body, status);
+      expect(await once.bot.setWebhook("https://app.example/hook", options), String(status)).toEqual(expected);
+      expect(once.fetch).toHaveBeenCalledTimes(1);
+    }
+    const timedOut = setup({});
+    timedOut.fetch.mockRejectedValue(new Error("timeout"));
+    expect(await timedOut.bot.setWebhook("https://app.example/hook", options)).toEqual({ status: "unknown" });
+    expect(timedOut.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("validates a webhook registration before any request", async () => {
+    const { bot, fetch } = setup({ ok: true, result: true });
+    const good = { secretToken: "s3cret_token" };
+    for (const url of ["", "http://app.example/hook", "https://app.example:8443/hook", "https://user:pw@app.example/hook", "https://app.example/hook#x", "nope"]) {
+      await expect(bot.setWebhook(url, good), url).rejects.toThrow(TypeError);
+    }
+    await expect(bot.setWebhook("https://app.example/hook", { secretToken: "" })).rejects.toThrow(TypeError);
+    await expect(bot.setWebhook("https://app.example/hook", { secretToken: "has space" })).rejects.toThrow(TypeError);
+    for (const allowedUpdates of [[], ["chip_refresh"], ["message", "message"], ["message", "edited_message"]]) {
+      await expect(bot.setWebhook("https://app.example/hook", { ...good, allowedUpdates: allowedUpdates as never }))
+        .rejects.toThrow(TypeError);
+    }
+    for (const maxConnections of [0, 9, 1.5]) {
+      await expect(bot.setWebhook("https://app.example/hook", { ...good, maxConnections })).rejects.toThrow(RangeError);
+    }
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("reports a binding with the pinned wire shape and decodes every ordered outcome", async () => {
+    const linked = wireFixture("report-linked.json");
+    const applied = { applied: true, stale: false, duplicate: false, binding_revision: 7, linked: true, link_confirmed: true };
+    const { bot, fetch } = setup({ ok: true, result: applied });
+    expect(await bot.reportBinding({ userId: 3141592653, state: "linked", reportId: "test-report-000001", reportSeq: 10 })).toEqual({
+      status: "accepted",
+      value: { applied: true, stale: false, duplicate: false, bindingRevision: 7, linked: true, linkConfirmed: true },
+    });
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe("https://api.atumplatform.com/botfixture/reportBinding");
+    expect(JSON.parse(String(init?.body))).toEqual(linked);
+    expect(new Headers(init?.headers).has("X-Atum-Idempotency-Key")).toBe(false);
+    protocolSchemas?.BotApiMethodRequestSchemas.reportBinding.parse(JSON.parse(String(init?.body)));
+    protocolSchemas?.BotApiMethodResponseSchemas.reportBinding.parse({ ok: true, result: applied });
+
+    const stale = setup({ ok: true, result: { ...applied, applied: false, stale: true, link_confirmed: false } });
+    expect(await stale.bot.reportBinding({ userId: 32, state: "unlinked", reportId: "report_0123456789", reportSeq: 4 }))
+      .toMatchObject({ status: "accepted", value: { stale: true, applied: false, linkConfirmed: false } });
+
+    const conflict = setup({ ok: false, error_code: 409, description: "Conflict: report_seq_conflict" }, 409);
+    expect(await conflict.bot.reportBinding({ userId: 32, state: "linked", reportId: "report_0123456789", reportSeq: 4 }))
+      .toEqual({ status: "conflict" });
+    const otherConflict = setup({ ok: false, error_code: 409, description: "Conflict: busy" }, 409);
+    expect(await otherConflict.bot.reportBinding({ userId: 32, state: "linked", reportId: "report_0123456789", reportSeq: 4 }))
+      .toEqual({ status: "unknown" });
+
+    // A result that breaks the platform's own invariants is an uncertain outcome, not an accepted one.
+    for (const bad of [
+      { ...applied, stale: true },
+      { ...applied, applied: false },
+      { ...applied, linked: false },
+      { ...applied, binding_revision: -1 },
+    ]) {
+      const broken = setup({ ok: true, result: bad });
+      expect(await broken.bot.reportBinding({ userId: 32, state: "linked", reportId: "report_0123456789", reportSeq: 4 }))
+        .toEqual({ status: "unknown" });
+    }
+  });
+
+  it("refuses a malformed binding report before any request", async () => {
+    const { bot, fetch } = setup({ ok: true, result: {} });
+    const good = { userId: 32, state: "linked", reportId: "report_0123456789", reportSeq: 1 } as const;
+    await expect(bot.reportBinding({ ...good, userId: 0 })).rejects.toThrow(RangeError);
+    await expect(bot.reportBinding({ ...good, userId: 2 ** 52 })).rejects.toThrow(RangeError);
+    await expect(bot.reportBinding({ ...good, state: "disconnected" as never })).rejects.toThrow(TypeError);
+    await expect(bot.reportBinding({ ...good, reportId: "short" })).rejects.toThrow(TypeError);
+    await expect(bot.reportBinding({ ...good, reportSeq: 0 })).rejects.toThrow(RangeError);
+    await expect(bot.reportBinding({ ...good, reportSeq: 1.5 })).rejects.toThrow(RangeError);
+    const zeroSeq = wireFixture("report-reject-sequence.json");
+    await expect(bot.reportBinding({
+      userId: zeroSeq.user_id as number, state: zeroSeq.state as "linked",
+      reportId: zeroSeq.report_id as string, reportSeq: zeroSeq.report_seq as number,
+    })).rejects.toThrow(RangeError);
+    expect(fetch).not.toHaveBeenCalled();
+
+    // The app never names a revision: the wire body is built from the four fields only.
+    const extra = wireFixture("report-reject-revision.json");
+    await bot.reportBinding({ ...good, ...{ binding_revision: extra.binding_revision } });
+    expect(Object.keys(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)) as object).sort())
+      .toEqual(["report_id", "report_seq", "state", "user_id"]);
+    if (protocolSchemas) {
+      expect(() => protocolSchemas.BotApiMethodRequestSchemas.reportBinding.parse(extra)).toThrow();
+    }
   });
 });

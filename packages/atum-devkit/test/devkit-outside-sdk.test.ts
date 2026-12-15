@@ -409,7 +409,7 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
     expect(report.level).toBe("L2");
     expect(report.partial).toBe(false);
     expect(report.app_revision).toEqual({ commit: headSha, clean: true });
-    expect(report.protocol.version).toBe("0.3.0");
+    expect(report.protocol.version).toBe("0.4.0");
     expect(report.protocol.mode).toBe("local-pack");
     expect(report.protocol.integrity).toMatch(/^sha512-/u);
     expect(report.vectors.length).toBeGreaterThanOrEqual(9);
@@ -606,9 +606,9 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
     expect(evidence.live_target.mock_interactions.launch_authorizes).toBeGreaterThan(0);
     expect(evidence.live_target.mock_interactions.webhook_replies).toBeGreaterThan(0);
     expect(evidence.runner.identity).toBe("https://ci.example.test/runs/42");
-    expect(evidence.runner.devkit.version).toBe("0.3.0");
+    expect(evidence.runner.devkit.version).toBe("0.4.0");
     expect(evidence.runner.devkit.integrity).toMatch(/^sha512-/u);
-    expect(evidence.protocol.version).toBe("0.3.0");
+    expect(evidence.protocol.version).toBe("0.4.0");
     expect(evidence.protocol.trusted_external).toBe(true);
     expect(evidence.protocol.installed_tree_sha256).toMatch(/^[0-9a-f]{64}$/u);
     expect(evidence.vectors.length).toBeGreaterThanOrEqual(9);
@@ -993,7 +993,7 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
     expect(report.level).toBe("L2");
     expect(report.partial).toBe(false);
     expect(report.protocol.mode).toBe("release");
-    expect(report.protocol.version).toBe("0.3.0");
+    expect(report.protocol.version).toBe("0.4.0");
     expect(report.checks.filter((c) => c.status === "fail")).toEqual([]);
   }, 120_000);
 
@@ -1152,6 +1152,21 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
       expect(reportA.protocol.mode).toBe("registry");
       expect(reportA.protocol.integrity).toBe(regProtocol.integrity);
       expect(reportA.checks.filter((c) => c.status === "fail")).toEqual([]);
+      // Unsubscribed: H9 is left out of the wire report.
+      expect(reportA.checks.some((c) => c.id === "H9")).toBe(false);
+
+      // Also exercise the freshly installed registry CLI, without a prior local-pack migration.
+      const fresh = join(workRoot, "freshregistry");
+      await runAsync(devkitBin, ["init", fresh, "--use-registry", "--registry", registry.url], installerDir);
+      await runAsync("npm", ["ci", "--ignore-scripts", "--registry", registry.url], fresh);
+      for (const enabled of ["", "1"]) {
+        await runAsync("npm", ["run", "atum:verify"], fresh, { ...process.env, ATUM_CHIP_REFRESH_ENABLED: enabled });
+        const report = JSON.parse(readFileSync(join(fresh, "atum", "conformance-report.json"), "utf8")) as typeof reportA;
+        expect(report.protocol.mode).toBe("registry");
+        expect(report.partial).toBe(false);
+        expect(report.checks.find((c) => c.id === "H9")?.status).toBe(enabled ? "pass" : undefined);
+      }
+      rmSync(fresh, { recursive: true, force: true });
 
       // Clean registry handoff succeeds before tampering
       const regHandoffOk = runHandoff({ appDir: appModified, outDir: join(workRoot, "registry-handoff-ok") });
@@ -1269,7 +1284,7 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
         join(strippedAdapterDir, "package.json"),
         JSON.stringify({
           name: "@anka-ventures/expert-atum",
-          version: "0.3.0",
+          version: "0.4.0",
           type: "module",
           exports: {
             ".": "./dist/index.js",
@@ -1293,7 +1308,7 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
         },
         {
           name: "@anka-ventures/expert-atum",
-          version: "0.3.0",
+          version: "0.4.0",
           path: strippedPack.path,
           manifest: strippedPack.manifest,
         },

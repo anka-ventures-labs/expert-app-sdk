@@ -3,17 +3,18 @@
 //
 //   node release/app-protocol/verify.mjs [--out DIR]
 //   node release/app-protocol/verify.mjs --check-reviewed-archive FILE.tgz
-//   node release/app-protocol/verify.mjs --record-reviewed-archive FILE.tgz
+//   node release/app-protocol/verify.mjs --record-reviewed-archive FILE.tgz --source-commit SHA
 //
 // --record-reviewed-archive rewrites reference.json for a newly reviewed
 // archive and source; then record the release digests a verify run prints.
+// --source-commit is the exact platform commit the source was exported from.
 //
 // Run `npm ci --ignore-scripts` in release/app-protocol/package first. With
 // APP_PROTOCOL_VERSION and APP_PROTOCOL_SHA256 set, the packed archive must
 // also match those reviewed values.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -78,6 +79,9 @@ function checkContents(entries, label, allowManifestChanges) {
   if (!sameJson(names, Object.keys(expected).sort()) || !entries.has("package.json")) {
     fail(`${label} file list differs from the reviewed archive`);
   }
+  // Tests and their fixtures are reviewed source, never published content.
+  const unpublished = names.filter((name) => /^(?:test|scripts|src)\//u.test(name));
+  if (unpublished.length > 0) fail(`${label} ships unpublished paths: ${unpublished.join(", ")}`);
   for (const name of names) {
     const bytes = entries.get(name);
     if (bytes.length !== expected[name].size || hash(bytes) !== expected[name].sha256) {
@@ -121,7 +125,8 @@ function sourceFiles(directory = packageDir) {
   });
 }
 
-function recordReviewedArchive(file) {
+function recordReviewedArchive(file, sourceCommit) {
+  if (!/^[0-9a-f]{40}$/u.test(sourceCommit ?? "")) fail("--source-commit must be the full 40-character platform commit");
   const bytes = readFileSync(file);
   const entries = readArchive(bytes);
   const manifest = JSON.parse(entries.get("package.json").toString("utf8"));
@@ -134,6 +139,7 @@ function recordReviewedArchive(file) {
     $comment: reference.$comment,
     name: manifest.name,
     version: manifest.version,
+    sourceCommit,
     tests: reference.tests,
     reviewedArchive: {
       filename, sha256: hash(bytes), integrity: `sha512-${hash(bytes, "sha512", "base64")}`, manifest, files,
@@ -160,6 +166,7 @@ function checkSource() {
     repository.url !== `git+https://github.com/${process.env.GITHUB_REPOSITORY}.git`) {
     fail(`repository.url does not name ${process.env.GITHUB_REPOSITORY}`);
   }
+  if (!/^[0-9a-f]{40}$/u.test(reference.sourceCommit ?? "")) fail("reference.json must name the exported platform commit");
   const expected = [reference.name, reference.version, reference.release.filename];
   if (!sameJson([manifest.name, manifest.version, `${manifest.name.slice(1).replace("/", "-")}-${manifest.version}.tgz`], expected)) {
     fail("reference.json names a different package, version or filename");
@@ -178,9 +185,24 @@ function checkTests(temporary) {
 function pack(temporary) {
   const destination = join(temporary, "pack");
   mkdirSync(destination);
-  const [result] = JSON.parse(run("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", destination], packageDir, true));
-  if (result?.filename !== reference.release.filename) fail(`Unexpected npm pack filename ${result?.filename}`);
-  return join(destination, result.filename);
+  // npm 10 (bundled with Node 22) runs `prepare` during `npm pack` even with
+  // `--ignore-scripts`. That would invoke `pnpm run build` and leave pnpm files in the
+  // package directory. The build already ran above, so give npm a no-op script shell
+  // and read the archive name from the fresh destination instead of npm's stdout.
+  const noopShell = join(temporary, "noop-shell.sh");
+  writeFileSync(noopShell, "#!/bin/sh\nexit 0\n");
+  chmodSync(noopShell, 0o755);
+  run(
+    "npm",
+    ["pack", "--ignore-scripts", "--script-shell", noopShell, "--pack-destination", destination],
+    packageDir,
+    true,
+  );
+  const packed = readdirSync(destination).filter((name) => name.endsWith(".tgz"));
+  if (packed.length !== 1 || packed[0] !== reference.release.filename) {
+    fail(`Unexpected npm pack filename ${packed.join(", ") || "(none)"}`);
+  }
+  return join(destination, packed[0]);
 }
 
 const consumerEsm = `import { createHash, createPublicKey, verify } from "node:crypto";
@@ -434,6 +456,40 @@ function replayBehavioralVectors(mod, label) {
     throw new Error(label + " chat.tokens_dark smoke failed");
   }
   checked += 1;
+
+  // 8. 0.4.0 Bot API 1.6: chip_refresh update, ordered reportBinding, canonical subscription
+  const hint = {
+    update_id: 48213,
+    chip_refresh: {
+      chat: { id: 3141592653, type: "private", first_name: "Alex" },
+      from: { id: 3141592653, is_bot: false, first_name: "Alex" },
+      date: 1765731780, reason: "expired", revision: 4,
+    },
+  };
+  mod.BotApiUpdateSchema.parse(hint);
+  if (mod.BotApiUpdateSchema.safeParse({ ...hint, message: {} }).success) {
+    throw new Error(label + " accepted a mixed chip_refresh update");
+  }
+  if (mod.BotApiUpdateSchema.safeParse({ ...hint, chip_refresh: { ...hint.chip_refresh, reason: "other" } }).success) {
+    throw new Error(label + " accepted an unknown chip_refresh reason");
+  }
+  const report = { user_id: 3141592653, state: "linked", report_id: "test-report-000001", report_seq: 10 };
+  mod.BotApiMethodRequestSchemas.reportBinding.parse(report);
+  if (mod.BotApiMethodRequestSchemas.reportBinding.safeParse({ ...report, report_seq: 0 }).success) {
+    throw new Error(label + " accepted report_seq 0");
+  }
+  mod.BotApiMethodResponseSchemas.reportBinding.parse({
+    ok: true,
+    result: { applied: true, stale: false, duplicate: false, binding_revision: 3, linked: true, link_confirmed: true },
+  });
+  const kinds = mod.BotApiAllowedUpdatesSchema.parse(["chip_refresh", "chip_dismiss", "message"]);
+  if (JSON.stringify(kinds) !== JSON.stringify(["message", "chip_dismiss", "chip_refresh"])) {
+    throw new Error(label + " allowed_updates order is not canonical");
+  }
+  if (mod.classifyBotApiRejection(409, "Conflict: report_seq_conflict")?.reason !== "report_seq_conflict") {
+    throw new Error(label + " report_seq_conflict is not classified");
+  }
+  checked += 1;
   return checked;
 }
 
@@ -554,9 +610,12 @@ function main() {
     out: { type: "string" },
     "check-reviewed-archive": { type: "string" },
     "record-reviewed-archive": { type: "string" },
+    "source-commit": { type: "string" },
   } });
   if (values["check-reviewed-archive"]) return checkReviewedArchive(resolve(values["check-reviewed-archive"]));
-  if (values["record-reviewed-archive"]) return recordReviewedArchive(resolve(values["record-reviewed-archive"]));
+  if (values["record-reviewed-archive"]) {
+    return recordReviewedArchive(resolve(values["record-reviewed-archive"]), values["source-commit"]);
+  }
 
   const reviewedVersion = process.env.APP_PROTOCOL_VERSION;
   const reviewedDigest = process.env.APP_PROTOCOL_SHA256;

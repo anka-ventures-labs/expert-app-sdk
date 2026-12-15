@@ -27,7 +27,16 @@
    - When deploying across separate web and backend/CMS services, ensure DB migrations
      explicitly alter existing tables and internal API tokens have permission for binding
      redemption before go-live.
+   - Stale-chip refresh is opt-in: set `ATUM_CHIP_REFRESH_ENABLED=1`. The app then
+     registers its webhook with `chip_refresh` and reports every link and unlink with
+     `reportBinding`. The `chip_refresh` branch in `src/atum/webhook.ts` answers `200`
+     only after it read a link for the chat, `410` when the chat holds no link, and `503`
+     when the lookup fails or the feature is off. Keep it free of messages and presence
+     tracking, and never publish `[]` on `never_set`. Replace `starterChips()` with chips
+     computed from your own state, and replace the store's `reportSeq` with a database
+     sequence written in the same transaction as the link change.
 4. **Verify locally**: run `npm run atum:verify` until all L2 static (`S1`–`S10`) and
-   runtime (`H1`–`H8`) checks pass with zero failures and zero unavailable checks.
+   runtime (`H1`–`H8`, plus `H9` when subscribed to `chip_refresh`) checks pass with zero
+   failures and zero unavailable checks.
 5. **Handoff**: commit your changes on a clean git tree, re-run `npm run atum:verify`,
    and run `npm run atum:handoff` to emit `atum/submission/` for `app-promote plan --submission`.

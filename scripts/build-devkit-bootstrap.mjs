@@ -177,6 +177,13 @@ function prepareProtocolRelease(archivePath, reference, outDir) {
   };
 }
 
+// `npm pack` writes the tarball into npm's content-addressed cache. Parallel runs
+// pack byte-identical archives, and npm 10 (Node 22) fails the second writer with
+// EEXIST on the shared ~/.npm cache, so every run packs into its own cache directory.
+function packCacheDir(temporary) {
+  return join(temporary, "npm-pack-cache");
+}
+
 function prepareProtocolLocalPack(reference, outDir, temporary, skipProtocolTests) {
   verifyProtocolSource(reference);
   // Isolate build & pack in a temp copy so concurrent runs never race on
@@ -223,7 +230,16 @@ function prepareProtocolLocalPack(reference, outDir, temporary, skipProtocolTest
   chmodSync(noopShell, 0o755);
   run(
     "npm",
-    ["pack", "--ignore-scripts", "--script-shell", noopShell, "--pack-destination", packDir],
+    [
+      "pack",
+      "--ignore-scripts",
+      "--script-shell",
+      noopShell,
+      "--cache",
+      packCacheDir(temporary),
+      "--pack-destination",
+      packDir,
+    ],
     workPkgDir,
     true,
   );
@@ -254,10 +270,20 @@ function prepareProtocolLocalPack(reference, outDir, temporary, skipProtocolTest
   };
 }
 
-function packWorkspace(workspace, outDir) {
+function packWorkspace(workspace, outDir, temporary) {
   const output = run(
     "npm",
-    ["pack", "--ignore-scripts", "--workspace", workspace, "--json", "--pack-destination", outDir],
+    [
+      "pack",
+      "--ignore-scripts",
+      "--workspace",
+      workspace,
+      "--json",
+      "--cache",
+      packCacheDir(temporary),
+      "--pack-destination",
+      outDir,
+    ],
     repoRoot,
     true,
   );
@@ -318,8 +344,8 @@ function main() {
       ? prepareProtocolRelease(values["protocol-archive"], reference, outDir)
       : prepareProtocolLocalPack(reference, outDir, temporary, Boolean(values["skip-protocol-tests"]));
 
-    const adapter = packWorkspace("packages/atum", outDir);
-    const devkit = packWorkspace("packages/atum-devkit", outDir);
+    const adapter = packWorkspace("packages/atum", outDir, temporary);
+    const devkit = packWorkspace("packages/atum-devkit", outDir, temporary);
 
     const manifest = {
       profile: "atum.devkit-bootstrap-manifest/1",

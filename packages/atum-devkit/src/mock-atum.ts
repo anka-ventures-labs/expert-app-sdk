@@ -148,6 +148,62 @@ export const OUTBOUND_REPLY_METHODS = new Set([
   "answerCallbackQuery",
 ]);
 
+/**
+ * Methods that put something in front of the person. `setChatChips` is left
+ * out on purpose: it is the one mutation a `chip_refresh` hint may cause, so a
+ * "sent no message" assertion must not count it.
+ */
+export const OUTBOUND_MESSAGING_METHODS: ReadonlySet<string> = new Set(
+  [...OUTBOUND_REPLY_METHODS].filter((method) => method !== "setChatChips"),
+);
+
+const ALLOWED_UPDATE_ORDER = ["message", "chip_dismiss", "chip_refresh"] as const;
+
+export interface MockWebhookRegistration {
+  readonly url: string;
+  readonly secretToken: string;
+  /** Canonical order, as the platform stores it. */
+  readonly allowedUpdates: readonly string[];
+  readonly maxConnections: number;
+}
+
+export type MockChipRefreshReason = "expired" | "empty" | "never_set";
+
+/** The platform's view of one person's link, built only from `reportBinding`. */
+export interface MockBindingReportState {
+  readonly userId: number;
+  readonly lastReportSeq: number;
+  readonly lastReportId: string;
+  readonly lastState: "linked" | "unlinked";
+  readonly bindingRevision: number;
+  readonly linked: boolean;
+  readonly linkConfirmed: boolean;
+}
+
+export interface MockRefreshChipsOptions {
+  /**
+   * Posts the update and returns the HTTP status, or `null` when the outcome
+   * is uncertain. Defaults to a POST to the registered URL with its secret.
+   */
+  readonly deliver?:
+    | ((update: Record<string, unknown>, registration: MockWebhookRegistration) => Promise<number | null>)
+    | undefined;
+  /** Send even to a chat the platform would never hint (not linked, or fenced). Leaves the fence alone. */
+  readonly force?: boolean | undefined;
+  /** Reuse an earlier `update_id` to replay a delivery. */
+  readonly updateId?: number | undefined;
+}
+
+export type MockRefreshChipsResult =
+  | { readonly sent: false; readonly skipped: "not_subscribed" | "not_linked" | "fenced" }
+  | {
+      readonly sent: true;
+      readonly update: Record<string, unknown>;
+      readonly status: number | null;
+      /** True when the chat is fenced after this delivery. */
+      readonly fenced: boolean;
+    };
+
 export interface MockIntakeFileRecord {
   readonly role: string;
   readonly path: string;
@@ -225,6 +281,21 @@ export interface MockAtumPlatform {
   signLifecycleV2(spec: LifecycleV2SignSpec): Record<string, unknown>;
   holdNextOutboundReply(predicate?: (method: string, body: unknown) => boolean): GateHandle;
   holdNextSendMessage(): GateHandle;
+  /** The live `setWebhook` registration, or `null` before one (and after `deleteWebhook`). */
+  readonly webhookRegistration: MockWebhookRegistration | null;
+  getChatChips(chatId: number): { readonly revision: number; readonly chips: readonly unknown[] };
+  getBindingReport(userId: number): MockBindingReportState | undefined;
+  /**
+   * Send one `chip_refresh` hint the way the platform would: only to a
+   * subscribed app, only for a chat reported `linked`, and never while the
+   * chat is fenced. The fence is armed when the hint is sent and removed only
+   * by a 2xx answer or by a newer applied `linked` report.
+   */
+  refreshChips(
+    chatId: number,
+    reason: MockChipRefreshReason,
+    options?: MockRefreshChipsOptions,
+  ): Promise<MockRefreshChipsResult>;
   waitForCallCount(method: string, count: number, timeoutMs?: number): Promise<void>;
   waitForMatchingCall(
     predicate: (call: RecordedBotApiCall) => boolean,
@@ -265,6 +336,8 @@ export async function startMockAtumPlatform(options: {
   readonly developerToken?: string | undefined;
   readonly issuer?: string | undefined;
   readonly activeVersionId?: string | undefined;
+  /** `false` models a platform with the feature off: a `chip_refresh` subscription is refused with HTTP 400. */
+  readonly chipRefreshAvailable?: boolean | undefined;
 }): Promise<MockAtumPlatform> {
   // Separate per-run ephemeral Ed25519 key pairs & per-run unique key IDs (§4.4).
   const launchPair = generateKeyPairSync("ed25519");
@@ -297,6 +370,14 @@ export async function startMockAtumPlatform(options: {
   }
 
   const calls: RecordedBotApiCall[] = [];
+  const chipRefreshAvailable = options.chipRefreshAvailable ?? true;
+  let webhookRegistration: MockWebhookRegistration | null = null;
+  const chatChips = new Map<number, { revision: number; chips: readonly unknown[] }>();
+  // Built only from reportBinding. Launch authority (userBindings) is a separate ledger.
+  const bindingReports = new Map<number, MockBindingReportState>();
+  // Identify the lease itself. An older 2xx must not clear a replacement lease.
+  const refreshFences = new Map<number, symbol>();
+  let nextRefreshUpdateId = 910_001;
   const launchesByCode = new Map<string, StoredLaunchRecord>();
   const launchesById = new Map<string, StoredLaunchRecord>();
   const issuedCodes = new Set<string>();
@@ -1406,12 +1487,137 @@ export async function startMockAtumPlatform(options: {
         return;
       }
 
-      if (method === "setChatChips") {
-        const payload = body as { expected_revision: number };
+      if (method === "setWebhook") {
+        const payload = body as {
+          url: string;
+          secret_token?: string;
+          allowed_updates?: readonly string[];
+          max_connections?: number;
+        };
+        const requested = payload.allowed_updates ?? ["message"];
+        const allowedUpdates = ALLOWED_UPDATE_ORDER.filter((kind) => requested.includes(kind));
+        if (allowedUpdates.includes("chip_refresh") && !chipRefreshAvailable) {
+          finish(record, 400, { ok: false, error_code: 400, description: "Bad Request: invalid parameters" });
+          return;
+        }
+        webhookRegistration =
+          payload.url === ""
+            ? null
+            : {
+                url: payload.url,
+                secretToken: payload.secret_token ?? "",
+                allowedUpdates,
+                maxConnections: payload.max_connections ?? 8,
+              };
+        finish(record, 200, { ok: true, result: true });
+        return;
+      }
+
+      if (method === "deleteWebhook") {
+        webhookRegistration = null;
+        finish(record, 200, { ok: true, result: true });
+        return;
+      }
+
+      if (method === "getWebhookInfo") {
         const responseEnvelope = {
           ok: true,
-          result: { revision: payload.expected_revision + 1, unchanged: false },
+          result: {
+            url: webhookRegistration?.url ?? "",
+            has_custom_certificate: false,
+            pending_update_count: 0,
+            allowed_updates: webhookRegistration?.allowedUpdates ?? ["message"],
+            ...(webhookRegistration ? { max_connections: webhookRegistration.maxConnections } : {}),
+          },
         };
+        options.protocol.api.BotApiMethodResponseSchemas.getWebhookInfo?.parse(responseEnvelope);
+        finish(record, 200, responseEnvelope);
+        return;
+      }
+
+      if (method === "reportBinding") {
+        const payload = body as {
+          user_id: number;
+          state: "linked" | "unlinked";
+          report_id: string;
+          report_seq: number;
+        };
+        const prior = bindingReports.get(payload.user_id);
+        let outcome: "applied" | "stale" | "duplicate";
+        if (prior && payload.report_seq < prior.lastReportSeq) {
+          outcome = "stale";
+        } else if (prior && payload.report_seq === prior.lastReportSeq) {
+          if (prior.lastReportId !== payload.report_id || prior.lastState !== payload.state) {
+            finish(record, 409, { ok: false, error_code: 409, description: "Conflict: report_seq_conflict" });
+            return;
+          }
+          outcome = "duplicate";
+        } else {
+          const linked = payload.state === "linked";
+          const generationChanged = !prior || prior.linked !== linked;
+          bindingReports.set(payload.user_id, {
+            userId: payload.user_id,
+            lastReportSeq: payload.report_seq,
+            lastReportId: payload.report_id,
+            lastState: payload.state,
+            bindingRevision: generationChanged ? (prior?.bindingRevision ?? 0) + 1 : prior.bindingRevision,
+            linked,
+            linkConfirmed: linked,
+          });
+          // A new link generation starts with no chips; only a newer applied `linked` report lifts a fence.
+          if (generationChanged) chatChips.delete(payload.user_id);
+          if (linked) refreshFences.delete(payload.user_id);
+          outcome = "applied";
+        }
+        const current = bindingReports.get(payload.user_id)!;
+        const responseEnvelope = {
+          ok: true,
+          result: {
+            applied: outcome === "applied",
+            stale: outcome === "stale",
+            duplicate: outcome === "duplicate",
+            binding_revision: current.bindingRevision,
+            linked: current.linked,
+            link_confirmed: current.linkConfirmed,
+          },
+        };
+        options.protocol.api.BotApiMethodResponseSchemas.reportBinding?.parse(responseEnvelope);
+        finish(record, 200, responseEnvelope);
+        return;
+      }
+
+      if (method === "setChatChips") {
+        const payload = body as {
+          chat_id: number | string;
+          chips: readonly unknown[];
+          expected_revision?: number;
+          expected_binding_revision?: number;
+        };
+        const chatId = typeof payload.chat_id === "string" ? Number(payload.chat_id) : payload.chat_id;
+        const current = chatChips.get(chatId) ?? { revision: 0, chips: [] };
+        const binding = bindingReports.get(chatId)?.bindingRevision ?? 0;
+        const bindingMismatch = payload.expected_binding_revision !== undefined && payload.expected_binding_revision !== binding;
+        const unchanged = current.revision > 0 && JSON.stringify(current.chips) === JSON.stringify(payload.chips);
+        const revisionMismatch = payload.expected_revision !== undefined && payload.expected_revision !== current.revision
+          && !(unchanged && current.revision === payload.expected_revision + 1);
+        if (bindingMismatch || revisionMismatch) {
+          // The mock's only chip writer is setChatChips.
+          const attributed = !bindingMismatch && current.revision > 0 && webhookRegistration?.allowedUpdates.includes("chip_refresh");
+          finish(record, 409, {
+            ok: false,
+            error_code: 409,
+            description: bindingMismatch ? "Conflict: binding_revision_mismatch" : "Conflict: revision_mismatch",
+            parameters: {
+              current_revision: current.revision,
+              current_binding_revision: binding,
+              ...(attributed && { current_revision_source: "set" }),
+            },
+          });
+          return;
+        }
+        const revision = unchanged ? current.revision : current.revision + 1;
+        chatChips.set(chatId, { revision, chips: payload.chips });
+        const responseEnvelope = { ok: true, result: { revision, unchanged } };
         options.protocol.api.BotApiMethodResponseSchemas.setChatChips?.parse(responseEnvelope);
         finish(record, 200, responseEnvelope);
         return;
@@ -1422,7 +1628,11 @@ export async function startMockAtumPlatform(options: {
           ok: true,
           result: {
             spec_level: "atum.bot-api/1.3",
-            features: ["rich", "chat_chips"],
+            features: [
+              "rich",
+              "chat_chips",
+              ...(webhookRegistration?.allowedUpdates.includes("chip_refresh") ? ["chip_refresh"] : []),
+            ],
           },
         });
         return;
@@ -1496,6 +1706,75 @@ export async function startMockAtumPlatform(options: {
     }
   }
 
+  async function postToRegisteredWebhook(
+    update: Record<string, unknown>,
+    registration: MockWebhookRegistration,
+  ): Promise<number | null> {
+    const res = await fetch(registration.url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Telegram-Bot-Api-Secret-Token": registration.secretToken,
+      },
+      body: JSON.stringify(update),
+      redirect: "error",
+      signal: AbortSignal.timeout(5_000),
+    });
+    await res.arrayBuffer();
+    return res.status;
+  }
+
+  async function refreshChips(
+    chatId: number,
+    reason: MockChipRefreshReason,
+    refreshOptions: MockRefreshChipsOptions = {},
+  ): Promise<MockRefreshChipsResult> {
+    const registration = webhookRegistration;
+    if (!registration || !registration.allowedUpdates.includes("chip_refresh")) {
+      return { sent: false, skipped: "not_subscribed" };
+    }
+    const forced = refreshOptions.force === true;
+    if (!forced) {
+      const report = bindingReports.get(chatId);
+      if (!report || !report.linked || !report.linkConfirmed) return { sent: false, skipped: "not_linked" };
+      if (refreshFences.has(chatId)) return { sent: false, skipped: "fenced" };
+    }
+    const revision = chatChips.get(chatId)?.revision ?? 0;
+    if ((reason === "never_set") !== (revision === 0)) {
+      throw new Error(
+        `refreshChips: reason "${reason}" does not fit chat ${chatId} at chip revision ${revision} (never_set travels with revision 0 only)`,
+      );
+    }
+    const update: Record<string, unknown> = {
+      update_id: refreshOptions.updateId ?? nextRefreshUpdateId++,
+      chip_refresh: {
+        chat: { id: chatId, type: "private", first_name: "Ada" },
+        from: { id: chatId, is_bot: false, first_name: "Ada" },
+        date: Math.floor(Date.now() / 1000),
+        reason,
+        revision,
+      },
+    };
+    options.protocol.api.BotApiUpdateSchema.parse(update);
+    // Lease-time fence: armed before the attempt, removed only by a committed 2xx.
+    const lease = Symbol();
+    if (!forced) refreshFences.set(chatId, lease);
+    let status: number | null;
+    try {
+      status = await (refreshOptions.deliver ?? postToRegisteredWebhook)(update, registration);
+    } catch {
+      status = null;
+    }
+    if (refreshFences.get(chatId) === lease && status !== null && status >= 200 && status <= 299) {
+      refreshFences.delete(chatId);
+    }
+    return { sent: true, update, status, fenced: refreshFences.has(chatId) };
+  }
+
+  function getChatChips(chatId: number): { readonly revision: number; readonly chips: readonly unknown[] } {
+    return chatChips.get(chatId) ?? { revision: 0, chips: [] };
+  }
+
   async function close(): Promise<void> {
     if (activeGate) {
       activeGate.release();
@@ -1549,6 +1828,12 @@ export async function startMockAtumPlatform(options: {
     signLifecycleV2,
     holdNextOutboundReply,
     holdNextSendMessage: holdNextOutboundReply,
+    get webhookRegistration() {
+      return webhookRegistration;
+    },
+    getChatChips,
+    getBindingReport: (userId: number) => bindingReports.get(userId),
+    refreshChips,
     waitForCallCount,
     waitForMatchingCall,
     close,

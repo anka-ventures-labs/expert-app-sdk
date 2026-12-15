@@ -1,12 +1,31 @@
 import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { createAtumBotClient } from "@anka-ventures/expert-atum/bot-api";
+import { createAtumBotClient, type AtumChatChip } from "@anka-ventures/expert-atum/bot-api";
 import {
   BotApiMethodRequestSchemas,
   BotApiUpdateSchema,
   type BotApiUpdate,
 } from "@atum-platform/app-protocol";
 import type { AppConfig } from "./config.ts";
+import type { AppStore } from "./store.ts";
+
+/** What the app holds for a chat it verified as linked. */
+export interface LinkedChat {
+  /** The binding revision chips are published against. */
+  readonly bindingRevision: number;
+}
+
+export interface WebhookDeps {
+  /**
+   * Look the chat up in your own link store. Return `null` when it holds no link.
+   * Throw when the lookup itself fails: the handler then answers 503, never 200 or 410.
+   */
+  readonly findLink?: ((chatId: number) => LinkedChat | null | Promise<LinkedChat | null>) | undefined;
+  /** The chips a linked chat should show right now. Return `[]` when there is nothing to show. */
+  readonly buildChips?:
+    | ((chatId: number) => readonly AtumChatChip[] | Promise<readonly AtumChatChip[]>)
+    | undefined;
+}
 
 export interface SavedReplyRecord {
   readonly updateId: number;
@@ -20,11 +39,26 @@ export interface WebhookRuntime {
   readonly processedUpdates: Map<number, SavedReplyRecord>;
   readonly pendingDeliveries: Set<Promise<void>>;
   handle(req: IncomingMessage, res: ServerResponse): Promise<void>;
+  /** Register the webhook with `chip_refresh`. Does nothing unless `ATUM_CHIP_REFRESH_ENABLED` is on. */
+  registerWebhook(): Promise<void>;
+  /** Send every queued link report. Safe to call at any time; calls run one after another. */
+  flushBindingReports(): Promise<void>;
 }
 
 const MAX_BODY_BYTES = 256 * 1024;
 const BOT_API_PRODUCTION_ORIGIN = "https://api.atumplatform.com";
 const APP_NAME = "{{APP_NAME}}";
+const LINK_REPORT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+function writeJson(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+  res.end(JSON.stringify(body));
+}
+
+/** Replace with chips computed from your own committed state. */
+function starterChips(): readonly AtumChatChip[] {
+  return [{ id: "continue", text: "Continue", lang: "en", atum_reply: { text: "Continue" } }];
+}
 
 function secretsEqual(expected: string, received: string | undefined): boolean {
   if (!received) return false;
@@ -74,9 +108,25 @@ function buildReplyText(update: BotApiUpdate): string | null {
   return `${APP_NAME} received your message: ${text}`;
 }
 
-export function createWebhookRuntime(config: AppConfig): WebhookRuntime {
+export function createWebhookRuntime(
+  config: AppConfig,
+  store?: AppStore,
+  deps: WebhookDeps = {},
+): WebhookRuntime {
   const processedUpdates = new Map<number, SavedReplyRecord>();
+  const refreshedUpdateIds = new Set<number>();
   const pendingDeliveries = new Set<Promise<void>>();
+  const buildChips = deps.buildChips ?? starterChips;
+  const findLink =
+    deps.findLink ??
+    (store
+      ? (chatId: number): LinkedChat | null => {
+          const binding = store.getBotBinding(config.botId, chatId);
+          if (!binding || binding.state !== "linked") return null;
+          const reported = store.bindingReports.get(chatId)?.platformBindingRevision;
+          return { bindingRevision: reported ?? binding.bindingRevision };
+        }
+      : undefined);
   const botClient = createAtumBotClient({
     token: config.botToken,
     fetch: createTransportFetch(config.botApiTransportUrl),
@@ -95,6 +145,119 @@ export function createWebhookRuntime(config: AppConfig): WebhookRuntime {
     if (outcome.status === "accepted") {
       record.delivered = true;
     }
+  }
+
+  function track(work: Promise<void>): Promise<void> {
+    const tracked = work.catch(() => undefined).finally(() => pendingDeliveries.delete(tracked));
+    pendingDeliveries.add(tracked);
+    return tracked;
+  }
+
+  async function registerWebhook(): Promise<void> {
+    if (!config.chipRefreshEnabled) return;
+    try {
+      const registered = await botClient.setWebhook(new URL("/atum/webhook", config.appOrigin).href, {
+        secretToken: config.webhookSecret,
+        allowedUpdates: ["message", "chip_refresh"],
+      });
+      if (registered.status !== "accepted") {
+        console.warn(`${APP_NAME}: webhook registration was not accepted (${registered.status}).`);
+      } else if (!registered.value.allowedUpdates.includes("chip_refresh")) {
+        console.warn(`${APP_NAME}: Atum did not grant chip_refresh; registered for messages only.`);
+      }
+    } catch (error) {
+      console.warn(`${APP_NAME}: webhook registration failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  let reportQueue: Promise<void> = Promise.resolve();
+  async function sendPendingBindingReports(): Promise<void> {
+    if (!store || !config.chipRefreshEnabled) return;
+    const blocked = new Set<number>();
+    for (const report of store.pendingBindingReports()) {
+      if (blocked.has(report.userId)) continue;
+      const outcome = await botClient.reportBinding({
+        userId: report.userId,
+        state: report.state,
+        reportId: report.reportId,
+        reportSeq: report.reportSeq,
+      });
+      if (outcome.status === "accepted") {
+        // applied, duplicate and stale are all final. A stale report lost to a newer one: never retry it.
+        store.settleBindingReport(report.reportId, outcome.value.bindingRevision);
+      } else if (outcome.status === "conflict") {
+        console.warn(`${APP_NAME}: binding report ${report.reportId} reused a sequence number; dropping it.`);
+        store.settleBindingReport(report.reportId);
+      } else {
+        // Don't let a relink overtake an unconfirmed unlink. Other chats can still drain.
+        blocked.add(report.userId);
+      }
+    }
+  }
+
+  function flushBindingReports(): Promise<void> {
+    reportQueue = reportQueue.then(sendPendingBindingReports, sendPendingBindingReports);
+    return track(reportQueue);
+  }
+
+  async function publishChips(
+    chatId: number,
+    hint: { readonly reason: "expired" | "empty" | "never_set"; readonly revision: number },
+    link: LinkedChat,
+  ): Promise<void> {
+    const chips = await buildChips(chatId);
+    // On never_set an empty publish would clear the chat and remove the app's own starter chips.
+    if (chips.length === 0 && hint.reason === "never_set") return;
+    const snapshot = {
+      chips,
+      expected_revision: hint.revision,
+      expected_binding_revision: link.bindingRevision,
+    };
+    BotApiMethodRequestSchemas.setChatChips.parse({ chat_id: chatId, ...snapshot });
+    // One attempt. A conflict or an uncertain answer is left for the next hint or the next turn.
+    await botClient.setChatChips(chatId, snapshot);
+  }
+
+  /**
+   * A chip_refresh hint is not a turn. Answer with the status that is true:
+   * 200 only after a link was read, 410 when the chat holds no link, and 503
+   * when the feature is off here or the lookup failed. Never send a message
+   * and never record presence: the hint does not mean the person is there.
+   */
+  async function handleChipRefresh(
+    updateId: number,
+    hint: {
+      readonly chat: { readonly id: number };
+      readonly reason: "expired" | "empty" | "never_set";
+      readonly revision: number;
+    },
+    res: ServerResponse,
+  ): Promise<void> {
+    let link: LinkedChat | null;
+    try {
+      if (!config.chipRefreshEnabled || !findLink) throw new Error("chip_refresh is off");
+      link = await findLink(hint.chat.id);
+    } catch {
+      writeJson(res, 503, { ok: false, error: "chip_refresh_unavailable" });
+      return;
+    }
+    if (!link) {
+      writeJson(res, 410, { ok: false, error: "chat_not_linked" });
+      return;
+    }
+    const linked = link;
+    const firstDelivery = !refreshedUpdateIds.has(updateId);
+    refreshedUpdateIds.add(updateId);
+    res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+    res.end(JSON.stringify({ ok: true }), () => {
+      // A repeated update_id is acknowledged again and publishes nothing a second time.
+      if (!firstDelivery) return;
+      void track(
+        publishChips(hint.chat.id, hint, linked).catch((error: unknown) => {
+          console.warn(`${APP_NAME}: chip refresh publish failed: ${error instanceof Error ? error.message : String(error)}`);
+        }),
+      );
+    });
   }
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -130,6 +293,11 @@ export function createWebhookRuntime(config: AppConfig): WebhookRuntime {
     }
 
     const update = parsedUpdate.data;
+    if ("chip_refresh" in update) {
+      await handleChipRefresh(update.update_id, update.chip_refresh, res);
+      return;
+    }
+
     const existing = processedUpdates.get(update.update_id);
     if (existing) {
       // Duplicate update_id: acknowledge idempotently without sending a second reply.
@@ -161,6 +329,12 @@ export function createWebhookRuntime(config: AppConfig): WebhookRuntime {
       pendingDeliveries.add(trackedDelivery);
     }
 
+    if (store && config.chipRefreshEnabled && "message" in update && update.message.chat.type === "private") {
+      // The person wrote from a chat we hold a link for: confirm that link to Atum at most once a day.
+      store.requeueLinkedBindingReport(chatId, LINK_REPORT_MAX_AGE_MS);
+      res.once("finish", () => void flushBindingReports());
+    }
+
     // Acknowledge webhook delivery and flush the HTTP response BEFORE starting outbound Bot API work.
     res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
     res.end(JSON.stringify({ ok: true }), () => {
@@ -172,5 +346,5 @@ export function createWebhookRuntime(config: AppConfig): WebhookRuntime {
     });
   }
 
-  return { processedUpdates, pendingDeliveries, handle };
+  return { processedUpdates, pendingDeliveries, handle, registerWebhook, flushBindingReports };
 }

@@ -16,7 +16,7 @@ import { z } from "zod";
  * before the server checks a saved receipt. A conflict or an ambiguous panel
  * response requires reconciliation before another side effect.
  */
-export const BOT_API_REJECTION_TABLE_VERSION = "atum.bot-api-rejections/1" as const;
+export const BOT_API_REJECTION_TABLE_VERSION = "atum.bot-api-rejections/1.1" as const;
 
 export const BOT_API_REJECTION_REASONS = [
   "parse_entities",
@@ -32,6 +32,7 @@ export const BOT_API_REJECTION_REASONS = [
   "invalid_parameters",
   "revision_mismatch",
   "binding_revision_mismatch",
+  "report_seq_conflict",
   "webhook_config_conflict",
   "idempotency_conflict",
   "rate_limited",
@@ -101,6 +102,7 @@ export const BOT_API_REJECTION_RULES: readonly BotApiRejectionRule[] = Object.fr
   rule(404, "Not Found", "not_found"),
   rule(405, "Method Not Allowed", "method_not_allowed"),
   // Compare-and-set refusals: nothing changed.
+  rule(409, "Conflict: report_seq_conflict", "report_seq_conflict"),
   rule(409, "Conflict: revision_mismatch", "revision_mismatch"),
   rule(409, "Conflict: binding_revision_mismatch", "binding_revision_mismatch"),
   rule(409, "Conflict: webhook configuration changed", "webhook_config_conflict"),

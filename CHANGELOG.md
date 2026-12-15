@@ -2,6 +2,69 @@
 
 ## Unreleased
 
+- Add **opt-in stale-chip refresh (Bot API 1.6)** (`@atum-platform/app-protocol@0.4.0`,
+  `@anka-ventures/expert-atum@0.4.0`, `@anka-ventures/expert-atum-devkit@0.4.0`):
+  - Import reviewed `@atum-platform/app-protocol@0.4.0` from platform commit
+    `cfcb6f962b7a0768f29d87cc1d4d572a7f2626dd` into `release/app-protocol/` (454 tests in
+    the isolated run). It adds the `chip_refresh` webhook update, the `reportBinding`
+    method, `chip_refresh` in `allowed_updates` and `getCapabilities`, and
+    `current_revision_source`. `BotApiUpdate` gains a third variant, so an exhaustive
+    switch needs a new arm. No shipped vector changed. The pinned v1.6 fixtures live in
+    `release/app-protocol/package/test/fixtures/bot-api-v1.6/`, are hashed in
+    `reference.json`, and are not published. `verify.mjs` now records the source commit
+    (`--source-commit`), refuses a packed `test/`, `scripts/` or `src/` path, and smoke
+    tests the 1.6 schemas in the consumer.
+  - `@anka-ventures/expert-atum` 0.4.0:
+    - `setChatChips` exposes optional `currentRevisionSource` (`set` or `dismiss`)
+      for a positive revision mismatch on the expected binding.
+    - `readAtumChipRefresh(update)` decodes a hint to `{ updateId, chatId, reason,
+      revision }`, or `null` for an unknown reason or a mixed envelope.
+      `readAtumChipDismiss` now also returns `null` when `chip_refresh` is present.
+    - `createAtumBotClient().setWebhook(url, { secretToken, allowedUpdates,
+      maxConnections })` returns the subscription the platform accepted. It is the one
+      operation that may send two requests: on exactly HTTP 400 `Bad Request: invalid
+      parameters` for a request that included `chip_refresh`, it registers once more
+      without `chip_refresh`. No other answer is retried.
+    - `createAtumBotClient().reportBinding({ userId, state, reportId, reportSeq })`
+      returns `{ applied, stale, duplicate, bindingRevision, linked, linkConfirmed }`, or
+      `conflict` when the sequence number was reused for a different report.
+  - `@anka-ventures/expert-atum-devkit` 0.4.0:
+    - Keep each unsettled link transition in order across rapid relinks. A delayed
+      acknowledgement in the mock clears only its own delivery fence. H9 checks
+      `410` after unlink, `400` for invalid hints and zero chip writes on replay.
+      It reports unavailable when a subscriber lacks a lifecycle endpoint.
+    - `atum-app init` in registry mode now installs `^0.4.0` of the protocol and the
+      adapter. A caret on 0.3.0 would exclude 0.4.0.
+    - The mock platform keeps a real `setWebhook` registration (`getWebhookInfo`,
+      `deleteWebhook`), advertises `chip_refresh` in `getCapabilities` only when
+      subscribed, keeps a real chip revision in `setChatChips` (a wrong
+      `expected_revision` is now answered `409 Conflict: revision_mismatch`; it used to
+      be accepted), orders `reportBinding` reports (applied, stale, duplicate,
+      `report_seq_conflict`), and adds a `refreshChips(chatId, reason)` driver with the
+      hint fence. `chipRefreshAvailable: false` models a platform with the feature off.
+      `OUTBOUND_MESSAGING_METHODS` is `OUTBOUND_REPLY_METHODS` without `setChatChips`.
+    - New check **`H9`**, run only when the app registered a `chip_refresh`
+      subscription: 2xx within 5 seconds for a chat the app reported as linked, `410` for
+      a chat it never linked, no message, no `[]` on `never_set`, a harmless duplicate
+      `update_id`, and a strictly increasing `report_seq` across link, unlink and relink.
+      A subscribed app must pass it for attestation and handoff. For an unsubscribed app
+      it is left out of the report, and the CLI prints `H9 skipped: app does not
+      subscribe to chip_refresh`. `H9` cannot force a lookup failure, so the `503` answer
+      is covered by the starter's unit test.
+    - The starter handles `chip_refresh` before the message and dismissal handling
+      (`200` verified link, `410` no link, `503` lookup failure or feature off), queues a
+      binding report in the same store write as every link change, and registers the
+      subscription at startup. All of it is off unless `ATUM_CHIP_REFRESH_ENABLED=1`.
+  - `scripts/build-devkit-bootstrap.mjs` now packs into a per-run npm cache. Parallel
+    bootstrap builds pack byte-identical archives, and npm 10 (Node 22) failed the
+    second writer with `EEXIST` in the shared `~/.npm` cache. `verify.mjs` packs with a
+    no-op script shell, as the bootstrap build already did: npm 10 ran `prepare`
+    (`pnpm run build`) during `npm pack` despite `--ignore-scripts` and left pnpm files
+    in the package directory. Node.js 24.21.0 stays the reference for the gzip digest.
+  - Verified on Node.js 24.21.0 and 22.23.2: `npm run verify`,
+    `node release/app-protocol/verify.mjs`, `npm run test:devkit`, and `atum:verify` on a
+    fresh `init` with and without the subscription.
+
 - Complete **Plug-and-Play Platform Wave C · Slices C1b + C3** and **Light + Dark
   Mode Look Pack starter & guidance** (`@atum-platform/app-protocol@0.3.0`,
   `@anka-ventures/expert-atum@0.3.0`, `@anka-ventures/expert-atum-devkit@0.3.0`):

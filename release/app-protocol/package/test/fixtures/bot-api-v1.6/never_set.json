@@ -1,0 +1,18 @@
+{
+  "update_id": 48211,
+  "chip_refresh": {
+    "chat": {
+      "id": 3141592653,
+      "type": "private",
+      "first_name": "Alex"
+    },
+    "from": {
+      "id": 3141592653,
+      "is_bot": false,
+      "first_name": "Alex"
+    },
+    "date": 1765731780,
+    "reason": "never_set",
+    "revision": 0
+  }
+}

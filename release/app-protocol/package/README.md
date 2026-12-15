@@ -14,7 +14,7 @@ and `@noble/hashes` (used for Look Pack and submission SHA-256 digests). Before
 registry publication, install the reviewed archive locally.
 
 ```sh
-npm install ./atum-platform-app-protocol-0.3.0.tgz
+npm install ./atum-platform-app-protocol-0.4.0.tgz
 ```
 
 After publication, use `npm install @atum-platform/app-protocol`.
@@ -102,3 +102,11 @@ platform internals are never published.
 ## License
 
 Apache-2.0. See `LICENSE` and `NOTICE`.
+
+### 0.4.0
+
+Bot API 1.6 adds ordered `reportBinding`, optional `current_revision_source` on chip revision
+conflicts and a third `BotApiUpdate` variant, `chip_refresh`. Exhaustive consumers need a third
+branch before subscribing. Verify the link before returning 2xx, return 410 when absent and
+503 on uncertainty. Never message or track presence from a hint. Report every link change
+in increasing sequence order. The published vector manifests remain unchanged.

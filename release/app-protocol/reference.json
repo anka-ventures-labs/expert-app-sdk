@@ -1,15 +1,16 @@
 {
   "$comment": "Reviewed contract for the isolated @atum-platform/app-protocol release. Generated once from the reviewed archive and its source; change only through review.",
   "name": "@atum-platform/app-protocol",
-  "version": "0.3.0",
-  "tests": 440,
+  "version": "0.4.0",
+  "sourceCommit": "cfcb6f962b7a0768f29d87cc1d4d572a7f2626dd",
+  "tests": 454,
   "reviewedArchive": {
-    "filename": "atum-platform-app-protocol-0.3.0.tgz",
-    "sha256": "78dd1081d37cd8fd425e5c2359bb9753d87469210a32fe30075658c97e6609af",
-    "integrity": "sha512-mB8ozgYY4Fb51hDEZzG5FE+MN3EJ9lERsmAecX9OvHor1XIzYOkYvRmJAJhYDnCBPgmTC8GUaFmTbDttpo7B3g==",
+    "filename": "atum-platform-app-protocol-0.4.0.tgz",
+    "sha256": "9158ed7921252cbcece853c03e451633b7b7d529648a9c7a8e39fd3eb505e3a7",
+    "integrity": "sha512-Wde5GkPsG4HYyN6bUsyJvUF5+VNT236eKxQYZ0a3ajYw2hnsXgVy2uyEwxKh7Pw4V8WkD/aY6hYy9Z0mxCM0eQ==",
     "manifest": {
       "name": "@atum-platform/app-protocol",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "description": "Atum app protocol: public wire schemas, signed launch and lifecycle verifiers, surface/panel/manage/about/look/submission contracts, the developer intake wire, behavioural vectors and rejection reasons",
       "license": "Apache-2.0",
       "type": "module",
@@ -83,8 +84,8 @@
         "sha256": "d3996510a3fe1f4e1f003ece254d15058c8f14fd84993adb909dd1e01f99f992"
       },
       "README.md": {
-        "size": 6009,
-        "sha256": "4a23fbc0b7ada274d89ae4354382ca48ec773f92831e9b840a7949f34781d113"
+        "size": 6472,
+        "sha256": "a698db0d81db5bfc15236f71ebf14f97926dded70f412f71cf92be5f446ec404"
       },
       "dist/cjs/app-about.d.ts": {
         "size": 2081,
@@ -175,12 +176,12 @@
         "sha256": "896be7a1548ef29403a541108e1eac105e2ab947961a1dd52fdebe1bd32f25a7"
       },
       "dist/cjs/bot-api-chips.d.ts": {
-        "size": 115243,
-        "sha256": "ff69bc219440bc42c2f1af469e657e79ee3fb7b9ebc6bf5e6363939ce94babe1"
+        "size": 115532,
+        "sha256": "7d7203eb6b678df7b5384a480f59c203653ef8c56b86155a76b5fdb63a36ee74"
       },
       "dist/cjs/bot-api-chips.js": {
-        "size": 8908,
-        "sha256": "c6499b7e68e88f1ab63667f50d1d665c226ca53411e2632902b260d4fec13c1c"
+        "size": 9174,
+        "sha256": "504275a056ae32e68a92f5ecceec856853a832fa46b8216a8345f7d87471b3ed"
       },
       "dist/cjs/bot-api-rich.d.ts": {
         "size": 8736,
@@ -191,12 +192,12 @@
         "sha256": "89d3c84ae186fdf362e91a4ac8a075e12ebea58d45bac5c5db511fc3da3d3dc6"
       },
       "dist/cjs/bot-api.d.ts": {
-        "size": 79565,
-        "sha256": "1cb9ccd67d89fbb22ab617a53b2e64c6ec855dd348d5d5503e9a6b743c60b80d"
+        "size": 83587,
+        "sha256": "9970458cada11987ce0333c12f5835ac33cd86146bf1ffc98ab261a8454e9454"
       },
       "dist/cjs/bot-api.js": {
-        "size": 14409,
-        "sha256": "aa52dc1fcba45e3d8c1120b96db44f34c5e91935cacd30f31452019f26b3931e"
+        "size": 16224,
+        "sha256": "6e59168b82947a42233f297009d694046441772f7b841530da9cdb2dbc9c461e"
       },
       "dist/cjs/index.d.ts": {
         "size": 629,
@@ -235,12 +236,12 @@
         "sha256": "30a69585e0a5a689f05d1bae4a5a910ab5db438f0f5678b16672a0c2956100f8"
       },
       "dist/cjs/rejection-reasons.d.ts": {
-        "size": 3527,
-        "sha256": "9b40884809a305324f8b691945670f4ae77951a40e79a4d015a4e243c65ee771"
+        "size": 3600,
+        "sha256": "413a32659586cd5f9c386af6ddd950928306855b58f59995ac5e1850a6c39122"
       },
       "dist/cjs/rejection-reasons.js": {
-        "size": 6307,
-        "sha256": "a05e80e719a223e55e3eb994a301c67e6a0722723d700f76f2b4b4f54f351303"
+        "size": 6407,
+        "sha256": "605d335ebc1d443c857f069cd14f51882aa5e02f61f46e9a1bb02c94759a2b03"
       },
       "dist/cjs/utf16.d.ts": {
         "size": 227,
@@ -339,12 +340,12 @@
         "sha256": "677d12bc94e4d8980165f8b891baea96aaad88e09ce143ba2adb256c376f51d9"
       },
       "dist/esm/bot-api-chips.d.ts": {
-        "size": 115243,
-        "sha256": "ff69bc219440bc42c2f1af469e657e79ee3fb7b9ebc6bf5e6363939ce94babe1"
+        "size": 115532,
+        "sha256": "7d7203eb6b678df7b5384a480f59c203653ef8c56b86155a76b5fdb63a36ee74"
       },
       "dist/esm/bot-api-chips.js": {
-        "size": 7311,
-        "sha256": "e4c68461b7c4934f170c7de5a0f569e9c033998b106874ba6f462f18b10a86c0"
+        "size": 7536,
+        "sha256": "e28584f643ca45c0197d04f4d2053d2419ec3f4153586f9f0b11974ee020c979"
       },
       "dist/esm/bot-api-rich.d.ts": {
         "size": 8736,
@@ -355,12 +356,12 @@
         "sha256": "c1291bff5c61bf19a3d53e1c6bec0d223a9c0a8b78c883ed5af45fcda9978e63"
       },
       "dist/esm/bot-api.d.ts": {
-        "size": 79565,
-        "sha256": "1cb9ccd67d89fbb22ab617a53b2e64c6ec855dd348d5d5503e9a6b743c60b80d"
+        "size": 83587,
+        "sha256": "9970458cada11987ce0333c12f5835ac33cd86146bf1ffc98ab261a8454e9454"
       },
       "dist/esm/bot-api.js": {
-        "size": 11655,
-        "sha256": "4228a4db62b87232d85e7d890cf24bab995b5f884a38ce9d33c77f1f1f304bf1"
+        "size": 13210,
+        "sha256": "37bb4d50db5199b296b2e8a947bd59bcb2a1fdd095e53aba1335b5d5bfb519eb"
       },
       "dist/esm/index.d.ts": {
         "size": 629,
@@ -395,12 +396,12 @@
         "sha256": "a1ade28382950f7b822cd4fc4051ceb70eee107b4818acb72f5c05f6a85b3c1e"
       },
       "dist/esm/rejection-reasons.d.ts": {
-        "size": 3527,
-        "sha256": "9b40884809a305324f8b691945670f4ae77951a40e79a4d015a4e243c65ee771"
+        "size": 3600,
+        "sha256": "413a32659586cd5f9c386af6ddd950928306855b58f59995ac5e1850a6c39122"
       },
       "dist/esm/rejection-reasons.js": {
-        "size": 6013,
-        "sha256": "27533fc536e7b90d8d5d2e37bc60c1903139a6fb5a817c7963752f9cf7e413cb"
+        "size": 6113,
+        "sha256": "34a4164b30f4717392dc2e3e58addb16d3a52c2b847152b4d1bb058931cc67e5"
       },
       "dist/esm/utf16.d.ts": {
         "size": 227,
@@ -474,7 +475,7 @@
   "source": {
     "LICENSE": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
     "NOTICE": "d3996510a3fe1f4e1f003ece254d15058c8f14fd84993adb909dd1e01f99f992",
-    "README.md": "4a23fbc0b7ada274d89ae4354382ca48ec773f92831e9b840a7949f34781d113",
+    "README.md": "a698db0d81db5bfc15236f71ebf14f97926dded70f412f71cf92be5f446ec404",
     "cjs-package.json": "8005a3491db7d92f36ac66369861589f9c47123d3a7c71e643fc2c06168cd45a",
     "src/app-about.ts": "8faaf4b668807db589bd05115b1976baca0147e8dff4ef5b8ad50bf1488dfe48",
     "src/app-glyphs.ts": "dc44403dcb9260ffece93a655942b7b7e0758242256c0b3d2ec2da95042745af",
@@ -487,21 +488,32 @@
     "src/app-submission-v2.ts": "3f5bf014935944d10ac2584221d6b42ff5fa288aec153d852dc5cb69f59d32df",
     "src/app-submission.ts": "d9ab3d996d0c6371be783a8ca821c5961a5bcfe7b0a9d9dc6824016849ee1e8c",
     "src/app-surface.ts": "316f744da8ea13871dfcec3f3f7232a3deed3db8783d2a3a75535b4e3bf25d7e",
-    "src/bot-api-chips.ts": "d19d0c172aba7fcb665da21b451c930bfd5e98e3499a7586a28145dc71193b24",
+    "src/bot-api-chips.ts": "14d786c8a472e22a9243919d731503de474e1d716771a130583c308938934756",
     "src/bot-api-rich.ts": "9916f1574cbd7e24b4e99230354f42195b5961635fbaecf2e0950797f147bd9d",
-    "src/bot-api.ts": "cd83c153401767fad8ef868a303bb4ce2e5e7eaf2ea1573a8f26da5c7587df23",
+    "src/bot-api.ts": "3a87fb443e8736797e99a4454c902100da33ba96262348ef5a19ad411334ba04",
     "src/index.ts": "14d7a17c57c583faddf5e65c60b8aaf64a05e1e3de4037185b82ecb4250156ad",
     "src/lifecycle.ts": "ae6dd19f23a5e42474529471e885b8040268d065d1fec5c603e40ec78c7b82c5",
     "src/look-pack.ts": "454b1345e45ae809a6c724776b6004811df7d02fedbe954bc917df41b5c54f49",
     "src/preserved-json.ts": "44fa7b7f677534f83f6e04c074f2f2b0567928f2935b3f42614cda26a5d8a2d2",
-    "src/rejection-reasons.ts": "2fae202cc91546a7e35d593665d0b82d12cc43260f2cb05fcd217cd4f1ea3cb9",
+    "src/rejection-reasons.ts": "8001925908cc43708dd31e3ab753a00987ee14f92cd6343f0cd351ba160548c1",
     "src/utf16.ts": "c96ed851268d8b0a8275eadb61c3f5af60f0c77749d65b866651be0e70e54813",
     "test/app-submission-v2.test.ts": "28b4bfe3988935fa48079da419fb2dc9670532117624fe83f1c42c70b55abfdb",
     "test/app-submission.test.ts": "93268cfac0f8c125dd6d296f7c3d41110997434d1a8e7a65dfe400901faa99cf",
-    "test/export-allowlist.test.ts": "54e79c84c28eb14a7e1efa68416d743414d2fb04a47c535856c92ce9f6869dce",
+    "test/bot-api-v1.6.test.ts": "d0d5bf63f0e69449fa27c6bbe3a0e8b6eb4ab72d8e1d294d2a14b31034371828",
+    "test/export-allowlist.test.ts": "f6d9e76b47497976356e27fcb0d432f21834543b37201790f0813ff396ec4d76",
+    "test/fixtures/bot-api-v1.6/empty.json": "2008296b37989668e56073b96cb9a76fde662806a47246cf94484774e4670ef7",
+    "test/fixtures/bot-api-v1.6/expired.json": "705a98fbaa7dd9d0c0a2f6446ab4834996b75522f2f6003f5cf84814fdbf336d",
+    "test/fixtures/bot-api-v1.6/never_set.json": "cbb368245bb0c1687da6e62e4c1f9a2211915417234b672b6bc31b0bad2b2a54",
+    "test/fixtures/bot-api-v1.6/reject-identity.json": "4fceeb75f01fcc56a211827e490c1b1c36ad411d050d64de3fc9bd00e779b6f5",
+    "test/fixtures/bot-api-v1.6/reject-mixed.json": "86027338401e2939a62ae944288e438d4a15723537ceb238b9adcb65bd99b234",
+    "test/fixtures/bot-api-v1.6/reject-reason.json": "b63d5ebd61a50f63536ab82a98e11a885f343bdf178bb0927caf9a0dad8ba4f5",
+    "test/fixtures/bot-api-v1.6/reject-zero.json": "a6a7c00ae66bc10031318c2925085a40f3c64d29069c179d8acd66d1124a4991",
+    "test/fixtures/bot-api-v1.6/report-linked.json": "15ae7813676f0eba7423a3285dfdf2275476e417c9254d8f818814a386f266bd",
+    "test/fixtures/bot-api-v1.6/report-reject-revision.json": "745ad15756a27ec62a6833becdf480e72d9571d1c07387cd8b17409cc6df74c3",
+    "test/fixtures/bot-api-v1.6/report-reject-sequence.json": "aeb30b8f601fe358b06a6b12e4f9210bfa796c4e531a7716bfcf7e31a280e377",
     "test/look-pack-dark-tokens.test.ts": "f067f269439b3ab1a50dde39bdea987724f26804ed630ddf7cefaa4302727e46",
     "test/rejection-reasons.test.ts": "046a1a6419f3fa3db7c702eb88b12fa9c73cedf4a02d190693d43542f47729e5",
-    "test/vectors.test.ts": "c04f1c144b91e595e0e82ec428dc9d2d8b60d28482c6aa941b0d94ab14c3635d",
+    "test/vectors.test.ts": "9765572d6a824908dc2858072f1668326563ffb7250641abba24945a7c7c5f33",
     "tsconfig.build.json": "e1292baf34adfa35d86a985f172eb558af69a71f8c2987f0de6a666e253aed36",
     "tsconfig.cjs.json": "d7c77e0100b20252c2a93edbca9622f7eb257cee3426c636c83cbabea53d4874",
     "tsconfig.json": "87d548bbd48d87bf003fb971236f7c44fcb4a6d047f5bccf55eff9d326d1bd4d",
@@ -521,8 +533,8 @@
     "../../tsconfig.base.json": "59ff7063124dd7ef949b8e4e7d0620bac734771132ecfc2136d1182c62b4d8b4"
   },
   "release": {
-    "filename": "atum-platform-app-protocol-0.3.0.tgz",
-    "sha256": "bfe7cf7431426b2c7689e00cc7556cf795a3e5ab039e5fef2cc8cb27671eb2b4",
-    "tarSha256": "872943023e827fdb85cc85765c0721e346d13cfa5a521e8e24a4a68e8bde4eb2"
+    "filename": "atum-platform-app-protocol-0.4.0.tgz",
+    "sha256": "4e97a67408cb919f05f34c4ff49f3414f5fa2e3643852acc963738ef1548c5c4",
+    "tarSha256": "c8a0b3298d47e2190f53d9f5c0a79937b30804d4f38f7fac08029ecf89126d1f"
   }
 }
