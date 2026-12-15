@@ -52,7 +52,7 @@ commit `cfcb6f962b7a0768f29d87cc1d4d572a7f2626dd`:
 | Archive | SHA-256 |
 | --- | --- |
 | Reviewed archive | `9158ed7921252cbcece853c03e451633b7b7d529648a9c7a8e39fd3eb505e3a7` |
-| Release archive (`npm pack`, official Node.js 24.21.0) | `956c60cda7da525911b746e4f785fb0f04c0ae05f5fd37c80c19061fba3d4759` |
+| Release archive (`npm pack`, official Node.js 24.21.0) | `4e97a67408cb919f05f34c4ff49f3414f5fa2e3643852acc963738ef1548c5c4` |
 | Release tar stream (uncompressed) | `c8a0b3298d47e2190f53d9f5c0a79937b30804d4f38f7fac08029ecf89126d1f` |
 
 The 0.4.0 release integrity is
