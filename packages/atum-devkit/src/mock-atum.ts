@@ -375,7 +375,8 @@ export async function startMockAtumPlatform(options: {
   const chatChips = new Map<number, { revision: number; chips: readonly unknown[] }>();
   // Built only from reportBinding. Launch authority (userBindings) is a separate ledger.
   const bindingReports = new Map<number, MockBindingReportState>();
-  const refreshFences = new Set<number>();
+  // Identify the lease itself. An older 2xx must not clear a replacement lease.
+  const refreshFences = new Map<number, symbol>();
   let nextRefreshUpdateId = 910_001;
   const launchesByCode = new Map<string, StoredLaunchRecord>();
   const launchesById = new Map<string, StoredLaunchRecord>();
@@ -1590,20 +1591,30 @@ export async function startMockAtumPlatform(options: {
           chat_id: number | string;
           chips: readonly unknown[];
           expected_revision?: number;
+          expected_binding_revision?: number;
         };
         const chatId = typeof payload.chat_id === "string" ? Number(payload.chat_id) : payload.chat_id;
         const current = chatChips.get(chatId) ?? { revision: 0, chips: [] };
-        if (payload.expected_revision !== undefined && payload.expected_revision !== current.revision) {
+        const binding = bindingReports.get(chatId)?.bindingRevision ?? 0;
+        const bindingMismatch = payload.expected_binding_revision !== undefined && payload.expected_binding_revision !== binding;
+        const unchanged = current.revision > 0 && JSON.stringify(current.chips) === JSON.stringify(payload.chips);
+        const revisionMismatch = payload.expected_revision !== undefined && payload.expected_revision !== current.revision
+          && !(unchanged && current.revision === payload.expected_revision + 1);
+        if (bindingMismatch || revisionMismatch) {
+          // The mock's only chip writer is setChatChips.
+          const attributed = !bindingMismatch && current.revision > 0 && webhookRegistration?.allowedUpdates.includes("chip_refresh");
           finish(record, 409, {
             ok: false,
             error_code: 409,
-            description: "Conflict: revision_mismatch",
-            parameters: { current_revision: current.revision },
+            description: bindingMismatch ? "Conflict: binding_revision_mismatch" : "Conflict: revision_mismatch",
+            parameters: {
+              current_revision: current.revision,
+              current_binding_revision: binding,
+              ...(attributed && { current_revision_source: "set" }),
+            },
           });
           return;
         }
-        const unchanged =
-          current.revision > 0 && JSON.stringify(current.chips) === JSON.stringify(payload.chips);
         const revision = unchanged ? current.revision : current.revision + 1;
         chatChips.set(chatId, { revision, chips: payload.chips });
         const responseEnvelope = { ok: true, result: { revision, unchanged } };
@@ -1746,14 +1757,17 @@ export async function startMockAtumPlatform(options: {
     };
     options.protocol.api.BotApiUpdateSchema.parse(update);
     // Lease-time fence: armed before the attempt, removed only by a committed 2xx.
-    if (!forced) refreshFences.add(chatId);
+    const lease = Symbol();
+    if (!forced) refreshFences.set(chatId, lease);
     let status: number | null;
     try {
       status = await (refreshOptions.deliver ?? postToRegisteredWebhook)(update, registration);
     } catch {
       status = null;
     }
-    if (!forced && status !== null && status >= 200 && status <= 299) refreshFences.delete(chatId);
+    if (refreshFences.get(chatId) === lease && status !== null && status >= 200 && status <= 299) {
+      refreshFences.delete(chatId);
+    }
     return { sent: true, update, status, fenced: refreshFences.has(chatId) };
   }
 

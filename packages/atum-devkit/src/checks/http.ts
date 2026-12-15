@@ -2887,7 +2887,10 @@ async function checkH9(options: HttpChecksOptions): Promise<CheckResult | null> 
   const shown = (status: number | null): string => (status === null ? "no answer" : `HTTP ${status}`);
 
   const assertQuiet = (label: string, mark: number, chatId: number, neverSet: boolean): RecordedBotApiCall[] => {
-    const seen = calls.slice(mark).filter((c) => callChatId(c) === chatId);
+    const seen = calls.slice(mark);
+    if (seen.some((c) => c.method === "setChatChips" && callChatId(c) !== chatId)) {
+      failures.push(`${label}: app published chips to a different chat`);
+    }
     const messages = seen.filter((c) => OUTBOUND_MESSAGING_METHODS.has(c.method));
     if (messages.length > 0) {
       failures.push(
@@ -2906,7 +2909,9 @@ async function checkH9(options: HttpChecksOptions): Promise<CheckResult | null> 
   // 1. A chat the app never linked: 410, never a 2xx, and nothing published.
   const unlinkedMark = calls.length;
   const unlinked = await options.mock.refreshChips(H9_NEVER_LINKED_CHAT_ID, "never_set", { force: true, deliver });
-  if (unlinked.sent && unlinked.status !== 410) {
+  if (!unlinked.sent) {
+    failures.push(`never-linked chat was not probed (${unlinked.skipped})`);
+  } else if (unlinked.status !== 410) {
     failures.push(
       is2xx(unlinked.status)
         ? `never-linked chat was answered ${shown(unlinked.status)}: a 2xx states that the link was verified (expected 410)`
@@ -2993,7 +2998,22 @@ async function checkH9(options: HttpChecksOptions): Promise<CheckResult | null> 
         failures.push(`${step.label}: reportBinding was answered HTTP ${reported.status}${reported.schemaValid ? "" : ` (${reported.schemaError ?? "invalid request"})`}`);
         break;
       }
-      reportSeqs.push((reported.body as { report_seq: number }).report_seq);
+      const seq = (reported.body as { report_seq: number }).report_seq;
+      const current = options.mock.getBindingReport(userId);
+      if (current?.lastReportSeq !== seq || current.lastState !== step.state) {
+        failures.push(`${step.label}: reportBinding did not establish the requested state`);
+        break;
+      }
+      reportSeqs.push(seq);
+      if (step.state === "unlinked") {
+        const afterUnlink = calls.length;
+        const gone = await options.mock.refreshChips(userId, "never_set", { force: true, deliver });
+        if (!gone.sent || gone.status !== 410) failures.push("unlinked chat must answer 410 after unlink");
+        await settle();
+        if (assertQuiet("unlinked chat", afterUnlink, userId, true).some((c) => c.method === "setChatChips")) {
+          failures.push("unlinked chat: app published chips after unlink");
+        }
+      }
     }
     if (reportSeqs.length === allSteps.length) {
       if (!(reportSeqs[0]! < reportSeqs[1]! && reportSeqs[1]! < reportSeqs[2]!)) {
@@ -3038,8 +3058,27 @@ async function checkH9(options: HttpChecksOptions): Promise<CheckResult | null> 
           failures.push(`duplicate update_id was answered ${shown(replayStatus)} (expected 2xx)`);
         }
         await settle();
-        assertQuiet("duplicate update_id", replayMark, userId, true);
+        if (assertQuiet("duplicate update_id", replayMark, userId, true).some((c) => c.method === "setChatChips")) {
+          failures.push("duplicate update_id triggered another chip publish");
+        }
         exercised.push("duplicate update_id harmless");
+
+        const malformedMark = calls.length;
+        const hint = first.update.chip_refresh as Record<string, unknown>;
+        for (const [kind, invalid] of [
+          ["mixed", { ...first.update, update_id: 920_001, message: {
+            message_id: 1, date: hint.date, chat: hint.chat, from: hint.from, text: "Test",
+          } }],
+          ["malformed", { ...first.update, update_id: 920_002, chip_refresh: { ...hint, reason: "unknown" } }],
+        ] as const) {
+          const status = await deliver(invalid);
+          if (status !== 400) failures.push(`${kind} hint was answered ${shown(status)} (expected 400)`);
+        }
+        await settle();
+        if (assertQuiet("invalid hint", malformedMark, userId, true).some((c) => c.method === "setChatChips")) {
+          failures.push("invalid hint triggered a chip publish");
+        }
+        exercised.push("mixed and malformed hints answered 400");
 
         if (options.mock.getChatChips(userId).revision > 0) {
           const expiredMark = calls.length;
@@ -3063,6 +3102,12 @@ async function checkH9(options: HttpChecksOptions): Promise<CheckResult | null> 
       status: "fail",
       summary: `H9 chip_refresh check failed: ${failures[0]}`,
       details: { failures },
+    };
+  }
+  if (!canLink) {
+    return {
+      id: "H9", level: "L2", status: "unavailable",
+      summary: "Cannot exercise a subscribed app's linked hints and report ordering without a lifecycle endpoint.",
     };
   }
   return {

@@ -268,11 +268,16 @@ the person's next message.
 | --- | --- |
 | `expired` | A stored chip passed its `expires_at` |
 | `empty` | The app published an empty list at least 60 minutes ago |
-| `never_set` | The chat is linked and has never received chips. The hint carries revision `0` |
+| `never_set` | The chat has no valid chip revision for the current link and app version, including after invalidation. The hint carries revision `0` |
 
 This is opt-in and needs Bot API 1.6 (`@atum-platform/app-protocol` 0.4.0 and
-`@anka-ventures/expert-atum` 0.4.0). The starter turns it on with
+`@anka-ventures/expert-atum` 0.4.0). The account-linking starter turns it on with
 `ATUM_CHIP_REFRESH_ENABLED=1`.
+
+Disclose that hints can reveal recent chat activity. Opening or focusing a chat,
+reconnecting and bot events can all trigger a read. A hint alone cannot tell
+you which happened. Only a consenting, linked chat is eligible. Atum sends at
+most one hint per chat every ten minutes, or once an hour for `empty`.
 
 1. **Subscribe.** Call `bot.setWebhook(url, { secretToken, allowedUpdates:
    ["message", "chip_refresh"] })` and read the returned `allowedUpdates`. When
@@ -320,10 +325,13 @@ of the three reasons covers.
 
 `atum-app verify` runs `H9` for a subscribed app. It checks a 2xx within 5
 seconds for a chat the app reported as linked, `410` for a chat it never
-linked, no message, no `[]` on `never_set`, a harmless duplicate `update_id`,
+linked and after unlink, `400` for mixed and malformed hints, no message,
+no `[]` on `never_set`, a harmless duplicate `update_id`,
 and a `report_seq` that strictly increases across a link, an unlink and a
 relink. `H9` cannot make the app's lookup fail, so cover the `503` answer with
-a unit test, as the starter does. For an app that does not subscribe, `H9` is
+a unit test, as the starter does. Without a lifecycle endpoint, a subscribed
+app cannot demonstrate the sequence and `H9` is unavailable.
+For an app that does not subscribe, `H9` is
 left out of the report and the CLI prints
 `H9 skipped: app does not subscribe to chip_refresh`.
 

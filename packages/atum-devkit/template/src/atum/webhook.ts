@@ -173,7 +173,9 @@ export function createWebhookRuntime(
   let reportQueue: Promise<void> = Promise.resolve();
   async function sendPendingBindingReports(): Promise<void> {
     if (!store || !config.chipRefreshEnabled) return;
+    const blocked = new Set<number>();
     for (const report of store.pendingBindingReports()) {
+      if (blocked.has(report.userId)) continue;
       const outcome = await botClient.reportBinding({
         userId: report.userId,
         state: report.state,
@@ -186,8 +188,10 @@ export function createWebhookRuntime(
       } else if (outcome.status === "conflict") {
         console.warn(`${APP_NAME}: binding report ${report.reportId} reused a sequence number; dropping it.`);
         store.settleBindingReport(report.reportId);
+      } else {
+        // Don't let a relink overtake an unconfirmed unlink. Other chats can still drain.
+        blocked.add(report.userId);
       }
-      // rejected or unknown: left queued, sent again with the same id and sequence on the next flush.
     }
   }
 

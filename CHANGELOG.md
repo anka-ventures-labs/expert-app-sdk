@@ -15,6 +15,8 @@
     (`--source-commit`), refuses a packed `test/`, `scripts/` or `src/` path, and smoke
     tests the 1.6 schemas in the consumer.
   - `@anka-ventures/expert-atum` 0.4.0:
+    - `setChatChips` exposes optional `currentRevisionSource` (`set` or `dismiss`)
+      for a positive revision mismatch on the expected binding.
     - `readAtumChipRefresh(update)` decodes a hint to `{ updateId, chatId, reason,
       revision }`, or `null` for an unknown reason or a mixed envelope.
       `readAtumChipDismiss` now also returns `null` when `chip_refresh` is present.
@@ -27,6 +29,10 @@
       returns `{ applied, stale, duplicate, bindingRevision, linked, linkConfirmed }`, or
       `conflict` when the sequence number was reused for a different report.
   - `@anka-ventures/expert-atum-devkit` 0.4.0:
+    - Keep each unsettled link transition in order across rapid relinks. A delayed
+      acknowledgement in the mock clears only its own delivery fence. H9 checks
+      `410` after unlink, `400` for invalid hints and zero chip writes on replay.
+      It reports unavailable when a subscriber lacks a lifecycle endpoint.
     - `atum-app init` in registry mode now installs `^0.4.0` of the protocol and the
       adapter. A caret on 0.3.0 would exclude 0.4.0.
     - The mock platform keeps a real `setWebhook` registration (`getWebhookInfo`,

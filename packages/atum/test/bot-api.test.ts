@@ -111,6 +111,22 @@ describe("private Bot API", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
+  it("exposes revision attribution only on a positive same-binding revision mismatch", async () => {
+    const conflict = (source: string, current = 3, binding: number | null = 4, reason = "revision_mismatch") =>
+      setup({ ok: false, error_code: 409, description: `Conflict: ${reason}`,
+        parameters: { current_revision: current, current_revision_source: source,
+          ...(binding !== null && { current_binding_revision: binding }) } }, 409).bot.setChatChips(32, snapshot);
+    for (const source of ["set", "dismiss"]) {
+      expect(await conflict(source)).toEqual({
+        status: "conflict", currentRevision: 3, currentBindingRevision: 4, currentRevisionSource: source,
+      });
+    }
+    for (const result of await Promise.all([conflict("bogus"), conflict("set", 0), conflict("set", 3, null),
+      conflict("set", 3, 5), conflict("set", 3, 4, "binding_revision_mismatch")])) {
+      expect(result).not.toHaveProperty("currentRevisionSource");
+    }
+  });
+
   it("renews typing once per interval, drains an in-flight action, and stops", async () => {
     vi.useFakeTimers();
     const { bot, fetch } = setup({ ok: true, result: true });
@@ -514,6 +530,18 @@ describe("private Bot API", () => {
     expect(readAtumChipRefresh({ ...good, chip_refresh: { ...event, reason: "never_set" } })).toBeNull();
     expect(readAtumChipRefresh({ ...good, chip_refresh: { ...event, reason: "refresh_now" } })).toBeNull();
     expect(readAtumChipRefresh(null)).toBeNull();
+  });
+
+  it("rejects hints outside the strict public identity shape", () => {
+    const good = wireFixture("expired.json");
+    const hint = good.chip_refresh as { chat: object; from: object };
+    for (const invalid of [
+      { ...good, extra: true },
+      { ...good, chip_refresh: { ...hint, room_id: "extra" } },
+      { ...good, chip_refresh: { ...hint, from: { ...hint.from, first_name: "" } } },
+      { ...good, chip_refresh: { ...hint, chat: { ...hint.chat, first_name: "a".repeat(129) } } },
+      { ...good, chip_refresh: { ...hint, from: { ...hint.from, username: "extra" } } },
+    ]) expect(readAtumChipRefresh(invalid)).toBeNull();
   });
 
   it("registers a webhook with one request and returns the canonical granted subscription", async () => {

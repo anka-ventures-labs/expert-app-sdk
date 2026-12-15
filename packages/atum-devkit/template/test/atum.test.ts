@@ -402,6 +402,19 @@ test("chip_refresh answers the status that is true, publishes without messaging,
       assert.equal(store.pendingBindingReports().length, 0);
     });
 
+    // A relink before the queue drains must never erase the intervening unlink.
+    await withRuntime(true, {}, async ({ runtime, store }) => {
+      await runtime.flushBindingReports();
+      const occurredAt = new Date().toISOString();
+      store.disconnectByPairwiseSubject(pairwiseSubject, 2, occurredAt);
+      store.applyClaimRedeemed({
+        pairwiseSubject, linkEpoch: 3, occurredAt, claimId: randomUUID(),
+        installationId: randomUUID(), externalAccountRefHash: "fixture",
+      });
+      await runtime.flushBindingReports();
+      assert.deepEqual(sent("reportBinding").map((call) => call.body.state), ["linked", "unlinked", "linked"]);
+    });
+
     // Every link change is reported once, with a sequence that only increases; stale is final.
     await withRuntime(true, {}, async ({ runtime, store }) => {
       const first = store.pendingBindingReports();

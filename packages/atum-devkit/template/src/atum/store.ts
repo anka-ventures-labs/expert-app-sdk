@@ -73,7 +73,7 @@ export interface PendingClaimRecord {
   readonly createdAt: string;
 }
 
-/** One person's newest link report. An older unsent report is dropped: it could only be answered `stale`. */
+/** One link transition. Keep its identity stable until Atum settles it. */
 export interface BindingReportRecord {
   readonly userId: number;
   readonly state: "linked" | "unlinked";
@@ -99,6 +99,7 @@ interface PersistedStoreSnapshot {
   readonly appliedLifecycleEvents: readonly [string, AppliedLifecycleRecord][];
   readonly pendingClaims: readonly [string, PendingClaimRecord][];
   readonly bindingReports?: readonly [number, BindingReportRecord][];
+  readonly earlierReports?: readonly BindingReportRecord[];
 }
 
 export interface AppStore {
@@ -137,7 +138,7 @@ export interface AppStore {
   recordPendingClaim(record: PendingClaimRecord): void;
   /** Reports not yet settled with Atum, oldest sequence first. */
   pendingBindingReports(): readonly BindingReportRecord[];
-  /** Mark a report settled. Ignored when a newer report replaced it meanwhile. */
+  /** Settle only this report, even if another transition is already queued. */
   settleBindingReport(reportId: string, platformBindingRevision?: number): void;
   /** Report a verified link again when the last settled report is older than `maxAgeMs`. */
   requeueLinkedBindingReport(userId: number, maxAgeMs: number): void;
@@ -180,6 +181,7 @@ export function createAppStore(config: AppConfig): AppStore {
   const appliedLifecycleEvents = new Map<string, AppliedLifecycleRecord>();
   const pendingClaims = new Map<string, PendingClaimRecord>();
   const bindingReports = new Map<number, BindingReportRecord>();
+  const earlierReports = new Map<string, BindingReportRecord>();
   let lastReportSeq = 0;
 
   const storePath = config.storePath;
@@ -194,6 +196,7 @@ export function createAppStore(config: AppConfig): AppStore {
     for (const [k, v] of raw.launchToSessionId ?? []) launchToSessionId.set(k, v);
     for (const [k, v] of raw.appliedLifecycleEvents ?? []) appliedLifecycleEvents.set(k, { ...v });
     for (const [k, v] of raw.pendingClaims ?? []) pendingClaims.set(k, { ...v });
+    for (const report of raw.earlierReports ?? []) earlierReports.set(report.reportId, report);
     for (const [k, v] of raw.bindingReports ?? []) {
       bindingReports.set(k, { ...v });
       lastReportSeq = Math.max(lastReportSeq, v.reportSeq);
@@ -213,6 +216,7 @@ export function createAppStore(config: AppConfig): AppStore {
       appliedLifecycleEvents: [...appliedLifecycleEvents.entries()],
       pendingClaims: [...pendingClaims.entries()],
       bindingReports: [...bindingReports.entries()],
+      earlierReports: [...earlierReports.values()],
     };
     const tmpPath = join(dir, `.atum-store.${process.pid}.${randomBytes(6).toString("hex")}.tmp`);
     writeFileSync(tmpPath, `${JSON.stringify(snapshot, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
@@ -262,9 +266,12 @@ export function createAppStore(config: AppConfig): AppStore {
    * increasing when this in-memory store restarts without `ATUM_STORE_PATH`.
    */
   function queueBindingReport(binding: LocalBinding): void {
-    if (!config.chipRefreshEnabled) return;
     const userId = botUserIdOf(binding);
     if (userId === null) return;
+    const prior = bindingReports.get(userId);
+    if (!config.chipRefreshEnabled && !prior) return;
+    // Skipping an intervening unlink would keep the old chip generation alive.
+    if (prior && !prior.settled) earlierReports.set(prior.reportId, prior);
     lastReportSeq = Math.max(lastReportSeq + 1, Date.now());
     bindingReports.set(userId, {
       userId,
@@ -285,12 +292,16 @@ export function createAppStore(config: AppConfig): AppStore {
   }
 
   function pendingBindingReports(): readonly BindingReportRecord[] {
-    return [...bindingReports.values()]
+    return [...earlierReports.values(), ...bindingReports.values()]
       .filter((report) => !report.settled)
       .sort((a, b) => a.reportSeq - b.reportSeq);
   }
 
   function settleBindingReport(reportId: string, platformBindingRevision?: number): void {
+    if (earlierReports.delete(reportId)) {
+      persistSnapshot();
+      return;
+    }
     for (const report of bindingReports.values()) {
       if (report.reportId !== reportId) continue;
       report.settled = true;

@@ -22,7 +22,6 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runHandoff } from "../src/handoff.js";
 import { isPathInside, resolveAppLocalPackage, resolveAppProtocol } from "../src/protocol.js";
-import { runVerify } from "../src/verify.js";
 
 const repoRoot = resolve(import.meta.dirname, "..", "..", "..");
 const buildBootstrapScript = join(repoRoot, "scripts", "build-devkit-bootstrap.mjs");
@@ -1156,16 +1155,18 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
       // Unsubscribed: H9 is left out of the wire report.
       expect(reportA.checks.some((c) => c.id === "H9")).toBe(false);
 
-      // The same registry-mode install with the chip_refresh subscription on runs H9 and passes it.
-      process.env.ATUM_CHIP_REFRESH_ENABLED = "1";
-      try {
-        const subscribed = await runVerify({ appDir: appModified, writeReport: false });
-        expect(subscribed.report.protocol.mode).toBe("registry");
-        expect(subscribed.checks.find((c) => c.id === "H9")?.status).toBe("pass");
-        expect(subscribed.exitCode).toBe(0);
-      } finally {
-        delete process.env.ATUM_CHIP_REFRESH_ENABLED;
+      // Also exercise the freshly installed registry CLI, without a prior local-pack migration.
+      const fresh = join(workRoot, "freshregistry");
+      await runAsync(devkitBin, ["init", fresh, "--use-registry", "--registry", registry.url], installerDir);
+      await runAsync("npm", ["ci", "--ignore-scripts", "--registry", registry.url], fresh);
+      for (const enabled of ["", "1"]) {
+        await runAsync("npm", ["run", "atum:verify"], fresh, { ...process.env, ATUM_CHIP_REFRESH_ENABLED: enabled });
+        const report = JSON.parse(readFileSync(join(fresh, "atum", "conformance-report.json"), "utf8")) as typeof reportA;
+        expect(report.protocol.mode).toBe("registry");
+        expect(report.partial).toBe(false);
+        expect(report.checks.find((c) => c.id === "H9")?.status).toBe(enabled ? "pass" : undefined);
       }
+      rmSync(fresh, { recursive: true, force: true });
 
       // Clean registry handoff succeeds before tampering
       const regHandoffOk = runHandoff({ appDir: appModified, outDir: join(workRoot, "registry-handoff-ok") });

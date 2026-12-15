@@ -247,6 +247,52 @@ describe("chip_refresh: mock platform, H9 and the starter", () => {
     }
   });
 
+  it("exercises the generated starter's link and refresh tests", () => {
+    execFileSync(process.execPath, ["--test", "--test-name-pattern=chip_refresh", "test/atum.test.ts"], {
+      cwd: baseAppDir, stdio: "inherit",
+    });
+  }, 30_000);
+
+  it("keeps a later failed hint fenced when a superseded delivery completes", async () => {
+    const mock = await startMockAtumPlatform({ protocol: resolveAppProtocol(baseAppDir), botToken });
+    try {
+      const bot = clientFor(mock);
+      await bot.setWebhook(webhookUrl, { secretToken: "fixture", allowedUpdates: ["message", "chip_refresh"] });
+      const link = (reportSeq: number) => bot.reportBinding({
+        userId: 77, reportSeq, reportId: `link-report-0000${reportSeq}`, state: "linked",
+      });
+      await link(1);
+      let accept!: (status: number) => void;
+      const pending = new Promise<number>((resolve) => { accept = resolve; });
+      const older = mock.refreshChips(77, "never_set", { deliver: () => pending });
+      await link(2);
+      expect(await mock.refreshChips(77, "never_set", { deliver: async () => 503 })).toMatchObject({ fenced: true });
+      accept(200);
+      await older;
+      expect(await mock.refreshChips(77, "never_set", { deliver: async () => 200 })).toEqual({ sent: false, skipped: "fenced" });
+    } finally {
+      await mock.close();
+    }
+  });
+
+  it("returns the binding and subscribed set attribution on a chip revision conflict", async () => {
+    const mock = await startMockAtumPlatform({ protocol: resolveAppProtocol(baseAppDir), botToken });
+    try {
+      const bot = clientFor(mock);
+      await bot.setWebhook(webhookUrl, { secretToken: "fixture", allowedUpdates: ["message", "chip_refresh"] });
+      await bot.reportBinding({ userId: 77, reportSeq: 1, reportId: "link-report-00001", state: "linked" });
+      await raw(mock, "setChatChips", { chat_id: 77, chips: [chip] });
+      const publish = (binding: number) => bot.setChatChips(77, { chips: [], expected_revision: 0, expected_binding_revision: binding });
+      expect(await publish(1)).toEqual({ status: "conflict", currentBindingRevision: 1, currentRevision: 1, currentRevisionSource: "set" });
+      expect(await publish(0)).toEqual({ status: "conflict", currentBindingRevision: 1, currentRevision: 1 });
+      expect(mock.calls.at(-1)?.responseBody).toMatchObject({ description: "Conflict: binding_revision_mismatch" });
+      await raw(mock, "deleteWebhook", {});
+      expect(await publish(1)).toEqual({ status: "conflict", currentBindingRevision: 1, currentRevision: 1 });
+    } finally {
+      await mock.close();
+    }
+  });
+
   it("a platform without chip_refresh refuses the subscription and the client registers once more without it", async () => {
     const protocol = resolveAppProtocol(baseAppDir);
     const mock = await startMockAtumPlatform({ protocol, botToken, chipRefreshAvailable: false });
@@ -327,6 +373,7 @@ describe("chip_refresh: mock platform, H9 and the starter", () => {
         "reportBinding sequence strictly increased across link, unlink and relink",
         "linked chat answered 2xx within 5000 ms",
         "duplicate update_id harmless",
+        "mixed and malformed hints answered 400",
       ]);
       expect(res.exitCode).toBe(0);
       expect(res.report.level).toBe("L2");
@@ -338,6 +385,35 @@ describe("chip_refresh: mock platform, H9 and the starter", () => {
       expect(formatVerifySummary(res.report, null)).not.toContain("H9 skipped");
     });
   }, 300_000);
+
+  it.each([
+    ["mixed", "if (!parsedUpdate.success) {", "if (!parsedUpdate.success) { writeJson(res, 200, { ok: true }); return;", /400/],
+    ["repeat", "if (!firstDelivery) return;", "", /duplicate update_id/],
+    ["stale-link", 'if (!binding || binding.state !== "linked") return null;', "if (!binding) return null;", /unlink/],
+  ] as const)("H9 rejects a broken %s handler", async (name, target, replacement, expected) => {
+    await withSubscribedVariant(name, [{ file: "src/atum/webhook.ts", target, replacement }], async (dir) => {
+      const res = await runVerify({ appDir: dir, writeReport: false });
+      const h9 = res.checks.find((check) => check.id === "H9");
+      expect(h9?.status, h9?.summary).toBe("fail");
+      expect(h9?.summary).toMatch(expected);
+      expect(res.exitCode).toBe(1);
+    });
+  }, 300_000);
+
+  it("cannot certify a subscriber with no lifecycle to exercise link ordering", async () => {
+    const targetDir = join(workRoot, "chatonly");
+    runInit({ targetDir, profile: "chat-only", bootstrapDir, slug: "chatonly", origin: "https://chatonly.example.test" });
+    run("npm", ["ci", "--ignore-scripts"], targetDir);
+    const server = join(targetDir, "src/server.ts");
+    writeFileSync(server, readFileSync(server, "utf8")
+      .replace("createWebhookRuntime(config)", "createWebhookRuntime(config, store)")
+      .replace("handle.server.listen(", "await handle.webhook.registerWebhook(); handle.server.listen("));
+    const env = join(targetDir, ".env.test");
+    writeFileSync(env, readFileSync(env, "utf8") + "\nATUM_CHIP_REFRESH_ENABLED=1\n");
+    const result = await runVerify({ appDir: targetDir, writeReport: false });
+    expect(result.checks.find((c) => c.id === "H9")?.status).toBe("unavailable");
+    expect(result.report.partial).toBe(true);
+  }, 120_000);
 
   it("fails H9, and only H9, when a subscribed starter breaks one of the hint obligations", async () => {
     const cases = [

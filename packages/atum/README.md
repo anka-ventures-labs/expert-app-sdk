@@ -117,6 +117,10 @@ spec level remains 1.3. To clear, send an empty chip list with both revisions.
 Persist an accepted revision. On `conflict`, reload the binding and snapshot
 before generating a fresh update. After an unknown outcome, reconcile the
 original snapshot. Keep opaque chip IDs scoped to their originating binding.
+For a positive revision conflict on the same binding, `currentRevisionSource`
+may identify a `set` or a `dismiss`. Only a `set` exactly one revision ahead
+can show progress after a lost response. It does not identify the writer.
+If the source is missing, leave the outcome unresolved.
 Subscribe to both `message` and `chip_dismiss` when enabling dismissal.
 Authenticate the webhook first, then call `readAtumChipDismiss(update)`.
 Deduplicate its update ID and match the current owner, instance and revision
@@ -128,6 +132,10 @@ Chips go stale when one expires, when an empty row gets old, or when a linked
 chat never received any. An app can ask Atum to tell it when that happens, so
 it republishes without waiting for the person's next message. This is opt-in
 and needs two things from the app: a subscription and link reports.
+
+Explain that a hint can reveal recent chat activity. Opening, focusing or
+reconnecting the chat and bot events can all trigger a read. A hint alone
+cannot establish that the person opened the chat.
 
 **1. Subscribe.** Register the webhook with `chip_refresh` in `allowedUpdates`.
 

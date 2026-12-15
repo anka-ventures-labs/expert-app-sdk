@@ -301,6 +301,10 @@ export function readAtumChipRefresh(update: unknown): AtumChipRefresh | null {
   const person = record(from);
   const room = record(chat);
   if (message !== undefined || chip_dismiss !== undefined || !revision(update_id) || update_id === 0
+    || Object.keys(record(update)).length !== 2 || Object.keys(record(chip_refresh)).length !== 5
+    || Object.keys(room).length !== 3 || Object.keys(person).length !== 3
+    || typeof room.first_name !== "string" || !room.first_name.length || room.first_name.length > 128
+    || typeof person.first_name !== "string" || !person.first_name.length || person.first_name.length > 128
     || !revision(room.id) || room.id === 0 || room.id >= 2 ** 52 || room.type !== "private"
     || person.is_bot !== false || person.id !== room.id || !revision(date)
     || typeof reason !== "string" || !CHIP_REFRESH_REASONS.includes(reason)
@@ -418,7 +422,7 @@ export function createAtumBotClient(options: { token: string; fetch?: typeof fet
 
   async function setChatChips(chatId: number, snapshot: AtumChipSnapshot): Promise<
     Result<{ revision: number; unchanged: boolean }> |
-    { status: "conflict"; currentRevision?: number; currentBindingRevision?: number }
+    { status: "conflict"; currentRevision?: number; currentBindingRevision?: number; currentRevisionSource?: "set" | "dismiss" }
   > {
     privateChat(chatId);
     const { chips, expected_revision, expected_binding_revision } = snapshot;
@@ -435,7 +439,12 @@ export function createAtumBotClient(options: { token: string; fetch?: typeof fet
     }
     if (response.http === 409 && response.data.ok === false && response.data.error_code === 409) {
       const params = record(response.data.parameters);
+      const source = params.current_revision_source;
       return { status: "conflict",
+        ...(response.data.description === "Conflict: revision_mismatch"
+          && revision(params.current_revision) && params.current_revision > 0
+          && params.current_binding_revision === expected_binding_revision
+          && (source === "set" || source === "dismiss") && { currentRevisionSource: source }),
         ...(revision(params.current_revision) && { currentRevision: params.current_revision }),
         ...(revision(params.current_binding_revision) && { currentBindingRevision: params.current_binding_revision }) };
     }
