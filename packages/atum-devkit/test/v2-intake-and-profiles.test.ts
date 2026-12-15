@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { deflateSync } from "node:zlib";
+import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runHandoff } from "../src/handoff.js";
 import { runInit } from "../src/init.js";
@@ -729,12 +730,39 @@ describe("Wave C · C1b/C3 v2 pipeline, starter profiles, attestation phases (a)
     const apng = Buffer.concat([valid256.subarray(0, 33), actl, valid256.subarray(33)]);
     expect(validateSubmissionIconBytes(apng, "icon.png", protocol)).toMatch(/icon_animated/u);
     expect(validateSubmissionIconBytes(valid256.subarray(0, -12), "icon.png", protocol)).toMatch(/icon_invalid/u);
+    const badCrc = Buffer.from(valid256);
+    badCrc[30] = 0xff ^ badCrc[30]!;
+    expect(validateSubmissionIconBytes(badCrc, "icon.png", protocol)).toMatch(/CRC/u);
+    const header = valid256.subarray(0, 33);
+    const end = valid256.subarray(-12);
+    expect(parsePngInfo(Buffer.concat([header, end])).ok).toBe(false);
+    const corruptPixels = Buffer.concat([header, makePngChunk("IDAT", Buffer.from("bad")), end]);
+    expect(validateSubmissionIconBytes(corruptPixels, "icon.png", protocol)).toMatch(/icon_invalid/u);
+    for (const format of ["jpeg", "webp"] as const) {
+      const encode = (width: number, height = width) =>
+        sharp(starterIcon).resize(width, height, { fit: "fill" }).toFormat(format).toBuffer();
+      const check = (bytes: Buffer) => validateSubmissionIconBytes(bytes, `icon.${format}`, protocol);
+      const valid = await encode(256);
+      expect(check(valid)).toBeNull();
+      expect(check(await encode(128))).toMatch(/128x128px.*256x256px/u);
+      expect(check(await encode(512, 256))).toMatch(/must be square/u);
+      expect(check(valid.subarray(0, 12))).toMatch(/icon_invalid/u);
+      expect(check(valid.subarray(0, -2))).toMatch(/icon_invalid/u);
+      expect(check(Buffer.concat([valid, Buffer.alloc(1_500_000)]))).toMatch(/source limit/u);
+    }
+    const pixels = Buffer.alloc(256 * 512 * 3);
+    pixels.fill(255, pixels.length / 2);
+    const animated = await sharp(pixels, { raw: { width: 256, height: 512, pageHeight: 256, channels: 3 } })
+      .webp({ delay: [50, 80] }).toBuffer();
+    expect(validateSubmissionIconBytes(animated, "icon.webp", protocol)).toMatch(/icon_animated/u);
     expect(validateSubmissionIconBytes(Buffer.from("not an image"), "icon.png", protocol)).toMatch(/unsupported image format/u);
 
     const goodSvg = Buffer.from(
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64"><circle cx="32" cy="32" r="24" fill="#1D4ED8"/></svg>',
     );
     expect(validateSubmissionIconBytes(goodSvg, "icon.svg", protocol)).toBeNull();
+    const renderedWide = Buffer.from('<svg viewBox="0 0 64 64" width="64px" height="32px"><rect width="64" height="32"/></svg>');
+    expect(validateSubmissionIconBytes(renderedWide, "icon.svg", protocol)).toMatch(/must be square/u);
     const wideSvg = Buffer.from(
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 32" width="64" height="32"><rect width="64" height="32" fill="#1D4ED8"/></svg>',
     );
@@ -743,6 +771,7 @@ describe("Wave C · C1b/C3 v2 pipeline, starter profiles, attestation phases (a)
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><script>alert(1)</script></svg>',
     );
     expect(validateSubmissionIconBytes(unsafeSvg, "icon.svg", protocol)).toMatch(/SVG sanitization/u);
+    expect(validateSubmissionIconBytes(unsafeSvg, "icon.svg")).toMatch(/SVG sanitization/u);
 
     // End-to-end: swapping atum/icon.png to 128x128 fails both `verify` (S10) and `handoff`
     writeFileSync(join(appDir, "atum", "icon.png"), png128);

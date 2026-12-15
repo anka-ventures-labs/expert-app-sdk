@@ -47,5 +47,8 @@
     "build": "tsc -p tsconfig.build.json && node scripts/copy-template.mjs",
     "test": "vitest run test",
     "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "sharp": "0.35.5"
   }
 }

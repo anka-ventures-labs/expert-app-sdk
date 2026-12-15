@@ -19,6 +19,7 @@ if (!existsSync(protocolReferenceSource)) {
 rmSync(templateDest, { recursive: true, force: true });
 mkdirSync(join(packageRoot, "dist"), { recursive: true });
 cpSync(templateSource, templateDest, { recursive: true });
+cpSync(join(packageRoot, "src", "icon-decoder.mjs"), join(packageRoot, "dist", "icon-decoder.mjs"));
 
 // Bundle the reviewed @atum-platform/app-protocol file digest reference into dist/
 // so registry-mode verify & handoff can cryptographically verify installed node_modules bytes

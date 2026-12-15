@@ -1,5 +1,7 @@
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 import { readSafeAtumFile } from "./inputs.js";
 import type { ResolvedProtocolInfo } from "./protocol.js";
@@ -15,6 +17,7 @@ import type { ResolvedProtocolInfo } from "./protocol.js";
 export const APP_ICON_SOURCE_LIMITS = Object.freeze({
   minimumSourceSide: 256,
   recommendedSide: 512,
+  maxEncodedBytes: 131_072,
   maxRasterSide: 4_096,
   maxRasterPixels: 12_000_000,
   maxRasterBytes: 1_500_000,
@@ -64,6 +67,7 @@ export function parsePngInfo(bytes: Uint8Array): ParsedPngInfoResult {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let width: number | null = null;
   let height: number | null = null;
+  let hasImageData = false;
   for (let offset = 8; offset + 12 <= bytes.byteLength;) {
     const type = String.fromCharCode(
       bytes[offset + 4]!,
@@ -89,9 +93,14 @@ export function parsePngInfo(bytes: Uint8Array): ParsedPngInfoResult {
       }
       width = view.getUint32(offset + 8, false);
       height = view.getUint32(offset + 12, false);
+    } else if (type === "IDAT" && length > 0) {
+      hasImageData = true;
     }
     offset = end + 4;
     if (type === "IEND") {
+      if (!hasImageData) {
+        return { ok: false, reason: "icon_invalid", detail: "PNG is missing image data" };
+      }
       if (length !== 0 || offset !== bytes.byteLength) {
         return { ok: false, reason: "icon_invalid", detail: "PNG has trailing bytes or invalid IEND chunk" };
       }
@@ -138,8 +147,8 @@ function sniffIconKind(bytes: Uint8Array): "svg" | "png" | "webp" | "jpeg" | nul
 
 /**
  * Validates app icon source bytes locally against Atum's icon intake rules
- * (format, byte caps, PNG IHDR square/min/max dimensions, APNG/CRC integrity,
- * JPEG EOI terminator, and SVG safety/squareness). Returns null on success or
+ * (format, byte caps, integrity, SVG sanitization, dimensions, animation and
+ * full decode to a size-limited PNG). Returns null on success or
  * an actionable error string on failure.
  */
 export function validateSubmissionIconBytes(
@@ -152,26 +161,28 @@ export function validateSubmissionIconBytes(
   if (!kind) {
     return `${label} has an unsupported image format (accepted types are PNG, JPEG, WebP, and SVG)`;
   }
+  let source = bytes;
+  let density: number | undefined;
   if (kind === "svg") {
     if (bytes.byteLength > APP_ICON_SOURCE_LIMITS.maxVectorRawBytes) {
       return `${label} exceeds the ${APP_ICON_SOURCE_LIMITS.maxVectorRawBytes}-byte SVG source limit`;
     }
-    if (protocol?.api.sanitizeLookPackSvg) {
-      const sanitized = protocol.api.sanitizeLookPackSvg(bytes);
-      if (!sanitized.success) {
-        return `${label} failed SVG sanitization: ${sanitized.detail}`;
-      }
-      if (gzipSync(sanitized.bytes).byteLength > APP_ICON_SOURCE_LIMITS.maxVectorGzipBytes) {
-        return `${label} exceeds the ${APP_ICON_SOURCE_LIMITS.maxVectorGzipBytes}-byte gzipped SVG limit`;
-      }
-      if (sanitized.width !== sanitized.height) {
-        return `${label} SVG viewBox (${sanitized.width}x${sanitized.height}) must be square`;
-      }
+    if (!protocol?.api.sanitizeLookPackSvg) {
+      return `${label} requires app-protocol SVG sanitization`;
     }
-    return null;
-  }
-
-  if (bytes.byteLength > APP_ICON_SOURCE_LIMITS.maxRasterBytes) {
+    const sanitized = protocol.api.sanitizeLookPackSvg(bytes);
+    if (!sanitized.success) {
+      return `${label} failed SVG sanitization: ${sanitized.detail}`;
+    }
+    if (gzipSync(sanitized.bytes).byteLength > APP_ICON_SOURCE_LIMITS.maxVectorGzipBytes) {
+      return `${label} exceeds the ${APP_ICON_SOURCE_LIMITS.maxVectorGzipBytes}-byte gzipped SVG limit`;
+    }
+    if (sanitized.width !== sanitized.height) {
+      return `${label} SVG viewBox (${sanitized.width}x${sanitized.height}) must be square`;
+    }
+    source = sanitized.bytes;
+    density = Math.min(2400, Math.max(1, Math.ceil(72 * APP_ICON_SOURCE_LIMITS.recommendedSide / sanitized.width)));
+  } else if (bytes.byteLength > APP_ICON_SOURCE_LIMITS.maxRasterBytes) {
     return `${label} exceeds the ${APP_ICON_SOURCE_LIMITS.maxRasterBytes}-byte raster source limit`;
   }
 
@@ -180,20 +191,6 @@ export function validateSubmissionIconBytes(
     if (!info.ok) {
       return `${label} is invalid (${info.reason}: ${info.detail})`;
     }
-    if (info.width !== info.height) {
-      return `${label} is ${info.width}x${info.height}px; app icons must be square (512x512px PNG recommended)`;
-    }
-    if (info.width < APP_ICON_SOURCE_LIMITS.minimumSourceSide) {
-      return `${label} is ${info.width}x${info.height}px, below Atum's ${APP_ICON_SOURCE_LIMITS.minimumSourceSide}x${APP_ICON_SOURCE_LIMITS.minimumSourceSide}px minimum (512x512px square PNG recommended)`;
-    }
-    if (
-      info.width > APP_ICON_SOURCE_LIMITS.maxRasterSide ||
-      info.height > APP_ICON_SOURCE_LIMITS.maxRasterSide ||
-      info.width * info.height > APP_ICON_SOURCE_LIMITS.maxRasterPixels
-    ) {
-      return `${label} is ${info.width}x${info.height}px, exceeding Atum's raster dimension/pixel limit (max ${APP_ICON_SOURCE_LIMITS.maxRasterSide}px side and ${APP_ICON_SOURCE_LIMITS.maxRasterPixels} pixels)`;
-    }
-    return null;
   }
 
   if (kind === "jpeg") {
@@ -202,7 +199,16 @@ export function validateSubmissionIconBytes(
     }
   }
 
-  return null;
+  // Assembly and handoff are synchronous APIs. Run Sharp's async decoder in
+  // a bounded child and pass only raster bytes or sanitized SVG on stdin.
+  const decoder = fileURLToPath(new URL("./icon-decoder.mjs", import.meta.url));
+  const result = spawnSync(process.execPath, [decoder, JSON.stringify({ kind, density, limits: APP_ICON_SOURCE_LIMITS })], {
+    input: source, encoding: "utf8", timeout: 30_000, maxBuffer: 16_384,
+  });
+  if (result.status !== 0 || !result.stdout) {
+    return `${label} could not be checked. Verify the devkit's Sharp installation and image limits.`;
+  }
+  return result.stdout === "ok" ? null : `${label} ${result.stdout}`;
 }
 
 export interface AssembledLookAsset {
