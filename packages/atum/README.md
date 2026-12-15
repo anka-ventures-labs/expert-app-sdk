@@ -121,3 +121,84 @@ Subscribe to both `message` and `chip_dismiss` when enabling dismissal.
 Authenticate the webhook first, then call `readAtumChipDismiss(update)`.
 Deduplicate its update ID and match the current owner, instance and revision
 before applying a dismissal.
+
+### Refreshing stale chips (`chip_refresh`)
+
+Chips go stale when one expires, when an empty row gets old, or when a linked
+chat never received any. An app can ask Atum to tell it when that happens, so
+it republishes without waiting for the person's next message. This is opt-in
+and needs two things from the app: a subscription and link reports.
+
+**1. Subscribe.** Register the webhook with `chip_refresh` in `allowedUpdates`.
+
+```ts
+const registered = await bot.setWebhook("https://app.example/atum/webhook", {
+  secretToken: process.env.ATUM_WEBHOOK_SECRET,
+  allowedUpdates: ["message", "chip_refresh"],
+});
+const subscribed = registered.status === "accepted"
+  && registered.value.allowedUpdates.includes("chip_refresh");
+```
+
+`setWebhook` returns the subscription the platform accepted. It is the one
+operation in this client that may send two requests: when the platform answers
+a `chip_refresh` request with exactly HTTP 400 `Bad Request: invalid
+parameters` (the feature is not enabled for your app), the client registers
+once more without `chip_refresh` and every other option unchanged. Check the
+returned `allowedUpdates` to learn which one you got. No other answer is
+retried.
+
+**2. Report every link and unlink.** Atum sends hints only for a chat your app
+reported as linked.
+
+```ts
+const report = await bot.reportBinding({
+  userId, state: "linked", reportId, reportSeq,
+});
+```
+
+`reportSeq` must only ever increase for one person, in the order your own link
+state changed. Take it from a database sequence written in the same
+transaction as the change, and store `reportId` beside it so a retry sends the
+same pair. Report changes the person makes outside Atum as well.
+
+| Result | Meaning | What to do |
+|---|---|---|
+| `applied` | Atum recorded the report | Mark it sent |
+| `duplicate` | Atum already has this exact report | Mark it sent |
+| `stale` | A newer report already won | Mark it sent. Never retry it |
+| `status: "conflict"` | This `reportSeq` was used for a different report | Fix the numbering. Do not retry |
+| `status: "unknown"` | The outcome is uncertain | Retry later with the same `reportId` and `reportSeq` |
+
+**3. Handle the update.** Authenticate the webhook, then call
+`readAtumChipRefresh(update)`. It returns `{ updateId, chatId, reason,
+revision }`, or `null` for anything that is not a well-formed hint. `reason` is
+`expired`, `empty` or `never_set`.
+
+The handler has six obligations:
+
+1. Treat it as a hint. Recompute the chips and call `setChatChips`, or do
+   nothing. Answer fast.
+2. On `never_set`, do not publish an empty list just because there is nothing
+   to show. That clears the chat and removes your own starter chips.
+3. Never send a message, and never record presence or analytics, in response.
+   A hint does not mean the person is there.
+4. Expect one best-effort delivery: no retry, and no ordering against
+   `message` updates.
+5. Answer with the status that is true. A 2xx states that you verified the
+   link.
+
+   | Your situation | Answer |
+   |---|---|
+   | You looked up the chat and hold a link for it | `200` |
+   | You looked up the chat and hold no link | `410` |
+   | The lookup failed, the feature is off in your app, or anything else is uncertain | `503`. Never `200`, never `410` |
+
+   After any answer other than a 2xx, and after a delivery Atum cannot confirm,
+   Atum sends no further hint for that chat until you report `linked` again
+   with a newer `reportSeq`.
+6. Report every link and unlink with `reportBinding`, as in step 2. An app that
+   does not report is never sent hints.
+
+`readAtumChipDismiss` and `readAtumChipRefresh` each return `null` for an
+envelope that carries more than one update kind.

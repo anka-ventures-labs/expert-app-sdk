@@ -8,7 +8,7 @@ import { expect, it } from "vitest";
 
 import * as publicApi from "../src/index.js";
 
-// The complete public surface of @atum-platform/app-protocol 0.3.0 (wire slice 2
+// The complete public surface of @atum-platform/app-protocol 0.4.0 (wire slice 2
 // plus the additive `atum.app-submission/2` contract). Adding a
 // name is a reviewed contract change; platform internals (ingress, webhook and
 // outbound leases, credentials, media, rate limits, admin RPCs, Matrix event
@@ -56,6 +56,11 @@ const VALUES = [
   "BotApiAtumSendPhotoSchema", "BotApiBooleanResponseSchema", "BotApiCapabilitiesResponseSchema",
   "BotApiCapabilitiesResultSchema", "BotApiCardActionSchema", "BotApiCardBadgeSchema",
   "BotApiCardFieldSchema", "BotApiCardSchema", "BotApiChatIdSchema", "BotApiChatSchema",
+  "BotApiChipRefreshSchema",
+  "BotApiChipRefreshUpdateSchema",
+  "BotApiReportBindingRequestSchema",
+  "BotApiReportBindingResultSchema",
+  "BotApiChipRefreshReasonSchema",
   "BotApiChipDismissSchema", "BotApiChipDismissUpdateSchema", "BotApiChipIconSchema",
   "BotApiChipIdSchema", "BotApiChipInstanceIdSchema", "BotApiChipLangSchema", "BotApiChipToneSchema",
   "BotApiDeleteWebhookRequestSchema", "BotApiEmptyRequestSchema", "BotApiErrorSchema",

@@ -21,6 +21,11 @@ export const REQUIRED_L2_PASS_CHECK_IDS = [
   "H1", "H2", "H3", "H4", "H5", "H6", "H7", "H8",
 ] as const;
 
+/** H9 joins the required set only for an app that subscribes to `chip_refresh`. */
+export function requiredL2PassCheckIds(chipRefreshSubscribed: boolean): readonly string[] {
+  return chipRefreshSubscribed ? [...REQUIRED_L2_PASS_CHECK_IDS, "H9"] : REQUIRED_L2_PASS_CHECK_IDS;
+}
+
 export interface ReportFileHash {
   readonly path: string;
   readonly sha256: string;
@@ -343,6 +348,8 @@ export function buildConformanceEvidence(options: {
   readonly runnerIdentity: string;
   readonly submissionValid: boolean;
   readonly mockInteractions: CorrelatedMockInteractions;
+  /** When true, H9 must also be "pass". */
+  readonly chipRefreshSubscribed?: boolean | undefined;
 }): ConformanceEvidence {
   if (!options.protocol.trustedExternal) {
     throw new Error(
@@ -395,7 +402,7 @@ export function buildConformanceEvidence(options: {
     );
   }
   const checkById = new Map(options.report.checks.map((c) => [c.id, c]));
-  for (const requiredId of REQUIRED_L2_PASS_CHECK_IDS) {
+  for (const requiredId of requiredL2PassCheckIds(options.chipRefreshSubscribed === true)) {
     if (checkById.get(requiredId)?.status !== "pass") {
       throw new Error(
         `Refusing --attest: required check ${requiredId} is missing or not "pass".`,

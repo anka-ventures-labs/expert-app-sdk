@@ -102,6 +102,14 @@ describe("bot-api-wire-1 vectors", () => {
 
   it("covers every Bot API method with a successful response", () => {
     const succeeded = new Set(vectors.cases.filter((c) => c.response.status === 200).map((c) => c.request.method));
+    // The frozen wire-1 vector manifest predates v1.6. Exercise the new method
+    // with its portable test-only fixture before comparing the complete surface.
+    const report = JSON.parse(readFileSync(new URL("./fixtures/bot-api-v1.6/report-linked.json", import.meta.url), "utf8"));
+    BotApiMethodRequestSchemas.reportBinding.parse(report);
+    BotApiMethodResponseSchemas.reportBinding.parse({ ok: true, result: {
+      applied: true, duplicate: false, stale: false, binding_revision: 1, linked: true, link_confirmed: true,
+    } });
+    succeeded.add("reportBinding");
     expect([...succeeded].sort()).toEqual([...BotApiSupportedMethodSchema.options].sort());
   });
 

@@ -1,5 +1,10 @@
 import { createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sign, verify } from "node:crypto";
-import { OUTBOUND_REPLY_METHODS, type MockAtumPlatform, type RecordedBotApiCall } from "../mock-atum.js";
+import {
+  OUTBOUND_MESSAGING_METHODS,
+  OUTBOUND_REPLY_METHODS,
+  type MockAtumPlatform,
+  type RecordedBotApiCall,
+} from "../mock-atum.js";
 import {
   buildSameOriginUrl,
   guardedFetch,
@@ -83,6 +88,8 @@ function appProbeFetch(
 export interface HttpChecksRunResult {
   readonly checks: readonly CheckResult[];
   readonly mockInteractions: CorrelatedMockInteractions;
+  /** True when the app registered a `chip_refresh` subscription, which is when H9 runs and is reported. */
+  readonly chipRefreshSubscribed: boolean;
 }
 
 interface LinkLeak {
@@ -2822,6 +2829,256 @@ async function checkH7PostUnlink(
   return { failures, checkedStates };
 }
 
+const CHIP_REFRESH_ACK_BUDGET_MS = 5_000;
+const CHIP_REFRESH_SETTLE_MS = 300;
+const H9_NEVER_LINKED_CHAT_ID = 801_009;
+const H9_LINK_EPOCH = 100;
+
+function callChatId(call: RecordedBotApiCall): number | null {
+  const raw = (call.body as { chat_id?: number | string } | null | undefined)?.chat_id;
+  if (typeof raw === "number") return raw;
+  return typeof raw === "string" && raw !== "" && Number.isFinite(Number(raw)) ? Number(raw) : null;
+}
+
+/**
+ * H9: the stale-chip hint. Runs only for an app whose `setWebhook` registration
+ * subscribed to `chip_refresh`; returns `null` otherwise, and the check is then
+ * left out of the report. The lookup-failure answer (503) cannot be forced from
+ * outside the app, so it is not exercised here.
+ */
+async function checkH9(options: HttpChecksOptions): Promise<CheckResult | null> {
+  const registration = options.mock.webhookRegistration;
+  if (!registration || !registration.allowedUpdates.includes("chip_refresh")) return null;
+
+  const failures: string[] = [];
+  const calls = options.mock.calls;
+  let webhookPath = "/atum/webhook";
+  try {
+    const registered = new URL(registration.url);
+    webhookPath = `${registered.pathname}${registered.search}`;
+    const declaredOrigin = options.surface?.declared_origin;
+    if (declaredOrigin && registered.origin !== new URL(declaredOrigin).origin) {
+      failures.push(`registered webhook URL ${registration.url} is not on the declared origin ${declaredOrigin}`);
+    }
+  } catch {
+    failures.push(`registered webhook URL is not a valid URL: ${registration.url}`);
+  }
+
+  // Deliver with the secret the app registered, on the path it registered.
+  const deliver = async (update: Record<string, unknown>): Promise<number | null> => {
+    try {
+      const res = await appProbeFetch(options, webhookPath, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Telegram-Bot-Api-Secret-Token": registration.secretToken,
+        },
+        body: JSON.stringify(update),
+        timeoutMs: CHIP_REFRESH_ACK_BUDGET_MS,
+      });
+      await res.text();
+      return res.status;
+    } catch {
+      return null;
+    }
+  };
+  const settle = (): Promise<void> => new Promise((r) => setTimeout(r, CHIP_REFRESH_SETTLE_MS));
+  const is2xx = (status: number | null): boolean => status !== null && status >= 200 && status <= 299;
+  const shown = (status: number | null): string => (status === null ? "no answer" : `HTTP ${status}`);
+
+  const assertQuiet = (label: string, mark: number, chatId: number, neverSet: boolean): RecordedBotApiCall[] => {
+    const seen = calls.slice(mark).filter((c) => callChatId(c) === chatId);
+    const messages = seen.filter((c) => OUTBOUND_MESSAGING_METHODS.has(c.method));
+    if (messages.length > 0) {
+      failures.push(
+        `${label}: app called ${[...new Set(messages.map((c) => c.method))].join(", ")} in response to chip_refresh (a hint must never send a message)`,
+      );
+    }
+    const emptied = seen.some(
+      (c) => c.method === "setChatChips" && (c.body as { chips?: unknown[] } | null)?.chips?.length === 0,
+    );
+    if (neverSet && emptied) {
+      failures.push(`${label}: app published an empty chip list on never_set (that clears the chat's starter chips)`);
+    }
+    return seen;
+  };
+
+  // 1. A chat the app never linked: 410, never a 2xx, and nothing published.
+  const unlinkedMark = calls.length;
+  const unlinked = await options.mock.refreshChips(H9_NEVER_LINKED_CHAT_ID, "never_set", { force: true, deliver });
+  if (unlinked.sent && unlinked.status !== 410) {
+    failures.push(
+      is2xx(unlinked.status)
+        ? `never-linked chat was answered ${shown(unlinked.status)}: a 2xx states that the link was verified (expected 410)`
+        : `never-linked chat was answered ${shown(unlinked.status)} (expected 410)`,
+    );
+  }
+  await settle();
+  if (assertQuiet("never-linked chat", unlinkedMark, H9_NEVER_LINKED_CHAT_ID, true).some((c) => c.method === "setChatChips")) {
+    failures.push("never-linked chat: app published chips for a chat it holds no link for");
+  }
+
+  const canLink =
+    options.endpointProfile !== "chat_only" &&
+    Boolean(options.surface) &&
+    options.protocol.supportsL2 &&
+    Boolean(options.protocol.api.parseLifecycleV2Envelope);
+  const exercised = ["never-linked chat answered 410"];
+
+  if (canLink && options.surface) {
+    const userId = options.context.secondaryUserId;
+    const lifecyclePath = options.lifecyclePath ?? "/atum/lifecycle";
+    const reportSeqs: number[] = [];
+
+    // 2. A link, an unlink and a relink must each be reported, in order. The link is the one the app
+    //    already reported (at startup or during H8); when it reported none, a signed claim drives one.
+    //    The unlink and the relink are always driven here by signed lifecycle events.
+    const reportedLink = calls
+      .filter((c) => {
+        const body = c.body as { user_id?: number; state?: string } | null;
+        return c.method === "reportBinding" && c.status === 200 && body?.user_id === userId && body.state === "linked";
+      })
+      .at(-1);
+    const alreadyLinked = options.mock.getBindingReport(userId)?.linked === true && reportedLink !== undefined;
+    if (alreadyLinked) reportSeqs.push((reportedLink.body as { report_seq: number }).report_seq);
+    const allSteps = [
+      { label: "link", operation: "claim.redeemed", state: "linked", linkEpoch: H9_LINK_EPOCH },
+      { label: "unlink", operation: "link.unlinked", state: "unlinked", linkEpoch: H9_LINK_EPOCH + 1 },
+      { label: "relink", operation: "claim.redeemed", state: "linked", linkEpoch: H9_LINK_EPOCH + 2 },
+    ] as const;
+    const steps = alreadyLinked ? allSteps.slice(1) : allSteps;
+    for (const step of steps) {
+      const mark = calls.length;
+      const envelope = options.mock.signLifecycleV2({
+        appId: options.context.appId,
+        appVersionId: options.context.appVersionId,
+        audience: options.surface.declared_origin,
+        pairwiseSubject: options.context.secondaryPairwiseSubject,
+        operation: step.operation,
+        linkEpoch: step.linkEpoch,
+      });
+      const res = await appProbeFetch(options, lifecyclePath, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(options.lifecycleBearer ? { Authorization: `Bearer ${options.lifecycleBearer}` } : {}),
+        },
+        body: JSON.stringify(envelope),
+      });
+      await res.text();
+      if (res.status < 200 || res.status > 299) {
+        failures.push(`${step.label}: lifecycle event was answered HTTP ${res.status}`);
+        break;
+      }
+      let reported: RecordedBotApiCall;
+      try {
+        reported = await options.mock.waitForMatchingCall(
+          (c) => {
+            const body = c.body as { user_id?: number; state?: string } | null;
+            return (
+              c.method === "reportBinding" &&
+              c.status !== undefined &&
+              body?.user_id === userId &&
+              body.state === step.state &&
+              calls.indexOf(c) >= mark
+            );
+          },
+          `reportBinding ${step.state} after ${step.label}`,
+        );
+      } catch {
+        failures.push(`${step.label}: app did not call reportBinding with state "${step.state}" (every link and unlink must be reported)`);
+        break;
+      }
+      if (reported.status !== 200) {
+        failures.push(`${step.label}: reportBinding was answered HTTP ${reported.status}${reported.schemaValid ? "" : ` (${reported.schemaError ?? "invalid request"})`}`);
+        break;
+      }
+      reportSeqs.push((reported.body as { report_seq: number }).report_seq);
+    }
+    if (reportSeqs.length === allSteps.length) {
+      if (!(reportSeqs[0]! < reportSeqs[1]! && reportSeqs[1]! < reportSeqs[2]!)) {
+        failures.push(`report_seq did not strictly increase across link, unlink and relink (${reportSeqs.join(", ")})`);
+      }
+      exercised.push("reportBinding sequence strictly increased across link, unlink and relink");
+    }
+    const everyReport = calls.filter(
+      (c) => c.method === "reportBinding" && (c.body as { user_id?: number } | null)?.user_id === userId,
+    );
+    for (let i = 1; i < everyReport.length; i += 1) {
+      const prev = everyReport[i - 1]!.body as { report_seq: number; report_id: string };
+      const next = everyReport[i]!.body as { report_seq: number; report_id: string };
+      if (next.report_seq < prev.report_seq || (next.report_seq === prev.report_seq && next.report_id !== prev.report_id)) {
+        failures.push(`reportBinding went backwards or reused a sequence (${prev.report_seq} then ${next.report_seq})`);
+        break;
+      }
+    }
+
+    // 3. The chat the app reported as linked: 2xx within the budget, no message, no empty publish.
+    const ledger = options.mock.getBindingReport(userId);
+    if (failures.length === 0 && (!ledger || !ledger.linked || !ledger.linkConfirmed)) {
+      failures.push("after the relink the platform does not hold a confirmed link for the chat");
+    }
+    if (failures.length === 0) {
+      const firstMark = calls.length;
+      const first = await options.mock.refreshChips(userId, "never_set", { deliver });
+      if (!first.sent) {
+        failures.push(`platform would not hint the linked chat (${first.skipped})`);
+      } else {
+        if (!is2xx(first.status)) {
+          failures.push(`linked chat (never_set) was answered ${shown(first.status)} (expected 2xx within ${CHIP_REFRESH_ACK_BUDGET_MS} ms)`);
+        }
+        await settle();
+        assertQuiet("linked chat (never_set)", firstMark, userId, true);
+        exercised.push(`linked chat answered 2xx within ${CHIP_REFRESH_ACK_BUDGET_MS} ms`);
+
+        // The same bytes again: acknowledged, and still no message.
+        const replayMark = calls.length;
+        const replayStatus = await deliver(first.update);
+        if (!is2xx(replayStatus)) {
+          failures.push(`duplicate update_id was answered ${shown(replayStatus)} (expected 2xx)`);
+        }
+        await settle();
+        assertQuiet("duplicate update_id", replayMark, userId, true);
+        exercised.push("duplicate update_id harmless");
+
+        if (options.mock.getChatChips(userId).revision > 0) {
+          const expiredMark = calls.length;
+          const expired = await options.mock.refreshChips(userId, "expired", { deliver });
+          if (!expired.sent || !is2xx(expired.status)) {
+            failures.push(
+              `linked chat (expired) was answered ${expired.sent ? shown(expired.status) : `nothing (${expired.skipped})`} (expected 2xx)`,
+            );
+          }
+          await settle();
+          assertQuiet("linked chat (expired)", expiredMark, userId, false);
+        }
+      }
+    }
+  }
+
+  if (failures.length > 0) {
+    return {
+      id: "H9",
+      level: "L2",
+      status: "fail",
+      summary: `H9 chip_refresh check failed: ${failures[0]}`,
+      details: { failures },
+    };
+  }
+  return {
+    id: "H9",
+    level: "L2",
+    status: "pass",
+    summary: `chip_refresh verified on ${webhookPath}: ${exercised.join("; ")}; no messaging method called; no empty publish on never_set. The lookup-failure answer (503) cannot be forced from outside the app: cover it with a unit test.`,
+    details: {
+      webhook_path: webhookPath,
+      allowed_updates: registration.allowedUpdates,
+      exercised,
+      not_exercised: ["lookup_failure_503"],
+    },
+  };
+}
+
 export async function runHttpChecks(options: HttpChecksOptions): Promise<HttpChecksRunResult> {
   if (options.endpointProfile === "chat_only" && !options.surface && !options.launch) {
     const h6Out = await checkH6(options);
@@ -2849,7 +3106,9 @@ export async function runHttpChecks(options: HttpChecksOptions): Promise<HttpChe
       status: "pass",
       summary,
     });
+    const h9ChatOnly = await checkH9(options);
     return {
+      chipRefreshSubscribed: h9ChatOnly !== null,
       checks: [
         chatPass("H1", "Chat-only profile has no embedded panel launch path."),
         chatPass("H2", "Chat-only profile has no embedded panel launch path."),
@@ -2859,6 +3118,7 @@ export async function runHttpChecks(options: HttpChecksOptions): Promise<HttpChe
         h6Out.result,
         chatPass("H7", "Chat-only profile has no manage pages."),
         h8ChatOnly,
+        ...(h9ChatOnly ? [h9ChatOnly] : []),
       ],
       mockInteractions: {
         launchRedeems: 0,
@@ -2910,8 +3170,12 @@ export async function runHttpChecks(options: HttpChecksOptions): Promise<HttpChe
           details: { checked_states: h7States },
         };
 
+  // 7. Run H9 last, and only for an app that subscribed to chip_refresh. It relinks the secondary user.
+  const h9 = await checkH9(options);
+
   return {
-    checks: [h1.result, h2, h3, h4, h5, h6Out.result, h7, h8Out.result],
+    chipRefreshSubscribed: h9 !== null,
+    checks: [h1.result, h2, h3, h4, h5, h6Out.result, h7, h8Out.result, ...(h9 ? [h9] : [])],
     mockInteractions: {
       launchRedeems: h1.correlatedRedeems,
       launchAuthorizes: h1.correlatedAuthorizes,

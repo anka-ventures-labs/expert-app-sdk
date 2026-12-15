@@ -54,23 +54,23 @@ export const BotApiChipIconSchema = z.enum(APP_PANEL_GLYPHS);
  * reviewed route chip shows and is never echoed to clients.
  */
 export const BotApiChipLangSchema = z.string().regex(/^[a-z]{2,3}$/u);
-export const BotApiAllowedUpdateKindSchema = z.enum(["message", "chip_dismiss"]);
+export const BotApiAllowedUpdateKindSchema = z.enum(["message", "chip_dismiss", "chip_refresh"]);
+export const BotApiChipRefreshReasonSchema = z.enum(["expired", "empty", "never_set"]);
 /**
  * `getCapabilities` feature names. `html_full` (wider Matrix HTML subset in
  * `parse_mode: "HTML"`) and `link_preview_default` (Telegram first-link
  * preview default) are advertised only while their Shell flags are on.
  */
-export const BotApiFeatureNameSchema = z.enum(["rich", "chat_chips", "html_full", "link_preview_default"]);
+export const BotApiFeatureNameSchema = z.enum(["rich", "chat_chips", "html_full", "link_preview_default", "chip_refresh"]);
 
 /**
  * Explicit webhook update subscription.
- * Always includes `"message"`, canonicalized to `["message"]` or
- * `["message", "chip_dismiss"]` so message-only consumers stay byte-identical.
+ * Always includes message. Optional kinds follow enum order.
  */
 export const BotApiAllowedUpdatesSchema = z
   .array(BotApiAllowedUpdateKindSchema)
   .min(1)
-  .max(2)
+  .max(3)
   .superRefine((values, ctx) => {
     if (new Set(values).size !== values.length) {
       ctx.addIssue({ code: "custom", message: "allowed_updates must be unique" });
@@ -79,8 +79,13 @@ export const BotApiAllowedUpdatesSchema = z
       ctx.addIssue({ code: "custom", message: "allowed_updates must include message" });
     }
   })
-  .transform((values): ["message"] | ["message", "chip_dismiss"] =>
-    values.includes("chip_dismiss") ? ["message", "chip_dismiss"] : ["message"]);
+  .transform((values): ["message"] | ["message", "chip_dismiss"] | ["message", "chip_refresh"]
+    | ["message", "chip_dismiss", "chip_refresh"] => {
+    if (values.includes("chip_refresh")) {
+      return values.includes("chip_dismiss") ? ["message", "chip_dismiss", "chip_refresh"] : ["message", "chip_refresh"];
+    }
+    return values.includes("chip_dismiss") ? ["message", "chip_dismiss"] : ["message"];
+  });
 
 const chipInputBase = {
   id: BotApiChipIdSchema,

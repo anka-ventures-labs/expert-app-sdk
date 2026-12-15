@@ -28,5 +28,7 @@ ATUM_CLAIM_TRANSPORT_URL=
 # Operator-declared open route and bot transport mode for static conformance checks (S5/S9).
 ATUM_OPEN_ROUTE_ID=chat
 ATUM_BOT_TRANSPORT_MODE=bot_api
+# Opt-in stale-chip refresh: set to 1 to subscribe to chip_refresh hints and report every link change.
+ATUM_CHIP_REFRESH_ENABLED=
 # Deployed revision identifier reported on /healthz (and X-Atum-App-Revision) for attestation.
 ATUM_APP_REVISION=

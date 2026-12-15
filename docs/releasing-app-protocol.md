@@ -25,12 +25,16 @@ This repository keeps that source unchanged, isolated from the SDK workspaces.
   `repository`. That field is added because npm trusted publishing requires
   `repository.url` to match the publishing GitHub repository exactly. In CI it
   must name `GITHUB_REPOSITORY`.
-- All 440 tests pass. The build and typecheck use the reviewed direct
+- All 454 tests pass, counted in the isolated run inside
+  `release/app-protocol/package`. The build and typecheck use the reviewed direct
   versions: Zod 4.6.6, `@noble/hashes` 1.8.0, TypeScript 5.9.3, Vitest 4.0.3
   and `@types/node` 24.10.0. The transitive versions match the reviewed build.
 - The archive from `npm pack` holds exactly the reviewed files. Every file
   except `package.json` is byte-identical to the reviewed archive, and the
-  manifest differs only by `repository`.
+  manifest differs only by `repository`. No `test/`, `scripts/` or `src/` path
+  is packed: test fixtures stay in this repository and are never published.
+- `reference.json` names the platform commit the source was exported from in
+  `sourceCommit`.
 - The archive digest matches `release.sha256`, and the uncompressed tar digest
   matches `release.tarSha256`.
 - A new consumer outside the repository installs the archive and gets
@@ -42,7 +46,26 @@ This repository keeps that source unchanged, isolated from the SDK workspaces.
   `app-intake-v1.json`) plus `chat.tokens_dark` through ESM and CommonJS, and
   typechecks with `nodenext` (ESM and CommonJS) and `bundler` resolution.
 
-The reviewed and release digests for 0.3.0 (current):
+The reviewed and release digests for 0.4.0 (current), exported from platform
+commit `cfcb6f962b7a0768f29d87cc1d4d572a7f2626dd`:
+
+| Archive | SHA-256 |
+| --- | --- |
+| Reviewed archive | `9158ed7921252cbcece853c03e451633b7b7d529648a9c7a8e39fd3eb505e3a7` |
+| Release archive (`npm pack`, official Node.js 24.21.0) | `956c60cda7da525911b746e4f785fb0f04c0ae05f5fd37c80c19061fba3d4759` |
+| Release tar stream (uncompressed) | `c8a0b3298d47e2190f53d9f5c0a79937b30804d4f38f7fac08029ecf89126d1f` |
+
+The 0.4.0 release integrity is
+`sha512-uLlXHsc4/Z3W9NN0tPvz9/Iw1AIm85PDRwPWTBBHlxHdASpYrrIdAATxyTzNx4M2uIiXlkPCIcoSrJFV7IG2hA==`.
+
+0.4.0 adds the Bot API 1.6 `chip_refresh` update and the `reportBinding`
+method. Its pinned wire fixtures live in
+`release/app-protocol/package/test/fixtures/bot-api-v1.6/`. The exported tests
+read them from there, `reference.json` hashes each one, and none is packed.
+`vectors/manifest.json` keeps `package_version` `0.3.0` because no shipped
+vector changed.
+
+Historical reviewed and release digests for 0.3.0:
 
 | Archive | SHA-256 |
 | --- | --- |
@@ -199,10 +222,18 @@ For a new version:
 1. Export the newly reviewed package source unchanged into
    `release/app-protocol/package/`. Keep the manifest equal to the reviewed
    packed manifest plus `repository`, and regenerate the lockfile.
-2. Run `node release/app-protocol/verify.mjs --record-reviewed-archive FILE.tgz`
-   against the newly reviewed archive.
-3. Update `tests` if the count changed. Run `verify.mjs` with Node.js 24.21.0
-   and record the printed `release.sha256` and `release.tarSha256`.
+   One test file is kept as this repository's portable variant and is not
+   overwritten: `test/look-pack-dark-tokens.test.ts` uses an inline synthetic
+   pack, because the platform's copy reads a fixture from the platform's
+   `spec/` tree, which does not exist here. The platform's `scripts/` directory
+   is not exported.
+2. Run `node release/app-protocol/verify.mjs --record-reviewed-archive FILE.tgz
+   --source-commit SHA` against the newly reviewed archive, where `SHA` is the
+   40-character platform commit the source came from.
+3. Set `tests` to the count from `npm test` run inside
+   `release/app-protocol/package`, not from the platform workspace run. Run
+   `verify.mjs` with Node.js 24.21.0 and record the printed `release.sha256`
+   and `release.tarSha256`.
 
 Review that change like any other release change.
 

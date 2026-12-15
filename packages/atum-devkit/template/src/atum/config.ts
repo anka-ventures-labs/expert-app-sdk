@@ -57,6 +57,8 @@ export interface AppConfig {
   readonly sessionRouteIds: readonly string[];
   readonly sessionTtlMs: number;
   readonly allowInsecureLoopbackCookie: boolean;
+  /** Opt-in: subscribe to `chip_refresh` hints and report every link change. */
+  readonly chipRefreshEnabled: boolean;
   readonly routePaths: ReadonlyMap<string, string>;
   readonly launchKeys: ReadonlyMap<string, string>;
   readonly lifecycleKeys: ReadonlyMap<string, string>;
@@ -342,6 +344,9 @@ export function loadConfig(
     env.ATUM_ALLOW_INSECURE_LOOPBACK_COOKIE === "1" ||
     env.ATUM_ALLOW_INSECURE_LOOPBACK_COOKIE === "true";
 
+  const chipRefreshEnabled =
+    env.ATUM_CHIP_REFRESH_ENABLED === "1" || env.ATUM_CHIP_REFRESH_ENABLED === "true";
+
   return {
     appDir,
     port,
@@ -372,6 +377,7 @@ export function loadConfig(
     sessionRouteIds: declared.sessionRouteIds,
     sessionTtlMs,
     allowInsecureLoopbackCookie,
+    chipRefreshEnabled,
     routePaths: declared.routePaths,
     launchKeys: parseKeyRing(env.ATUM_LAUNCH_PUBLIC_KEYS_JSON),
     lifecycleKeys: parseKeyRing(env.ATUM_LIFECYCLE_PUBLIC_KEYS_JSON),

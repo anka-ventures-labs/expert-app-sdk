@@ -35,7 +35,7 @@ export function createAppServer(
   const launch = config.launchPath ? createLaunchRuntime(config, store, launchOptions) : null;
   const lifecycle = isAccountLinking && config.lifecyclePath ? createLifecycleRuntime(config, store) : null;
   const link = isAccountLinking && config.authorizePath ? createLinkRuntime(config, store, resolveAccount) : null;
-  const webhook = createWebhookRuntime(config);
+  const webhook = createWebhookRuntime(config, store);
   const returnPathSet = new Set(config.returnPaths);
 
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -69,7 +69,8 @@ export function createAppServer(
     }
 
     if (lifecycle && config.lifecyclePath && pathname === config.lifecyclePath) {
-      void lifecycle.handle(req, res);
+      // A link change queues its report in the store; send it once the receipt is written.
+      void lifecycle.handle(req, res).then(() => webhook.flushBindingReports());
       return;
     }
 
@@ -141,6 +142,9 @@ const APP_NAME = "{{APP_NAME}}";
 
 if (isEntrypoint) {
   const handle = createAppServer(loadConfig());
+  // Both are no-ops unless ATUM_CHIP_REFRESH_ENABLED is on.
+  await handle.webhook.registerWebhook();
+  void handle.webhook.flushBindingReports();
   handle.server.listen(handle.config.port, "127.0.0.1", () => {
     const address = handle.server.address();
     const boundPort = typeof address === "object" && address ? address.port : handle.config.port;

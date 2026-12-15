@@ -8,10 +8,11 @@ Both adapters can call the app's existing turn executor after admission.
 
 ## Quickstart with `@anka-ventures/expert-atum-devkit`
 
-`@anka-ventures/expert-atum-devkit` ships with `@atum-platform/app-protocol@0.3.0`
+`@anka-ventures/expert-atum-devkit` ships with `@atum-platform/app-protocol@0.4.0`
 support for `atum.app-submission/2` (and backwards-compatible `/1`), both
 `account-linking` and `chat-only` starter profiles, full Level 2 local conformance
-(`S1`–`S10`, `H1`–`H8`), bearer-authenticated lifecycle v2 with exact receipts,
+(`S1`–`S10`, `H1`–`H8`, and `H9` for apps that subscribe to `chip_refresh`),
+bearer-authenticated lifecycle v2 with exact receipts,
 restart-safe persistence, `atum-app handoff`, `atum-app submit` / `verify-domain` /
 `status`, and two-phase attestation (`--attest-local --bundle` and `--live-probe`).
 
@@ -22,7 +23,7 @@ node scripts/build-devkit-bootstrap.mjs --out /tmp/atum-bootstrap --local-pack
 # 2. Outside the SDK checkout, install the packed devkit and scaffold a /2 app
 mkdir -p /tmp/installer && cd /tmp/installer
 npm init -y
-npm install --ignore-scripts /tmp/atum-bootstrap/anka-ventures-expert-atum-devkit-0.3.0.tgz
+npm install --ignore-scripts /tmp/atum-bootstrap/anka-ventures-expert-atum-devkit-0.4.0.tgz
 npx atum-app init /tmp/myatumapp --bootstrap-dir /tmp/atum-bootstrap --profile account-linking
 # (or --profile chat-only for a chat-only bot with no account-linking endpoints)
 
@@ -58,7 +59,8 @@ remove only unmodified devkit-owned tarballs listed in `vendor/atum/OWNED.json`.
 
 ### What the harness does not prove
 
-`atum-app verify` checks the app's side of each contract (`S1`–`S10` and `H1`–`H8`).
+`atum-app verify` checks the app's side of each contract (`S1`–`S10` and `H1`–`H8`,
+plus `H9` when the app subscribes to `chip_refresh`).
 It does **not** prove the platform's catalog or manifest projection, rendered
 worst-pixel look contrast (`S11`, `platform_side`), or live device acceptance.
 
@@ -255,6 +257,75 @@ immediately before dispatch. Serialize unlink or account switches with the
 host's outstanding claims. After a disconnect, recover the saved reply and
 delivery record. An accepted bot message establishes provider acceptance.
 Keep the specialist turn receipt in its own store or key namespace.
+
+### Refreshing stale chips
+
+Chips set with `setChatChips` go stale in three ways. Atum can tell a
+subscribed app when that happens, so the app republishes without waiting for
+the person's next message.
+
+| `reason` | What happened |
+| --- | --- |
+| `expired` | A stored chip passed its `expires_at` |
+| `empty` | The app published an empty list at least 60 minutes ago |
+| `never_set` | The chat is linked and has never received chips. The hint carries revision `0` |
+
+This is opt-in and needs Bot API 1.6 (`@atum-platform/app-protocol` 0.4.0 and
+`@anka-ventures/expert-atum` 0.4.0). The starter turns it on with
+`ATUM_CHIP_REFRESH_ENABLED=1`.
+
+1. **Subscribe.** Call `bot.setWebhook(url, { secretToken, allowedUpdates:
+   ["message", "chip_refresh"] })` and read the returned `allowedUpdates`. When
+   the feature is not enabled for the app, the adapter registers once more
+   without `chip_refresh` and returns the smaller list.
+2. **Report every link and unlink.** Call `bot.reportBinding({ userId, state,
+   reportId, reportSeq })` for each change, including changes the person makes
+   outside Atum. `reportSeq` must only ever increase per person: take it from a
+   database sequence written in the same transaction as the change, and retry
+   with the same `reportId` and `reportSeq`. An answer of `stale` means a newer
+   report already won and must not be retried. Atum sends hints only for a chat
+   the app reported as linked.
+3. **Handle the update** with `readAtumChipRefresh(update)`, before any code
+   that assumes an update is a `message` or a `chip_dismiss`.
+
+The handler has six obligations:
+
+1. Treat the update as a hint. Recompute the chips and call `setChatChips`, or
+   do nothing. Answer fast.
+2. On `never_set`, do not publish `[]` just because there is nothing to show.
+   That clears the chat and removes the app's own starter chips.
+3. Never send a message, and never record presence or analytics. A hint does
+   not mean the person is there.
+4. Expect one best-effort delivery, with no retry and no ordering against
+   `message` updates.
+5. Answer with the status that is true. A 2xx states that the link was
+   verified.
+
+   | The app's situation | Answer |
+   | --- | --- |
+   | It looked up `chat.id` and holds a link for it | `200` |
+   | It looked up `chat.id` and holds no link | `410` |
+   | The lookup failed, the feature is off in the app, or anything else is uncertain | `503`. Never `200`, never `410` |
+
+   After any answer other than a 2xx, and after a delivery Atum cannot confirm,
+   Atum sends no further hint for that chat until the app reports `linked`
+   again with a newer `reportSeq`. Report again when the app next verifies the
+   link, for example on the person's next message. Once a day is plenty.
+6. Report every link and unlink, as in step 2. An app that does not report is
+   never sent hints.
+
+A daily job that republishes chips for every linked chat is optional once the
+app subscribes. Keep one only if the chips must change on a schedule that none
+of the three reasons covers.
+
+`atum-app verify` runs `H9` for a subscribed app. It checks a 2xx within 5
+seconds for a chat the app reported as linked, `410` for a chat it never
+linked, no message, no `[]` on `never_set`, a harmless duplicate `update_id`,
+and a `report_seq` that strictly increases across a link, an unlink and a
+relink. `H9` cannot make the app's lookup fail, so cover the `503` answer with
+a unit test, as the starter does. For an app that does not subscribe, `H9` is
+left out of the report and the CLI prints
+`H9 skipped: app does not subscribe to chip_refresh`.
 
 ### Typing indicator lifecycle
 

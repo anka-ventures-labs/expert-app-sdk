@@ -18,7 +18,7 @@ import {
 } from "./protocol.js";
 import {
   readGitState,
-  REQUIRED_L2_PASS_CHECK_IDS,
+  requiredL2PassCheckIds,
   type ConformanceReport,
 } from "./report.js";
 import { assertNoSymlinksInPathChain, replaceDirectoryAtomicSafe } from "./safe-io.js";
@@ -332,7 +332,8 @@ export function runHandoff(options: HandoffOptions): HandoffResult {
     );
   }
   const checkById = new Map(report.checks.map((c) => [c.id, c]));
-  for (const requiredId of REQUIRED_L2_PASS_CHECK_IDS) {
+  // H9 is reported exactly when the app subscribed to chip_refresh, and is then required like the rest.
+  for (const requiredId of requiredL2PassCheckIds(checkById.has("H9"))) {
     if (checkById.get(requiredId)?.status !== "pass") {
       return refuse(
         "required_check_missing",

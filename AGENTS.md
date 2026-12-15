@@ -34,8 +34,17 @@ handoff.
 4. Implement the pages, launch/lifecycle/link handlers (for `account-linking`), and
    Bot API webhook handler (using `createAtumBotClient` from
    `@anka-ventures/expert-atum/bot-api`).
-5. Run `npm run atum:verify` until all L2 checks (`S1`–`S10`, `H1`–`H8`) pass
-   with zero failures and zero unavailable checks.
+   - **Stale-chip refresh is opt-in** (`ATUM_CHIP_REFRESH_ENABLED=1` in the starter).
+     A subscribed app registers its webhook with `chip_refresh` through
+     `setWebhook` and reports every link and unlink through `reportBinding` with a
+     `reportSeq` that only ever increases per person. Its handler answers `200`
+     only after it read a link for the chat, `410` when the chat holds no link, and
+     `503` when the lookup fails or the feature is off. It never sends a message,
+     never records presence, and never publishes `[]` on `never_set`. See
+     [Refreshing stale chips](docs/atum-app-integration.md#refreshing-stale-chips).
+5. Run `npm run atum:verify` until all L2 checks (`S1`–`S10`, `H1`–`H8`, plus `H9`
+   when the app subscribes to `chip_refresh`) pass with zero failures and zero
+   unavailable checks.
 6. Commit cleanly, re-run `npm run atum:verify` on the clean commit, run
    `npm run atum:handoff` to emit the strict `atum.app-submission-bundle/2`
    (or `/1` for existing `/1` projects) bundle under `atum/submission/`, and submit

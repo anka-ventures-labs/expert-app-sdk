@@ -1,6 +1,6 @@
 {
   "name": "@atum-platform/app-protocol",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Atum app protocol: public wire schemas, signed launch and lifecycle verifiers, surface/panel/manage/about/look/submission contracts, the developer intake wire, behavioural vectors and rejection reasons",
   "license": "Apache-2.0",
   "type": "module",

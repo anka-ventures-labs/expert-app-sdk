@@ -1570,6 +1570,7 @@ export async function runVerify(options: VerifyOptions): Promise<VerifyRunResult
         runnerIdentity: validatedAttestRunner!,
         submissionValid: Boolean(staticOut.assembledSubmission?.ok),
         mockInteractions: httpOut.mockInteractions,
+        chipRefreshSubscribed: httpOut.chipRefreshSubscribed,
       });
       const targetOut = options.attestOut ?? join(appDir, "atum", "conformance-evidence.json");
       const written = writeConformanceEvidence(targetOut, evidence);
@@ -1615,6 +1616,10 @@ export function formatVerifySummary(
   for (const check of report.checks) {
     const tag = check.status.toUpperCase().padEnd(13, " ");
     lines.push(`  [${tag}] ${check.id.padEnd(6, " ")} ${check.detail ?? ""}`);
+  }
+  // H9 is left out of the report for an app that does not subscribe; say so instead of showing nothing.
+  if (report.checks.some((c) => c.id === "H8") && !report.checks.some((c) => c.id === "H9")) {
+    lines.push("  H9 skipped: app does not subscribe to chip_refresh");
   }
   lines.push("");
   lines.push(

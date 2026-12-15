@@ -3,6 +3,7 @@ import {
   BotApiAllowedUpdatesSchema,
   BotApiCapabilitiesResultSchema,
   BotApiChipIdSchema,
+  BotApiChipRefreshReasonSchema,
   BotApiChipInstanceIdSchema,
   BotApiSetChatChipsRequestSchema,
   BotApiSetChatChipsResultSchema,
@@ -17,7 +18,7 @@ import { z } from "zod";
 import { utf16Max } from "./utf16.js";
 
 /**
- * `atum.bot-api/1.1` app-facing wire: the 14 method requests and responses,
+ * `atum.bot-api/1.1` app-facing wire: method requests and responses,
  * `Update` and webhook payloads, the error envelope and the idempotency key.
  * Moved unchanged from the private `@atum/protocol` `bot-api.ts`. Platform
  * internals (ingress, webhook and outbound leases, credentials, media, rate
@@ -52,10 +53,24 @@ export const BotApiMessageSchema=messageBody.extend({reply_to_message:BotApiRepl
 export const BotApiChipDismissSchema=z.strictObject({chat:BotApiPrivateChatSchema,from:BotApiUserSchema,date:unix,chip_id:BotApiChipIdSchema,instance_id:BotApiChipInstanceIdSchema,revision:positive}).refine(v=>!v.from.is_bot&&v.chat.id===v.from.id,{message:"private chip_dismiss ids differ"});
 export const BotApiMessageUpdateSchema=z.strictObject({update_id:positive,message:BotApiMessageSchema});
 export const BotApiChipDismissUpdateSchema=z.strictObject({update_id:positive,chip_dismiss:BotApiChipDismissSchema});
-export const BotApiUpdateSchema=z.union([BotApiMessageUpdateSchema,BotApiChipDismissUpdateSchema]);
+export const BotApiChipRefreshSchema = z.strictObject({
+  chat: BotApiPrivateChatSchema.pick({ id: true, type: true, first_name: true }),
+  from: BotApiUserSchema.pick({ id: true, is_bot: true, first_name: true }),
+  date: unix, reason: BotApiChipRefreshReasonSchema, revision: unix,
+}).refine(v => !v.from.is_bot && v.chat.id === v.from.id && (v.reason === "never_set") === (v.revision === 0));
+export const BotApiChipRefreshUpdateSchema = z.strictObject({ update_id: positive, chip_refresh: BotApiChipRefreshSchema });
+export const BotApiUpdateSchema=z.union([BotApiMessageUpdateSchema,BotApiChipDismissUpdateSchema,BotApiChipRefreshUpdateSchema]);
 export const BotApiFileSchema=z.strictObject({file_id:z.string().regex(/^file_[A-Za-z0-9_-]{16,192}$/),file_unique_id:z.string().regex(/^fu_[A-Za-z0-9_-]{16,192}$/),file_size:z.number().int().positive().max(BOT_API_IMAGE_MAX_BYTES),file_path:z.string().regex(/^media\/[A-Za-z0-9/_.-]{1,384}$/)});
 export const BotApiWebhookInfoSchema=z.strictObject({url:z.union([z.literal(""),networkUrl]),has_custom_certificate:z.literal(false),pending_update_count:z.number().int().nonnegative().max(10000),last_error_date:unix.optional(),last_error_message:z.string().min(1).check(utf16Max(512)).optional(),allowed_updates:BotApiAllowedUpdatesSchema,max_connections:z.number().int().min(1).max(8).optional(),ip_address:z.string().optional()});
-export const BotApiResponseParametersSchema=z.strictObject({retry_after:z.number().int().positive().max(86400).optional(),current_revision:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),current_binding_revision:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional()}).refine(v=>v.retry_after!==undefined||v.current_revision!==undefined||v.current_binding_revision!==undefined,{message:"at least one parameter required"});
+export const BotApiResponseParametersSchema = z.strictObject({
+  retry_after: z.number().int().positive().max(86400).optional(),
+  current_revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+  current_binding_revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+  current_revision_source: z.enum(["set", "dismiss"]).optional(),
+}).refine(v => v.retry_after !== undefined || v.current_revision !== undefined || v.current_binding_revision !== undefined,
+  { message: "at least one parameter required" })
+  .refine(v => v.current_revision_source === undefined || ((v.current_revision ?? 0) > 0 && v.current_binding_revision !== undefined),
+    { message: "revision source requires a positive revision and current binding" });
 export const BotApiErrorSchema=z.strictObject({ok:z.literal(false),error_code:z.number().int().min(400).max(599),description:z.string().min(1).check(utf16Max(512)),parameters:BotApiResponseParametersSchema.optional()});
 export const botApiSuccessSchema=<T extends z.ZodType>(result:T)=>z.strictObject({ok:z.literal(true),result});
 export const BotApiBooleanResponseSchema=botApiSuccessSchema(z.boolean()), BotApiUserResponseSchema=botApiSuccessSchema(BotApiUserSchema), BotApiMessageResponseSchema=botApiSuccessSchema(BotApiMessageSchema), BotApiFileResponseSchema=botApiSuccessSchema(BotApiFileSchema), BotApiWebhookInfoResponseSchema=botApiSuccessSchema(BotApiWebhookInfoSchema), BotApiSetChatChipsResponseSchema=botApiSuccessSchema(BotApiSetChatChipsResultSchema), BotApiCapabilitiesResponseSchema=botApiSuccessSchema(BotApiCapabilitiesResultSchema);
@@ -70,10 +85,18 @@ export const BotApiGetFileRequestSchema=z.strictObject({file_id:z.string().regex
 export const BotApiSetWebhookRequestSchema=z.strictObject({url:z.union([z.literal(""),networkUrl]),secret_token:z.string().regex(/^[A-Za-z0-9_-]{1,256}$/).optional(),allowed_updates:BotApiAllowedUpdatesSchema.default(["message"]),drop_pending_updates:z.boolean().optional(),max_connections:z.number().int().min(1).max(8).default(8)}).refine(v=>v.url===""||v.secret_token!==undefined,{path:["secret_token"]});
 export const BotApiDeleteWebhookRequestSchema=z.strictObject({drop_pending_updates:z.boolean().optional()}), BotApiEmptyRequestSchema=z.strictObject({});
 export const BOT_API_SUPPORTED_METHODS=["getMe","setWebhook","deleteWebhook","getWebhookInfo","sendMessage","sendPhoto","getFile","sendChatAction"] as const;
-export const BotApiSupportedMethodSchema=z.enum([...BOT_API_SUPPORTED_METHODS,"redeemLaunch","getLinkAttempt","completeLink","authorizeLaunch","setChatChips","getCapabilities"]); export type BotApiSupportedMethod=z.infer<typeof BotApiSupportedMethodSchema>;
-const panelRequests = { redeemLaunch: BotApiLaunchRedeemSchema, completeLink: BotApiLinkCompletionSchema,
+export const BotApiSupportedMethodSchema=z.enum([...BOT_API_SUPPORTED_METHODS,"redeemLaunch","getLinkAttempt","completeLink","reportBinding","authorizeLaunch","setChatChips","getCapabilities"]); export type BotApiSupportedMethod=z.infer<typeof BotApiSupportedMethodSchema>;
+export const BotApiReportBindingRequestSchema = z.strictObject({
+  user_id: personId, state: z.enum(["linked", "unlinked"]),
+  report_id: z.string().regex(/^[A-Za-z0-9_-]{16,64}$/), report_seq: positive,
+});
+export const BotApiReportBindingResultSchema = z.strictObject({
+  applied: z.boolean(), stale: z.boolean(), duplicate: z.boolean(),
+  binding_revision: unix, linked: z.boolean(), link_confirmed: z.boolean(),
+}).refine(v => [v.applied, v.stale, v.duplicate].filter(Boolean).length === 1 && (!v.link_confirmed || v.linked));
+const panelRequests = { reportBinding: BotApiReportBindingRequestSchema, redeemLaunch: BotApiLaunchRedeemSchema, completeLink: BotApiLinkCompletionSchema,
  getLinkAttempt: z.strictObject({ user_id: personId }), authorizeLaunch: z.strictObject({ launch_id: uuid }) };
-const panelResponses = { redeemLaunch: botApiSuccessSchema(z.discriminatedUnion("outcome", [
+const panelResponses = { reportBinding: botApiSuccessSchema(BotApiReportBindingResultSchema), redeemLaunch: botApiSuccessSchema(z.discriminatedUnion("outcome", [
  z.strictObject({ outcome: z.literal("redeemed"), replay: z.boolean(), wire: AppLaunchV2WireSchema }),
  z.strictObject({ outcome: z.literal("invalid") })])), completeLink: botApiSuccessSchema(BotApiLinkReceiptSchema),
  getLinkAttempt: botApiSuccessSchema(z.strictObject({ attempt_id: uuid, app_version_id: uuid, user_id: personId, expected_revision: z.number().int().nonnegative() }).nullable()),
