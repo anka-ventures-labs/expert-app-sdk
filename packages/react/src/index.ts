@@ -1,4 +1,20 @@
 export { ExpertChat, shouldFollowTranscript } from "./ExpertChat.js";
+export {
+  ExpertAppShell,
+  type ExpertAppShellLabels,
+  type ExpertAppShellProps,
+  type ExpertAppShellSidebarContext,
+} from "./ExpertAppShell.js";
+export {
+  ExpertAvatarButton,
+  ExpertSidebar,
+  type ExpertSidebarAccount,
+  type ExpertSidebarAction,
+  type ExpertSidebarBrand,
+  type ExpertSidebarItem,
+  type ExpertSidebarProps,
+  type ExpertSidebarSection,
+} from "./ExpertSidebar.js";
 export { createExpertChatController } from "./controller.js";
 export {
   ExpertChatControllerError,
