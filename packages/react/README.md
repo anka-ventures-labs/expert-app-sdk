@@ -44,3 +44,39 @@ immediate, after-settle or manual focus for its desktop/mobile behavior.
 This package does not fetch history, store messages, authorize users, display a
 purchase flow or own retry policy beyond the local failed-reply interaction.
 Applications must retain UI journey tests for their branded integration.
+
+## Shared single-conversation shell (`ExpertAppShell` & `ExpertSidebar`)
+
+Specialist apps in the ecosystem share a single continuous conversation rather
+than a multi-thread switcher. `ExpertAppShell` and `ExpertSidebar` provide the
+shared responsive chrome (fixed desktop left rail + native modal `<dialog>`
+mobile drawer with focus management, top-right account avatar, ordered
+labelled sections with automatic omission of empty staff-only sections, and
+footer CTA slots) while keeping all copy, icons, routes and styling
+(`ex-*` class hooks) owned by the host application.
+
+```tsx
+<ExpertAppShell
+  collapsed={collapsed}
+  onCollapsedChange={setCollapsed}
+  renderSidebar={({ variant, dismiss }) => (
+    <ExpertSidebar
+      variant={variant}
+      label="Navigation"
+      brand={{ mark: <Logo />, name: "Specialist" }}
+      account={{ initial: "M", label: "Account", onSelect: openAccount }}
+      sections={sections}
+      primaryAction={{ label: "Top up", onSelect: openCredits }}
+      onNavigate={dismiss}
+    />
+  )}
+  topBar={{ menuIcon: <MenuIcon /> }}
+  labels={{
+    openMenu: "Open menu",
+    expandSidebar: "Expand sidebar",
+    drawer: "Navigation",
+  }}
+>
+  <ExpertChat controller={controller} />
+</ExpertAppShell>
+```
