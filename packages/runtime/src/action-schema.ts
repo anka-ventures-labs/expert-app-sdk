@@ -53,7 +53,7 @@ const AUTHORITY_NAME =
 const PRICE_NAME =
   /^(?:price|amount|total|discount|currency|fee|credits?)(?:_?(?:vnd|usd))?$/;
 const CREDENTIAL_NAME =
-  /^(?:(?:[a-z0-9]+_)*(?:token|password|passwd|passcode|secret|credentials?|otp|jwt|cookie|signature)|authorization|auth|api_?key|private_?key|bearer)$/;
+  /^(?:(?:[a-z0-9]+_)*(?:token|password|passwd|passcode|secret|credentials?|otp|jwt|cookie|signature)|(?:access|refresh|id|session|auth|bearer|csrf)token|authorization|auth|api_?key|private_?key|bearer)$/;
 
 function snakeCase(name: string): string {
   return name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/-/g, "_").toLowerCase();
@@ -63,11 +63,12 @@ function snakeCase(name: string): string {
 export function forbiddenInputNameReason(
   name: string,
 ): "identity" | "authority" | "price" | "credential" | null {
-  const normalized = snakeCase(name);
-  if (IDENTITY_NAME.test(normalized)) return "identity";
-  if (AUTHORITY_NAME.test(normalized)) return "authority";
-  if (PRICE_NAME.test(normalized)) return "price";
-  if (CREDENTIAL_NAME.test(normalized)) return "credential";
+  const normalized = snakeCase(name).replace(/_+/g, "_");
+  const compact = normalized.replace(/_/g, "");
+  if (IDENTITY_NAME.test(normalized) || IDENTITY_NAME.test(compact)) return "identity";
+  if (AUTHORITY_NAME.test(normalized) || AUTHORITY_NAME.test(compact)) return "authority";
+  if (PRICE_NAME.test(normalized) || PRICE_NAME.test(compact)) return "price";
+  if (CREDENTIAL_NAME.test(normalized) || CREDENTIAL_NAME.test(compact)) return "credential";
   return null;
 }
 
@@ -295,6 +296,9 @@ export function validateActionInput(
   }
   for (const name of schema.required ?? []) {
     if (!seen.has(name)) errors.push(`${name}:required`);
+  }
+  if (errors.length === 0 && JSON.stringify(value).length > MAX_RAW_JSON_LENGTH) {
+    return { ok: false, errors: ["input:too_large"] };
   }
   return errors.length > 0
     ? { ok: false, errors: Object.freeze(errors) }

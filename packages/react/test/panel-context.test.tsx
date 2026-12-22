@@ -54,7 +54,7 @@ beforeEach(() => {
   vi.advanceTimersByTime(10_000);
   posted = [];
   run += 1;
-  nonce = `nonce-${run}`;
+  nonce = `test-context-nonce-${run}`;
   window.history.replaceState(null, "", "/bao-cao/1");
   vi.spyOn(window, "postMessage").mockImplementation(((data: unknown, targetOrigin: string) => {
     expect(targetOrigin).toBe(window.location.origin);
@@ -158,6 +158,13 @@ describe("useAtumPanelContext", () => {
     take();
     window.history.pushState(null, "", "/khac");
     await wait(5_000);
+    expect(take()).toEqual([]);
+  });
+
+  it("cancels a pending selection across same-path history changes", async () => {
+    await show(report("1"));
+    window.dispatchEvent(new Event("popstate"));
+    await wait(1_000);
     expect(take()).toEqual([]);
   });
 

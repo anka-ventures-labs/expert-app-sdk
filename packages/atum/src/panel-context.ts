@@ -30,7 +30,7 @@ const PATH = /^\/(?:[A-Za-z0-9._~-]{1,64}(?:\/[A-Za-z0-9._~-]{1,64}){0,7})?$/u;
 const ENTITY_KIND = /^[a-z][a-z0-9_]{0,31}$/u;
 const ENTITY_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/u;
 const LABEL_FORBIDDEN = /[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029<>]|:\/\/|[A-Za-z0-9_-]{32}/u;
-const CONTEXT_NONCE = /^[\x21-\x7e]{1,128}$/u;
+const CONTEXT_NONCE = /^[A-Za-z0-9_-]{16,128}$/u;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -48,9 +48,9 @@ export function isAtumPanelPath(value: unknown): value is string {
 
 /** A clean copy of a valid entity, or null. An unknown key makes it invalid. */
 export function parseAtumPanelEntity(value: unknown): AtumPanelEntity | null {
-  if (!isRecord(value)) return null;
+  if (!isRecord(value) || !Object.hasOwn(value, "kind") || !Object.hasOwn(value, "id")) return null;
   const { kind, id, label } = value;
-  if (Object.keys(value).some((key) => key !== "kind" && key !== "id" && key !== "label")) return null;
+  if (Reflect.ownKeys(value).some((key) => key !== "kind" && key !== "id" && key !== "label")) return null;
   if (typeof kind !== "string" || !ENTITY_KIND.test(kind)) return null;
   if (typeof id !== "string" || !ENTITY_ID.test(id)) return null;
   if (!("label" in value)) return { kind, id };
@@ -190,15 +190,18 @@ function publisherFor(view: Window): Publisher {
     }
     if (publisher.sent === null) flush(publisher);
   });
-  const onNavigation = () => dropStaleFocus(publisher);
-  view.addEventListener("popstate", onNavigation);
-  // Also sees pushState. Chromium, which every Atum desktop host is, has it.
-  (view as Window & { navigation?: EventTarget }).navigation?.addEventListener("currententrychange", onNavigation);
-  view.addEventListener("pagehide", () => {
+  // A new entry can keep exactly the same pathname (query, hash or history).
+  // Never replay a previous selection into the next document generation.
+  const onNavigation = () => {
     publisher.focus = null;
     sendClear(publisher);
     publisher.nonce = null;
-  });
+    publisher.helloAt = -Infinity;
+  };
+  view.addEventListener("popstate", onNavigation);
+  // Also sees pushState. Chromium, which every Atum desktop host is, has it.
+  (view as Window & { navigation?: EventTarget }).navigation?.addEventListener("currententrychange", onNavigation);
+  view.addEventListener("pagehide", onNavigation);
   return publisher;
 }
 
@@ -214,7 +217,7 @@ export function publishAtumPanelContext(focus: { entity?: AtumPanelEntity | null
   if (!view) return false;
   const publisher = publisherFor(view);
   const path = view.location.pathname;
-  const entity = focus.entity ? parseAtumPanelEntity(focus.entity) : undefined;
+  const entity = focus.entity == null ? undefined : parseAtumPanelEntity(focus.entity);
   if (!isAtumPanelPath(path) || entity === null) {
     clearAtumPanelContext();
     return false;

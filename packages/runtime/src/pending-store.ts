@@ -27,6 +27,8 @@ export interface PendingActionRecord {
   readonly input: JsonObject;
   /** SHA-256 of the canonical JSON of `input`. */
   readonly inputHash: string;
+  /** Binds a pending decision to the original effect and input/output contract. */
+  readonly contractHash: string;
   readonly fingerprint: string;
   readonly channel: AppChannel;
   readonly locale: AppLocale;
@@ -45,6 +47,8 @@ export type ActionBinding = {
   readonly scope: OrdinaryPrivateScope;
   readonly channel: AppChannel;
   readonly bindingRevision: string;
+  /** Trusted update id for deduplicating bot misses across transport retries. */
+  readonly decisionTurnId?: string;
 };
 export type ActionRef = { readonly id: string } | { readonly code: string };
 
@@ -105,6 +109,7 @@ export function createMemoryPendingActionStore(
     misses: number;
   }
   const bindings = new Map<string, Entry[]>();
+  const missedUpdates = new Set<string>();
 
   const entriesOf = (binding: ActionBinding): Entry[] => {
     const key = bindingKey(binding);
@@ -160,6 +165,11 @@ export function createMemoryPendingActionStore(
         "id" in ref ? candidate.row.id === ref.id : candidate.row.code === ref.code,
       );
       if (!entry) {
+        if ("code" in ref && binding.decisionTurnId !== undefined) {
+          const key = JSON.stringify([bindingKey(binding), binding.decisionTurnId]);
+          if (missedUpdates.has(key)) return null;
+          missedUpdates.add(key);
+        }
         const live = entries.find((candidate) => candidate.row.state === "pending");
         if (live && "code" in ref) {
           live.misses += 1;

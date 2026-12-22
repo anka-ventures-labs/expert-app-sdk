@@ -331,7 +331,16 @@ function checkedTurn<THost>(turn: ActionTurn<THost>): ActionTurn<THost> {
     throw new TypeError("An action turn needs a complete private scope, bindingRevision and turnId");
   }
   if (typeof turn.authorize !== "function") throw new TypeError("An action turn needs authorize");
-  return turn;
+  if (typeof turn.commerceFree !== "boolean" || typeof turn.shared !== "boolean" ||
+      !turn.channel || !turn.locale) throw new TypeError("A turn needs explicit surface policy");
+  return Object.freeze({ ...turn, scope: Object.freeze({ ...scope }) });
+}
+
+function contractHash<T>(action: ConfirmFirstAction<T>): Promise<string> {
+  return sha256Hex(canonicalJson([
+    action.id, action.policy, action.effect, action.commerce ?? false, action.screen ?? null,
+    action.input, action.publicData ?? null,
+  ]));
 }
 
 export function createAppActionExecutor<THost>(
@@ -463,16 +472,18 @@ export function createAppActionExecutor<THost>(
         const dataLeaked =
           data !== null &&
           (findCredentialLeak(data) !== null || secrets.some((secret) => dataText.includes(secret)));
-        const leaked = summary.leaked || dataLeaked;
+        const publicData = data && action.publicData ? validateActionInput(action.publicData, data) : null;
         const link =
           ok.screen === undefined
             ? tryLink(view, action.screen)
             : tryLink(view, ok.screen?.id, ok.screen?.params);
+        const leaked = summary.leaked || dataLeaked ||
+          (link !== undefined && secrets.some((secret) => link.url.includes(secret)));
         return {
           status: "executed",
           summary: leaked ? COPY.executedGeneric[locale] : summary.text,
-          ...(data === null || leaked ? {} : { data }),
-          ...(link === undefined ? {} : { link }),
+          ...(publicData?.ok && !leaked ? { data: publicData.value } : {}),
+          ...(link === undefined || leaked ? {} : { link }),
           event: "executed",
           leaked,
         };
@@ -561,7 +572,7 @@ export function createAppActionExecutor<THost>(
       lines: Object.freeze(lines as string[]),
       ...(cost === undefined ? {} : { cost }),
     });
-    return findCredentialLeak(summary) === null ? { summary, fingerprint } : "leaked";
+    return findCredentialLeak([summary, fingerprint]) === null ? { summary, fingerprint } : "leaked";
   };
 
   const forTurn = (input: ActionTurn<THost>): ActionTurnSession<THost> => {
@@ -665,6 +676,7 @@ export function createAppActionExecutor<THost>(
       }
       if (snapshot === "failed") return stop("failed", COPY.failed, "prepare_failed");
 
+      const contract = await contractHash(action);
       const createdAt = now();
       const isBot = BOT_CHANNELS.has(turn.channel);
       const store = pendingStore as PendingActionStore;
@@ -681,6 +693,7 @@ export function createAppActionExecutor<THost>(
             actionId: action.id,
             input: args,
             inputHash,
+            contractHash: contract,
             fingerprint: snapshot.fingerprint,
             channel: turn.channel,
             locale,
@@ -699,13 +712,16 @@ export function createAppActionExecutor<THost>(
         return stop("failed", COPY.failed, "store_failed");
       }
       if (row.turnId !== turn.turnId) return stop("refused", COPY.unresolved, "unresolved_predecessor");
-      if (row.actionId !== action.id || row.inputHash !== inputHash) {
+      if (row.actionId !== action.id || row.inputHash !== inputHash || row.contractHash !== contract) {
         return stop("refused", COPY.oneAtATime, "changed_retry");
       }
-      if (row.state !== "pending" || Date.parse(row.expiresAt) <= now().getTime()) {
+      if (row.state !== "pending" || !(Date.parse(row.expiresAt) > now().getTime())) {
         const settled =
           row.state === "executing" || row.state === "uncertain" ? COPY.uncertain : COPY.settled;
         return stop("refused", settled, "already_settled");
+      }
+      if (snapshot.fingerprint !== row.fingerprint || canonicalJson(snapshot.summary) !== canonicalJson(row.summary)) {
+        return stop("refused", COPY.stale, "stale_retry");
       }
       emit(at, "proposed");
       return record({
@@ -717,7 +733,9 @@ export function createAppActionExecutor<THost>(
           confirmationId: row.id,
           ...(row.code === undefined ? {} : { code: row.code }),
           expiresAt: row.expiresAt,
-          ...row.summary,
+          title: snapshot.summary.title,
+          lines: snapshot.summary.lines,
+          ...(snapshot.summary.cost === undefined ? {} : { cost: snapshot.summary.cost }),
           confirmLabel: COPY.confirmLabel[locale],
           cancelLabel: COPY.cancelLabel[locale],
         }),
@@ -765,9 +783,9 @@ export function createAppActionExecutor<THost>(
       switch (action.policy) {
         case "execute_now": {
           const outcome = await runHandler(() => action.handler(args, contextOf(turn, locale, key)));
-          const projection = project(view, action, locale, outcome, []);
+          const projection = project(view, action, locale, outcome, [key]);
           // Nothing was written, so a corrected call may still use this turn's one change.
-          if (projection.status === "needs_input" && mutation !== null) mutation = null;
+          if (projection.status === "needs_input" && action.effect !== "read") mutation = null;
           return finish(action, projection, key, at);
         }
         case "confirm_first":
@@ -806,6 +824,11 @@ export function createAppActionExecutor<THost>(
       if (callCount > maxCalls) return bare("refused", COPY.tooMany);
       const validated = validateActionInput(tool.inputSchema, rawInput);
       if (!validated.ok) return bare("invalid_input", COPY.invalidInput, validated.errors);
+
+      if (findCredentialLeak(validated.value)) {
+        emit(trace(turn, tool.name, tool.policy), "leak_blocked");
+        return bare("invalid_input", COPY.invalidInput, ["input:credential"]);
+      }
 
       // No await from here to `calls.set`: two parallel calls must not both reserve.
       const canonical = canonicalJson(validated.value);
@@ -851,11 +874,14 @@ export function createAppActionExecutor<THost>(
       scope: turn.scope,
       channel: turn.channel,
       bindingRevision: turn.bindingRevision,
+      decisionTurnId: turn.turnId,
     };
     const decided = await pendingStore.decide(binding, ref, decision);
     // The store compares the binding too. This is the second lock.
     if (!decided || bindingKey(decided.row) !== bindingKey(binding)) return expired;
     const { row, won } = decided;
+    if ("id" in ref ? ref.id !== row.id : ref.code !== row.code) return expired;
+    if (won && row.state !== (decision === "confirm" ? "executing" : "cancelled")) return expired;
     const at = trace(turn, row.actionId, "confirm_first");
     const secrets = [row.id, ...(row.code === undefined ? [] : [row.code])];
 
@@ -880,7 +906,7 @@ export function createAppActionExecutor<THost>(
     /** The action as it exists now, only if it still means what was proposed. */
     const currentAction = async (): Promise<ConfirmFirstAction<THost> | null> => {
       const action = view.actions.find((candidate) => candidate.id === row.actionId);
-      if (!action || action.policy !== "confirm_first") return null;
+      if (!action || action.policy !== "confirm_first" || await contractHash(action) !== row.contractHash) return null;
       const validated = validateActionInput(action.input, row.input);
       if (!validated.ok) return null;
       return (await sha256Hex(canonicalJson(validated.value))) === row.inputHash ? action : null;
@@ -905,6 +931,7 @@ export function createAppActionExecutor<THost>(
           ? receiptOf({ status: "cancelled", summary: COPY.cancelled[replyLocale] })
           : generic("uncertain", COPY.uncertain);
       }
+      if (row.receipt.status === "expired") return expired;
       return replayReceipt(row.receipt, view, origin);
     }
 
@@ -932,7 +959,12 @@ export function createAppActionExecutor<THost>(
 
     const action = await currentAction();
     if (!action) return refuse(COPY.notAuthorized, "action_changed");
-    if (!(await allowed(turn, row.actionId, row.input, "confirm"))) {
+    const expireClaim = async () => {
+      await settle("cancelled", receiptOf({ status: "expired", summary: COPY.expired[replyLocale] }), false);
+      return expired;
+    };
+    if (!(Date.parse(row.expiresAt) > now().getTime())) return expireClaim();
+    if (turn.signal?.aborted || !(await allowed(turn, row.actionId, row.input, "confirm"))) {
       return refuse(COPY.notAuthorized, "not_authorized");
     }
     // The user approved the text in the locale it was shown in.
@@ -950,6 +982,8 @@ export function createAppActionExecutor<THost>(
       return refuse(COPY.stale, "stale", { reasonCode: "stale" });
     }
 
+    if (turn.signal?.aborted) return refuse(COPY.notAuthorized, "aborted");
+    if (!(Date.parse(row.expiresAt) > now().getTime())) return expireClaim();
     emit(at, "confirmed");
     const outcome = await runHandler(() =>
       action.handler(row.input, { ...context, expectedFingerprint: row.fingerprint }),
@@ -999,6 +1033,7 @@ function replayReceipt<THost>(
   const { link, confirmation: _confirmation, ...rest } = stored;
   const visible =
     link !== undefined &&
+    !(view.options.commerceFree && link.commerce) &&
     link.url === `${origin}${link.path}` &&
     view.screens.some((screen) => screen.id === link.screenId);
   return freezeReceipt({ ...rest, ...(visible ? { link } : {}), replayed: true });

@@ -92,6 +92,9 @@ describe("defineAppCapabilities", () => {
     ["an undeclared path param", { routes: [screen({ path: "/a/:id" })] }],
     ["an undeclared fragment param", { routes: [screen({ fragment: "x=:id" })] }],
     ["an unused declared param", { routes: [screen({ params: { id: "uuid" } })] }],
+    ["a login route", { routes: [screen({ path: "/login" })] }],
+    ["a credential in public text", { routes: [screen({ label: "/buy?t=example" })] }],
+    ["a localized route replacement", { routes: [screen({ localized: { en: { path: "/buy" } } })] }],
     ["a dot segment", { routes: [screen({ path: "/a/../b" })] }],
     ["a query in the path", { routes: [screen({ path: "/a?b=1" })] }],
     ["a double slash", { routes: [screen({ path: "//evil.test" })] }],
@@ -119,7 +122,7 @@ describe("defineAppCapabilities", () => {
     ...[
       "user_id", "userId", "account_id", "actorId", "owner_id", "tenant_id", "entity_id", "taxpayer_key", "customer_id",
       "profile_id", "role", "roles", "scope", "is_admin", "permissions", "price", "amount", "total_vnd", "discount",
-      "currency", "fee", "credits", "session_id", "binding_revision", "channel", "policy", "credential", "api_key",
+      "ownerId", "user__id", "accessToken", "constructor", "prototype", "__proto__", "currency", "fee", "credits", "session_id", "binding_revision", "channel", "policy", "credential", "api_key",
       "refreshToken", "password", "conversation_id",
     ].map((name): [string, { actions: unknown[] }] => [
       `an input field named ${name}`,

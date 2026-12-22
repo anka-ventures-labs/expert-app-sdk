@@ -116,6 +116,8 @@ interface ActionBase {
   readonly whenToUse: string;
   readonly effect: ActionEffect;
   readonly input: ActionInputSchema;
+  /** Closed scalar allowlist for public result data. Omit to expose only summary and link. */
+  readonly publicData?: ActionInputSchema;
   /** Shows a price or leads to a purchase. Stripped when commerceFree. Required for "spend". */
   readonly commerce?: boolean;
   readonly channels?: readonly AppChannel[];
@@ -355,6 +357,7 @@ function copyScreen(raw: AppScreenDefinition, index: number): AppScreenDefinitio
   if (typeof raw.path !== "string" || !raw.path.startsWith("/")) {
     fail(where, "path must start with /");
   }
+  if (findCredentialLeak(raw.path)) fail(where, "path may not contain a login or credential");
   if (raw.path !== "/") {
     for (const segment of raw.path.slice(1).split("/")) {
       const valid = segment.startsWith(":")
@@ -415,6 +418,9 @@ function copyScreen(raw: AppScreenDefinition, index: number): AppScreenDefinitio
     for (const [locale, text] of Object.entries(raw.localized)) {
       if ((locale !== "vi" && locale !== "en") || !isPlainObject(text)) {
         fail(where, `localized has an unknown locale "${locale}"`);
+      }
+      if (Object.keys(text).some((key) => !["label", "description", "whenToSuggest", "howTo"].includes(key))) {
+        fail(where, "localized overrides may contain only text fields");
       }
       for (const key of ["label", "description", "whenToSuggest"] as const) {
         if (text[key] !== undefined) requireText(text[key], `${where} localized.${locale}.${key}`);
@@ -543,6 +549,9 @@ function copyAction<THost>(
     ...raw,
     label,
     input: defineActionInputSchema(action.input, `${where} input`),
+    ...(action.publicData === undefined ? {} : {
+      publicData: defineActionInputSchema(action.publicData, `${where} publicData`),
+    }),
     ...(action.channels === undefined
       ? {}
       : { channels: copyChannels(action.channels, `${where} channels`) }),
@@ -582,6 +591,13 @@ export function defineAppCapabilities<THost>(
     actionIds.add(action.id);
     return action;
   });
+  // Copy that can enter a prompt or a handoff must be public too.
+  if (findCredentialLeak([capabilities.appName, capabilities.supportPolicy, routes,
+    actions.map(({ label, description, whenToUse, howTo, input, ...action }) => [
+      label, description, whenToUse, howTo, input,
+      action.policy === "handoff_only" ? action.handoff.reason : undefined,
+    ]),
+  ])) fail("registry", "contains credentials in public content");
   return Object.freeze({
     ...capabilities,
     routes: Object.freeze(routes),
@@ -729,6 +745,9 @@ export function buildAppLink<THost>(
   const search = query.toString();
   const path = `${pathname}${search ? `?${search}` : ""}${fragment ? `#${fragment}` : ""}`;
   const url = new URL(path, canonical);
+  if (findCredentialLeak(url.href) || findCredentialLeak(screen.label)) {
+    throw new AppLinkError("url", "credential");
+  }
   if (url.origin !== canonical || url.pathname !== pathname || url.href !== `${canonical}${path}`) {
     throw new AppLinkError("url", "not_same_origin");
   }

@@ -36,15 +36,19 @@ Each action has one policy:
 | `confirm_first` | Proposes it; the server runs it after the user presses Confirm | Everything except `opt_in`, `identity`, `payment` |
 | `handoff_only` | Gives a button to the screen where the user does it | Any |
 
-Consent, identity and payment are always `handoff_only`. Such an action has no
+Consent opt-in, identity and payment are always `handoff_only`. Such an action has no
 handler, so no model output can perform it.
 
 Some rules for the fields:
 
 - **Input** is a small, closed JSON schema. Names such as `user_id`, `price` or
   `token` are refused: identity, prices and credentials come from the server.
-- **`commerce: true`** marks an action or screen that shows a price or leads to
-  a purchase. A commerce-free turn does not contain it anywhere.
+- **`publicData`** is an optional closed scalar schema for public result fields.
+  Omit it to keep handler data out of receipts and tool results. If the data
+  does not match the entire schema, the SDK drops it. Return only approved
+  public fields and a server-authored summary, never a service response.
+- **`commerce: true`** on an action or **`commerceOnly: true`** on a screen
+  marks content that shows a price or leads to a purchase. A commerce-free turn does not contain it anywhere.
 - **`claimPatterns`** are the ways a reply could say that the action is done, in
   every language the bot speaks. Match the wording, not the whole sentence.
 - **`description`** and **`whenToUse`** are read by the model. Do not put prices
@@ -63,7 +67,7 @@ const session = executor.forTurn({
   locale: "vi",
   commerceFree: true, // unless trusted surface policy says otherwise
   shared: false,      // true in a group: no actions and no buttons at all
-  authorize: (actionId, input, phase) => mayStillAct(scope, actionId, phase),
+  authorize: (actionId, input, phase) => mayStillAct(scope, turnId, actionId, input, phase),
   host: { notebook },
 });
 const system = [persona, renderAppCapabilitiesPrompt(session.view)].join("\n\n");
@@ -75,7 +79,8 @@ const result = await session.execute(name, argumentsJson);
 Send `result` to the model as the tool result. It has fixed text for each status
 and never has a confirmation id or code. `authorize` runs before every effect,
 including a replay: check there that the account, the link and the consent are
-still current.
+still current. Verify the action and arguments against the authenticated user’s
+own request or UI choice. A tool call or a panel selection alone cannot authorize a write.
 
 Handlers receive an `idempotencyKey` that stays the same for one logical action.
 Store it with the write, in the same transaction, and make a repeat return the
@@ -111,6 +116,7 @@ create table app_pending_actions (
   action_id        text not null,
   input            jsonb not null,
   input_hash       text not null,
+  contract_hash    text not null,
   fingerprint      text not null,
   locale           text not null,
   summary          jsonb not null,
@@ -141,10 +147,14 @@ update app_pending_actions set state = 'executing'
 
 - **`propose`** locks the account or binding row first. Return this turn's row if
   it exists, then an `executing` or `uncertain` row if there is one. Otherwise
-  supersede the pending row and insert, all in one transaction.
+  supersede the pending row and insert, all in one transaction. Store
+  `contractHash` unchanged with the row. It binds the effect, commerce flag,
+  linked screen id and schemas. Include a version in your fingerprint for
+  handler semantics that change independently of these fields.
 - **`decide`** compares all five binding columns every time, for an id and for a
   code. A well-formed code that matches nothing counts as a miss on the live row,
-  and five misses cancel it.
+  and five misses cancel it. Deduplicate misses by the binding and trusted
+  `decisionTurnId` in this transaction, even across replacement proposals.
 - **`settle`** moves only an `executing` row.
 
 Only the server may touch this table: grant nothing to public or client roles.
@@ -209,7 +219,11 @@ if (reply) {
 ```
 
 It accepts only the whole message, so quoting a code or asking the bot to
-"confirm" does nothing. `toAtumChatChips` makes composer chips from the links and
+"confirm" does nothing. Intercept quoted and malformed decision attempts too.
+Keep their codes out of history, logs and model requests. Verify the original
+private sender and show the server's proposed change, cost and expiry with the buttons.
+
+`toAtumChatChips` makes composer chips from the links and
 always leaves confirmations out. Both throw on a commerce chip when the surface
 is commerce-free, because that is a bug in the turn.
 
@@ -235,7 +249,9 @@ the `purchase` patterns and `loadPurchaseFacts`, which reads paid orders from
 your ledger.
 
 `reasons` are fixed codes and may be logged. `samples` can contain user data:
-keep them out of ordinary logs.
+keep them out of ordinary logs. The guard rejects replies over 65,536 UTF-16
+units and drops normalized sentences over 8,192 units. Keep host regular
+expressions bounded and test them on long inputs.
 
 ## 5. Panel context
 

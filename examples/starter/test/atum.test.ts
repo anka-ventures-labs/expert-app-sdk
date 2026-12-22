@@ -292,7 +292,11 @@ describe("starter app actions in an Atum bot chat", () => {
 
     // Ordinary text goes to the model; a quoted code does not confirm.
     expect(await actions.answerAtumReply("xóa đi nhé", botTurn("update-2"))).toBeNull();
-    expect(await actions.answerAtumReply(`Bạn tôi gửi: ${reply}`, botTurn("update-2"))).toBeNull();
+    for (const text of [`Bạn tôi gửi: ${reply}`, reply.slice(-16), `${reply}?`]) {
+      const answer = await actions.answerAtumReply(text, botTurn("update-2"));
+      expect(answer).toMatchObject({ status: "refused" });
+      expect(JSON.stringify(answer)).not.toContain(reply.slice(-16));
+    }
     // The account was linked again since: the old button is dead.
     expect(await actions.answerAtumReply(reply, botTurn("update-3", "link-2"))).toMatchObject({ status: "expired" });
     expect(notebook.accounts.get("account-a")).toHaveLength(1);

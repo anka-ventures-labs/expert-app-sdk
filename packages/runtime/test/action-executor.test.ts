@@ -120,6 +120,16 @@ describe("execute_now", () => {
     expect(h.prepare).not.toHaveBeenCalled();
   });
 
+  it("does not let an unrelated read release the turn's mutation slot", async () => {
+    const { executor, h } = setup();
+    const session = executor.forTurn(turn());
+    await session.execute("save_note", { text: "one" });
+    h.lookup.mockResolvedValueOnce({ status: "needs_input", message: "More?", missing: [] });
+    await session.execute("lookup_company", { tax_number: "123" });
+    expect((await session.execute("save_note", { text: "two" })).status).toBe("refused");
+    expect(h.save).toHaveBeenCalledTimes(1);
+  });
+
   it("lets a corrected call through after needs_input", async () => {
     const { executor, h } = setup();
     h.save.mockResolvedValueOnce({ status: "needs_input", message: { vi: "Ghi gì?", en: "What should it say?" }, missing: ["text"] });
@@ -232,6 +242,31 @@ describe("credential leaks", () => {
     expect(seen).not.toMatch(/eyJ|9f8e7d6c5b4a|abc123|abcdef1234567890|K7Q2M4F3W6T5R8Z9|PRIVATE KEY|access_token/);
     await session.execute("save_note", { text: "a" });
     expect(h.save).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks credentials in a valid field before running a handler", async () => {
+    const { executor, h, types } = setup();
+    const result = await executor.forTurn(turn()).execute("save_note", { text: JWT });
+    expect(result.status).toBe("invalid_input");
+    expect(h.save).not.toHaveBeenCalled();
+    expect(types()).toEqual(["leak_blocked"]);
+  });
+
+  it("only projects data matching the declared public schema", async () => {
+    const h = handlers();
+    const base = registry(h);
+    const { executor } = setup({ capabilities: { ...base, actions: base.actions.map((a) =>
+      a.id !== "lookup_company" ? a : { ...a, publicData: {
+        type: "object", additionalProperties: false, properties: { active: { type: "boolean" } },
+      } }) } });
+    const lookup = () => executor.forTurn(turn()).execute("lookup_company", { tax_number: "123" });
+    expect((await lookup()).data).toBeUndefined();
+    h.lookup.mockResolvedValueOnce({ status: "ok", summary: "Yes", data: { active: true } });
+    expect((await lookup()).data).toEqual({ active: true });
+    h.save.mockResolvedValueOnce({ status: "ok", summary: "OK", data: { note: "private" } });
+    const session = executor.forTurn(turn());
+    const result = await session.execute("save_note", { text: "private" });
+    expect(JSON.stringify([result, session.receipts])).not.toContain("private");
   });
 
   it("drops data that is not bounded plain JSON but keeps the status", async () => {
@@ -383,7 +418,7 @@ describe("confirm_first", () => {
     expect(new Set(answers.map((answer) => JSON.stringify(answer))).size).toBe(1);
     expect(answers[0]).toEqual({ status: "expired", summary: expect.any(String) });
     expect(h.record).not.toHaveBeenCalled();
-    // Two genuine misses so far, and none was charged from another binding.
+    // One genuine miss so far, and none was charged from another binding.
     expect((await executor.confirm({ ...at, ref })).status).toBe("executed");
     expect(await store.decide({ scope, channel: "web", bindingRevision: "binding-1" }, { id }, "confirm")).toBeNull();
   });
@@ -392,9 +427,28 @@ describe("confirm_first", () => {
     const { propose, executor, h } = setup();
     const at = turn({ channel: "atum_bot" });
     const { ref } = await propose(at);
-    for (let miss = 0; miss < 5; miss += 1) await executor.confirm({ ...at, ref: { code: "0000000000000000" } });
+    for (let miss = 0; miss < 5; miss += 1) await executor.confirm({ ...at, turnId: String(miss), ref: { code: "0000000000000000" } });
     expect((await executor.confirm({ ...at, ref })).status).toBe("cancelled");
     expect(h.record).not.toHaveBeenCalled();
+  });
+
+  it("never executes if the proposal expires during the confirmation recheck", async () => {
+    const { executor, propose, time, h } = setup();
+    const at = turn();
+    const { ref } = await propose(at);
+    const result = await executor.confirm({ ...at, ref, authorize: () => { time.advance(600); return true; } });
+    expect(result).toEqual({ status: "expired", summary: expect.any(String) });
+    expect(h.record).not.toHaveBeenCalled();
+  });
+
+  it("does not count redelivery of one failed bot update against a later proposal", async () => {
+    const { executor, propose } = setup();
+    const at = turn({ channel: "atum_bot" });
+    const miss = { ...at, turnId: "old", ref: { code: "0000000000000000" } };
+    await executor.confirm(miss);
+    const { ref } = await propose(at);
+    for (let i = 0; i < 6; i++) await executor.confirm(miss);
+    expect((await executor.confirm({ ...at, ref })).status).toBe("executed");
   });
 
   it("expires by time and by a newer proposal", async () => {
@@ -488,6 +542,25 @@ describe("confirm_first", () => {
     expect(phases).toEqual(["dispatch", "dispatch", "confirm"]);
   });
 
+  it("blocks a commerce proposal at confirmation and hides a settled receipt on replay", async () => {
+    const h = handlers();
+    const base = registry(h);
+    const { executor, propose } = setup({ capabilities: { ...base, actions: base.actions.map((a) =>
+      a.id === "record_figure" ? { ...a, commerce: true } : a) } });
+    const at = turn();
+    const first = await propose(at);
+    expect(first.session.chips()).toHaveLength(2);
+    expect((await executor.confirm({ ...at, commerceFree: true, ref: first.ref })).status).toBe("refused");
+    expect(h.record).not.toHaveBeenCalled();
+    const next = turn();
+    const { ref } = await propose(next);
+    expect((await executor.confirm({ ...next, ref })).status).toBe("executed");
+    expect(await executor.confirm({ ...next, commerceFree: true, ref })).toEqual({
+      status: "refused", summary: expect.any(String),
+    });
+    expect(h.record).toHaveBeenCalledTimes(1);
+  });
+
   it("does not run an action that is gone, hidden or changed at confirm time", async () => {
     const h = handlers();
     const store = createMemoryPendingActionStore();
@@ -500,6 +573,7 @@ describe("confirm_first", () => {
     });
     const changes: Parameters<typeof make>[0][] = [
       (capabilities) => ({ actions: capabilities.actions.filter((action) => action.id !== "record_figure") }),
+      patch({ effect: "delete" }),
       patch({ channels: ["telegram"] }),
       patch({ policy: "execute_now", prepare: undefined }),
       patch({ input: { type: "object", properties: { value: { type: "integer", maximum: 1 } }, additionalProperties: false } }),

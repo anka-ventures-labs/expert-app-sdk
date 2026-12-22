@@ -64,6 +64,14 @@ describe("validateActionInput", () => {
     expect(errors({}, empty)).toEqual([]);
   });
 
+  it("caps aggregate object arguments just like raw input", () => {
+    const properties = Object.fromEntries(Array.from({ length: 5 }, (_, i) => ["v" + i, { type: "string", maxLength: 8000 }]));
+    const large = defineActionInputSchema({ ...empty, properties });
+    const values = Object.fromEntries(Object.keys(properties).map((key) => [key, "a".repeat(8000)]));
+    expect(errors(values, large)).toEqual(["input:too_large"]);
+    expect(errors(JSON.stringify(values), large)).toEqual(["input:too_large"]);
+  });
+
   it("never runs a getter", () => {
     let read = false;
     expect(errors({ get name() { read = true; return "abc"; } })).toEqual(["name:type"]);

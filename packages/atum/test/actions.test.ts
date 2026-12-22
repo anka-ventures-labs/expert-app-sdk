@@ -183,6 +183,12 @@ describe("readAtumActionReply", () => {
     }
   });
 
+  it("never interprets a cancellation as confirmation after folding accents", () => {
+    const phrases = { confirm: "Huy", cancel: "Hủy" };
+    expect(readAtumActionReply(`Hủy ${CODE}`, phrases)).toBeNull();
+    expect(() => toAtumReplyMarkup([decision("cancel")], { ...open, phrases })).toThrow();
+  });
+
   it("refuses anything around, inside or instead of them", () => {
     for (const text of [
       "", "Xác nhận", CODE, "ok", `ok ${CODE}`,

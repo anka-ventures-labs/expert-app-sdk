@@ -26,7 +26,7 @@ export function useAtumPanelContext(entity: AtumPanelEntity | null | undefined):
   // Runs on every commit, because the address can change while the item stays.
   // Only a commit proves that the item still belongs to the current address.
   useEffect(() => {
-    const path = window.location.pathname;
+    const address = window.location.href;
     const item = entity
       ? {
           kind: entity.kind,
@@ -34,13 +34,13 @@ export function useAtumPanelContext(entity: AtumPanelEntity | null | undefined):
           ...(entity.label === undefined ? {} : { label: entity.label }),
         }
       : null;
-    const key = JSON.stringify([path, item]);
+    const key = JSON.stringify([address, item]);
     if (shared.current === key) return;
     if (shared.current !== null) clearAtumPanelContext();
     shared.current = key;
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      if (window.location.pathname === path) publishAtumPanelContext({ entity: item });
+      if (window.location.href === address) publishAtumPanelContext({ entity: item });
     }, SETTLE_MS);
   });
 
@@ -48,16 +48,27 @@ export function useAtumPanelContext(entity: AtumPanelEntity | null | undefined):
     // The browser brought the page back from its cache, so nothing re-rendered.
     const onPageShow = (event: PageTransitionEvent) => {
       if (event.persisted && shared.current !== null) {
-        const [path, item] = JSON.parse(shared.current) as [string, AtumPanelEntity | null];
-        if (window.location.pathname === path) publishAtumPanelContext({ entity: item });
+        const [address, item] = JSON.parse(shared.current) as [string, AtumPanelEntity | null];
+        if (window.location.href === address) publishAtumPanelContext({ entity: item });
       }
     };
-    window.addEventListener("pageshow", onPageShow);
-    return () => {
-      window.removeEventListener("pageshow", onPageShow);
+    const invalidate = () => {
       clearTimeout(timer.current);
       shared.current = null;
       clearAtumPanelContext();
+    };
+    const navigation = (window as Window & { navigation?: EventTarget }).navigation;
+    navigation?.addEventListener("currententrychange", invalidate);
+    window.addEventListener("popstate", invalidate);
+    const stopTimer = () => clearTimeout(timer.current);
+    window.addEventListener("pagehide", stopTimer);
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      window.removeEventListener("pageshow", onPageShow);
+      navigation?.removeEventListener("currententrychange", invalidate);
+      window.removeEventListener("popstate", invalidate);
+      window.removeEventListener("pagehide", stopTimer);
+      invalidate();
     };
   }, []);
 }

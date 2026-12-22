@@ -202,13 +202,14 @@ export function readAtumPanelContext(update: unknown): AtumPanelContext | null {
     const chat = plain(message?.chat);
     const sender = plain(message?.from);
     if (!message || chat?.type !== "private" || sender?.is_bot !== false) return null;
-    if (typeof chat.id !== "number" || !Number.isSafeInteger(chat.id) || chat.id <= 0 || sender.id !== chat.id) return null;
+    if (typeof chat.id !== "number" || !Number.isSafeInteger(chat.id) || chat.id <= 0 || chat.id >= 2 ** 52 || sender.id !== chat.id) return null;
     const reply = plain(message.reply_to_message);
     if (reply && Object.hasOwn(reply, "atum_panel_context")) return null;
     if (!Object.hasOwn(message, "atum_panel_context")) return null;
 
     const context = plain(message.atum_panel_context);
-    if (!context || Object.keys(context).some((key) => !PANEL_CONTEXT_KEYS.has(key))) return null;
+    if (!context || !Object.hasOwn(context, "surface") || !Object.hasOwn(context, "route_id") ||
+        Reflect.ownKeys(context).some((key) => typeof key !== "string" || !PANEL_CONTEXT_KEYS.has(key))) return null;
     const { surface, route_id: routeId, path } = context;
     if (surface !== "panel" || typeof routeId !== "string" || !ROUTE_ID_RE.test(routeId)) return null;
     const hasPath = Object.hasOwn(context, "path");

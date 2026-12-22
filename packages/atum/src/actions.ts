@@ -69,6 +69,9 @@ export function toAtumReplyMarkup(
 ): { readonly inline_keyboard: readonly (readonly AtumButton[])[] } | undefined {
   assertSurface(chips, options.commerceFree);
   const phrases = options.phrases ?? DEFAULT_ATUM_ACTION_PHRASES;
+  if (!fold(phrases.confirm) || !fold(phrases.cancel) || fold(phrases.confirm) === fold(phrases.cancel)) {
+    throw new TypeError("Confirmation and cancellation need distinct phrases");
+  }
   const decisions = new Map<string, AtumButton[]>();
   const rows: AtumButton[][] = [];
   for (const chip of chips) {
@@ -157,6 +160,7 @@ export function readAtumActionReply(
   const code = (match[2] as string).toUpperCase();
   if (!CODE.test(code)) return null;
   const phrase = fold(match[1] as string);
+  if (!phrase || fold(phrases.confirm) === fold(phrases.cancel)) return null;
   for (const decision of ["confirm", "cancel"] as const) {
     if (phrase === fold(phrases[decision])) return { decision, code };
   }

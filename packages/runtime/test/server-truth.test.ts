@@ -27,7 +27,7 @@ describe("pseudo-tool syntax", () => {
   const options = {
     toolNames: [
       "compute_chart", "compute_chart_date", "generate_report", "lookup_reading", "search_vault", "pull_card",
-      "update_profile", "remember_person", "web_search", "report_error", "set_memory_sharing", "open_app_screen", "search",
+      "update_profile", "remember_person", "web_search", "report_error", "set_memory_sharing", "set_atum_memory_sharing", "open_app_screen", "search",
     ],
     argumentKeys: ["subject_name", "subject_dob", "report_type"],
     internalMarkers: /\[(?:NEEDS_[A-Z_]+|TOOL_[A-Z_]+)[^\]\r\n]*\]/g,
@@ -52,6 +52,7 @@ describe("pseudo-tool syntax", () => {
     ["nested arguments and quoted brackets", 'A set_memory_sharing({"note":"a ) b","x":[1,{"y":2}]}) B', "A  B"],
     ["an internal marker", "Xin chào [NEEDS_BIRTH_DATA: ngày sinh] bạn.", "Xin chào  bạn."],
     ["a leaked argument line", "Xong.\nsubject_name: Lan\nTiếp tục nhé.", "Xong.\n\nTiếp tục nhé."],
+    ["a full Atum memory call", 'tools.set_atum_memory_sharing({"enabled":false})', ""],
     ["the memory-sharing tool", "Mình gọi set_memory_sharing(true) rồi.", "Mình gọi  rồi."],
     ["the navigation tool", 'open_app_screen({"screen":"vault"})\nMở kho nhé.', "Mở kho nhé."],
     ["an invented sibling after tool:", "tool: compute_everything\nXin chào.", "Xin chào."],
@@ -224,6 +225,7 @@ describe("action claims", () => {
     "I've saved your note.",
     "Your note has been saved.",
     "I recorded the figure.",
+    "I bought a plan.",
     "Mình đã bật ghi nhớ cho bạn.",
     "- Đã ghi nhận số liệu.",
   ])("removes without a receipt: %s", (sentence) => {
@@ -268,10 +270,17 @@ describe("action claims", () => {
     expect(strip("I saved your note for FPT.", ["save_note"]).stripped).toBe(true);
   });
 
+  it("fails closed if outcome verification throws, even without a number", () => {
+    expect(strip("I saved your note.", ["save_note"], { matchesOutcome: () => { throw Error(); } }).text).toBe("");
+  });
+
   it("checks each claim in a sentence, but lets actions share wording", () => {
     const both = "Mình đã ghi nhận số liệu và đã lưu ghi chú.";
     expect(strip(both, ["record_figure"]).stripped).toBe(true);
     expect(strip(both, ["record_figure", "save_note"]).stripped).toBe(false);
+    expect(stripUnreceiptedActionClaims("Mình đã xóa tất cả.", {
+      actionClaims: { one: [/đã xóa/iu], all: [/đã xóa tất cả/iu] }, executed: new Set(["one"]),
+    }).stripped).toBe(true);
     const shared = { one: [/đã xóa/iu], all: [/đã xóa/iu] };
     expect(stripUnreceiptedActionClaims("Mình đã xóa rồi.", { actionClaims: shared, executed: new Set(["one"]) }).stripped).toBe(false);
   });
@@ -306,6 +315,17 @@ describe("action claims", () => {
 describe("createServerTruthGuard", () => {
   const options = { ...guardOptionsFromCapabilities(registry()), purchase, serverOnlySentences };
   const guard = createServerTruthGuard(options);
+
+  it("bounds pathological replies and keeps secrets out of samples", async () => {
+    const long = " ".repeat(60_000) + "save_note({})";
+    expect((await guard.guard({ text: long, receipts: [] })).text).toBe("");
+    expect((await guard.guard({ text: "save_note(".repeat(10_000), receipts: [] })).text).toBe("");
+    expect(await guard.guard({ text: "Hủy GHJKMNPQRSTVWXYZ", receipts: [] })).toMatchObject({
+      text: "", reasons: ["leak_blocked"],
+    });
+    const removed = await guard.guard({ text: "I saved your note. I saved your note /buy?t=private.", receipts: [] });
+    expect(JSON.stringify(removed)).not.toContain("private");
+  });
 
   it("applies the layers in order and reports each one", async () => {
     const loadPurchaseFacts = vi.fn(async () => paid);
@@ -359,6 +379,10 @@ describe("createServerTruthGuard", () => {
 
 describe("findCredentialLeak", () => {
   it.each<[string, unknown]>([
+    ["all-letter bearer", "Bearer ABCDEFGHJKLMNPQRS"],
+    ["all-letter confirmation", "Xác nhận GHJKMNPQRSTVWXYZ"],
+    ["lowercase confirmation", "xac nhan ghjkmnpqrstvwxyz"],
+    ["encoded field", { "%74oken": "example" }],
     ["cookie", { headers: { "set-cookie": "a=b" } }],
     ["session_id", { session_id: "abc" }],
     ["a fragment token", "https://app.example.test/home#access_token=abc"],

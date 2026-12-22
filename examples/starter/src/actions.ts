@@ -8,7 +8,9 @@ import {
   createAppActionExecutor,
   defineAppCapabilities,
   renderAppCapabilitiesPrompt,
+  type ActionAuthorizationPhase,
   type ActionDecisionResult,
+  type JsonObject,
   type ActionTurn,
   type ActionTurnSession,
   type AppCapabilities,
@@ -135,7 +137,10 @@ export interface StarterActionsConfig {
    * Recheck at every write that this account may still act: the session or link
    * is current and the account is not suspended.
    */
-  readonly authorize: (scope: OrdinaryPrivateScope) => boolean | Promise<boolean>;
+  readonly authorize: (
+    scope: OrdinaryPrivateScope, actionId: string, input: JsonObject, phase: ActionAuthorizationPhase,
+    turn: StarterActionTurn,
+  ) => boolean | Promise<boolean>;
 }
 
 export interface StarterActionTurn {
@@ -162,7 +167,7 @@ export function createStarterActions(config: StarterActionsConfig) {
     ...turn,
     commerceFree: true,
     shared: false,
-    authorize: () => config.authorize(turn.scope),
+    authorize: (actionId, input, phase) => config.authorize(turn.scope, actionId, input, phase, turn),
     host,
   });
 
@@ -189,7 +194,11 @@ export function createStarterActions(config: StarterActionsConfig) {
      */
     async answerAtumReply(text: string, turn: StarterActionTurn): Promise<ActionDecisionResult | null> {
       const reply = readAtumActionReply(text);
-      if (!reply) return null;
+      if (!reply) {
+        // Quoted or malformed decisions must never fall through to model history.
+        if (!/(?:^|[^a-z0-9])[0-9a-hjkmnp-tv-z]{16}(?![a-z0-9])/i.test(text)) return null;
+        return { status: "refused", summary: honestFallback(turn.locale) };
+      }
       return executor[reply.decision]({ ...turnFor(turn), ref: { code: reply.code } });
     },
 

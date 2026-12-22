@@ -1,20 +1,52 @@
+import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readAtumPanelContext } from "../src/bot-api.js";
-import {
-  clearAtumPanelContext,
-  publishAtumPanelContext,
-  type AtumPanelEntity,
-} from "../src/panel-context.js";
-import { createAtumTextWebhook } from "../src/text-webhook.js";
+import type { AtumPanelEntity } from "../src/panel-context.js";
 import { contextMessage, HELLO, ORIGIN, PanelWindow } from "./support/panel-window.js";
 
+// The platform's assembled run must exercise the packed browser and webhook graphs.
+const { PANEL_SEAM_STAGE: stage, PANEL_SEAM_DIR: seam, EXPERT_SDK_RELEASE_DIR: release } = process.env;
+if (stage) {
+  if (!release || !seam || !["sdk-guest", "sdk-reader"].includes(stage)) throw Error("Invalid SDK seam");
+  for (const file of ["panel-context", "bot-api", "actions", "text-webhook", "body"]) {
+    const packed = execFileSync("tar", [
+      "-xOzf", join(release, "anka-ventures-expert-atum-0.5.0.tgz"), `package/dist/${file}.js`,
+    ]);
+    if (!packed.equals(readFileSync(new URL(`../dist/${file}.js`, import.meta.url)))) {
+      throw Error("Build differs from packed adapter");
+    }
+  }
+}
+const load = (name: string) => import(/* @vite-ignore */ new URL(
+  `../${stage ? "dist" : "src"}/${name}.${stage ? "js" : "ts"}`, import.meta.url,
+).href);
+const { readAtumPanelContext }: typeof import("../src/bot-api.js") = await load("bot-api");
+const { publishAtumPanelContext, clearAtumPanelContext }: typeof import("../src/panel-context.js") = await load("panel-context");
+const { createAtumTextWebhook }: typeof import("../src/text-webhook.js") = await load("text-webhook");
+
+function receipt(read: Record<string, string>) {
+  writeFileSync(join(seam!, "receipts", `${stage}.json`), JSON.stringify({ stage, read }), { flag: "wx" });
+}
+
+// Exact vectors from @atum-platform/app-protocol@0.5.0, independent of the bootstrap pin.
+const vectorBytes = readFileSync(new URL("./support/panel-context-v1.json", import.meta.url));
+type Vector<T> = { name: string; valid: boolean; value: T };
+const vectors = JSON.parse(vectorBytes.toString("utf8")) as {
+  guest: Vector<{ nonce: string; context: { path: string; entity?: AtumPanelEntity } }>[];
+  update: Vector<Update>[];
+  route_cases: { name: string; context: Json }[];
+};
+const NONCE = "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317";
+const NEXT_NONCE = "next-generation-nonce";
 const REPORT_ID = "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77";
 const REPORT: AtumPanelEntity = { kind: "report", id: REPORT_ID, label: "Báo cáo tuần 51" };
 const REPORT_PATH = `/bao-cao/${REPORT_ID}`;
 
 /** The guest message of the wire contract, byte for byte as compact JSON. */
 const GUEST_WIRE =
-  `{"profile":"atum.panel/1","type":"context","nonce":"n1","context":{"path":"/bao-cao/${REPORT_ID}",` +
+  `{"profile":"atum.panel/1","type":"context","nonce":"${NONCE}","context":{"path":"/bao-cao/${REPORT_ID}",` +
   `"entity":{"kind":"report","id":"${REPORT_ID}","label":"Báo cáo tuần 51"}}}`;
 
 /** The public webhook example of the wire contract. */
@@ -123,6 +155,9 @@ describe("readAtumPanelContext", () => {
       { ...good, route_id: `m${"a".repeat(64)}` },
       { surface: "panel", route_id: "market", entity },
       { ...good, path: null },
+      { ...good, path: undefined },
+      { ...good, entity: undefined },
+      { ...good, entity: { ...entity, label: undefined } },
       { ...good, entity: null },
       { ...good, entity: { ...entity, role: "admin" } },
       { ...good, entity: { id: "FPT" } },
@@ -204,6 +239,42 @@ describe("text webhook with a panel context", () => {
   };
   const message = { updateId: 4812, chatId: 88123456789, messageId: 977, text: "how about this?" };
 
+  it("pins the protocol vector bytes", () => {
+    expect(createHash("sha256").update(vectorBytes).digest("hex")).toBe(
+      "eba95bb7dc5dca77a8367276050f6e0fceed1ed8c13405e0bc4cb20c56e060a3",
+    );
+  });
+
+  // Route eligibility belongs to the platform. Every route case is structurally valid.
+  it.each([
+    ...vectors.update,
+    ...vectors.route_cases.map(({ name, context }) => ({ name, value: withContext(context), valid: true })),
+  ])("reviewed update: $name", async ({ value, valid }) => {
+    const m = value.message;
+    const { route_id, ...rest } = m.atum_panel_context ?? {};
+    const expected = valid && route_id ? { ...rest, routeId: route_id } : null;
+    expect(readAtumPanelContext(value)).toStrictEqual(expected);
+    const { admit, status } = await send(value);
+    const privateText = m.chat.type === "private" && m.from.is_bot === false && typeof m.text === "string";
+    const mismatch = privateText && m.from.id !== m.chat.id;
+    expect(status).toBe(mismatch ? 400 : 204);
+    expect(admit.mock.calls).toStrictEqual(privateText && !mismatch ? [[{
+      updateId: value.update_id, chatId: m.chat.id, messageId: m.message_id, text: m.text,
+      ...(expected === null ? {} : { panelContext: expected }),
+    }]] : []);
+  });
+
+  if (stage === "sdk-reader") it("consumes the exact assembled webhook bytes", async () => {
+    const bytes = readFileSync(join(seam!, "webhook.update.json"));
+    const wire = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    const expected = { surface: "panel", routeId: "reports", path: REPORT_PATH, entity: REPORT };
+    expect(readAtumPanelContext(JSON.parse(wire))).toStrictEqual(expected);
+    const { status, admit } = await send(wire);
+    expect(status).toBe(204);
+    expect(admit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ panelContext: expected }));
+    receipt({ "webhook.update.json": createHash("sha256").update(bytes).digest("hex") });
+  });
+
   it("admits the message with its context", async () => {
     const { status, admit } = await send(WEBHOOK_WIRE);
     expect(status).toBe(204);
@@ -246,7 +317,7 @@ describe("publishAtumPanelContext", () => {
     return view;
   };
   /** Finish the handshake with nothing shared yet. */
-  const connect = (pathname: string, nonce = "n1") => {
+  const connect = (pathname: string, nonce = NONCE) => {
     open(pathname);
     clearAtumPanelContext();
     publishAtumPanelContext({});
@@ -264,14 +335,49 @@ describe("publishAtumPanelContext", () => {
     vi.unstubAllGlobals();
   });
 
+  it.each(vectors.guest)("reviewed guest: $name", ({ name, value, valid }) => {
+    // Apps supply only the selection. Profile, type and path are SDK-owned,
+    // so forged envelope keys must never be reproducible on the wire.
+    if (!value.context) {
+      open(REPORT_PATH);
+      publishAtumPanelContext({ entity: REPORT });
+      view.take();
+      view.receive(value);
+      expect(view.take()).toEqual([]);
+      return;
+    }
+    open(value.context.path ?? "");
+    publishAtumPanelContext(value.context.entity ? { entity: value.context.entity } : {});
+    view.take();
+    view.ready(value.nonce);
+    const posted = view.take().map((message) => JSON.stringify(message));
+    if (valid) expect(posted).toEqual([JSON.stringify(value)]);
+    else if (["unknown top-level key", "page title"].includes(name)) {
+      expect(posted).toEqual([GUEST_WIRE]);
+    } else expect(posted).toEqual([]);
+  });
+
+  it("forgets a selection on a same-path navigation", () => {
+    connect("/a");
+    publishAtumPanelContext({ entity: REPORT });
+    view.navigate("/a");
+    view.take();
+    view.ready(NEXT_NONCE);
+    expect(view.take()).toEqual([]);
+  });
+
   it("sends exactly the guest message of the contract, to its own origin only", () => {
     open(REPORT_PATH);
     expect(publishAtumPanelContext({ entity: REPORT })).toBe(false);
     expect(view.posted).toEqual([{ message: HELLO, targetOrigin: ORIGIN }]);
-    view.ready("n1");
+    view.ready(NONCE);
     expect(view.posted).toHaveLength(2);
     expect(JSON.stringify(view.posted[1]?.message)).toBe(GUEST_WIRE);
     expect(view.posted[1]?.targetOrigin).toBe(ORIGIN);
+    if (stage === "sdk-guest") {
+      writeFileSync(join(seam!, "guest.context.json"), JSON.stringify(view.posted[1]?.message), { flag: "wx" });
+      receipt({});
+    }
   });
 
   it("does nothing on import, on the server, in a frame, or on an opaque origin", () => {
@@ -317,14 +423,14 @@ describe("publishAtumPanelContext", () => {
     open(REPORT_PATH);
     publishAtumPanelContext({ entity: REPORT });
     view.take();
-    const answer = { profile: "atum.panel/1", type: "context-ready", nonce: "n1" };
+    const answer = { profile: "atum.panel/1", type: "context-ready", nonce: NONCE };
     view.receive(answer, { source: new PanelWindow() });
     view.receive(answer, { source: null });
     view.receive(answer, { origin: "https://evil.example.test" });
     for (const data of [
       null, "context-ready", [answer], HELLO,
       { ...answer, profile: "atum.panel/2" }, { ...answer, type: "ready" }, { ...answer, extra: 1 },
-      { ...answer, nonce: "" }, { ...answer, nonce: 1 }, { ...answer, nonce: "a b" }, { ...answer, nonce: "n".repeat(129) },
+      { ...answer, nonce: "n1" }, { ...answer, nonce: "!".repeat(16) }, { ...answer, nonce: "" }, { ...answer, nonce: 1 }, { ...answer, nonce: "a b" }, { ...answer, nonce: "n".repeat(129) },
       { profile: "atum.panel/1", type: "context-ready" },
     ]) {
       view.receive(data);
@@ -335,26 +441,26 @@ describe("publishAtumPanelContext", () => {
   it("does not repeat itself when the host repeats its answer", () => {
     open(REPORT_PATH);
     publishAtumPanelContext({ entity: REPORT });
-    view.ready("n1");
+    view.ready(NONCE);
     view.take();
-    view.ready("n1");
-    view.receive(contextMessage("n1", REPORT_PATH, REPORT));
+    view.ready(NONCE);
+    view.receive(contextMessage(NONCE, REPORT_PATH, REPORT));
     expect(view.take()).toEqual([]);
   });
 
   it("repeats the open item under a new nonce", () => {
     open(REPORT_PATH);
     publishAtumPanelContext({ entity: REPORT });
-    view.ready("n1");
+    view.ready(NONCE);
     view.take();
-    view.ready("n2");
-    expect(view.take()).toEqual([contextMessage("n2", REPORT_PATH, REPORT)]);
+    view.ready(NEXT_NONCE);
+    expect(view.take()).toEqual([contextMessage(NEXT_NONCE, REPORT_PATH, REPORT)]);
   });
 
   it("publishes the page alone without an entity", () => {
     connect("/atum/market");
     expect(publishAtumPanelContext({ entity: null })).toBe(true);
-    expect(view.take()).toEqual([contextMessage("n1", "/atum/market")]);
+    expect(view.take()).toEqual([contextMessage(NONCE, "/atum/market")]);
   });
 
   it("clears the old item at once and sends only the last of a fast run", () => {
@@ -364,13 +470,13 @@ describe("publishAtumPanelContext", () => {
     expect(publishAtumPanelContext({ entity: ticker("VCB") })).toBe(false);
     expect(publishAtumPanelContext({ entity: ticker("HPG") })).toBe(false);
     expect(view.take()).toEqual([
-      contextMessage("n1", "/atum/market", ticker("FPT")),
-      contextMessage("n1", "/atum/market"),
+      contextMessage(NONCE, "/atum/market", ticker("FPT")),
+      contextMessage(NONCE, "/atum/market"),
     ]);
     vi.advanceTimersByTime(249);
     expect(view.take()).toEqual([]);
     vi.advanceTimersByTime(1);
-    expect(view.take()).toEqual([contextMessage("n1", "/atum/market", ticker("HPG"))]);
+    expect(view.take()).toEqual([contextMessage(NONCE, "/atum/market", ticker("HPG"))]);
     vi.advanceTimersByTime(5_000);
     expect(view.take()).toEqual([]);
   });
@@ -408,7 +514,7 @@ describe("publishAtumPanelContext", () => {
     view.take();
     clearAtumPanelContext();
     clearAtumPanelContext();
-    expect(view.take()).toEqual([contextMessage("n1", "/atum/market")]);
+    expect(view.take()).toEqual([contextMessage(NONCE, "/atum/market")]);
   });
 
   it("forgets an item cleared before the host answered", () => {
@@ -416,7 +522,7 @@ describe("publishAtumPanelContext", () => {
     publishAtumPanelContext({ entity: { kind: "ticker", id: "FPT" } });
     clearAtumPanelContext();
     view.take();
-    view.ready("n1");
+    view.ready(NONCE);
     expect(view.take()).toEqual([]);
   });
 
@@ -432,7 +538,7 @@ describe("publishAtumPanelContext", () => {
       publishAtumPanelContext({ entity: { kind: "ticker", id: "OK" } });
       view.take();
       expect(publishAtumPanelContext({ entity })).toBe(false);
-      expect(view.take()).toEqual([contextMessage("n1", "/atum/market")]);
+      expect(view.take()).toEqual([contextMessage(NONCE, "/atum/market")]);
       vi.advanceTimersByTime(1_000);
       expect(view.take()).toEqual([]);
     }
@@ -466,10 +572,10 @@ describe("publishAtumPanelContext", () => {
     publishAtumPanelContext({ entity: { kind: "item", id: "A" } });
     view.take();
     view.navigate("/b", kind);
-    expect(view.take()).toEqual([contextMessage("n1", "/b")]);
+    expect(view.take()).toEqual([contextMessage(NONCE, "/b")]);
     view.navigate("/a", kind);
     vi.advanceTimersByTime(5_000);
-    view.ready("n2");
+    view.ready(NEXT_NONCE);
     expect(view.take()).toEqual([]);
   });
 
@@ -489,12 +595,12 @@ describe("publishAtumPanelContext", () => {
     publishAtumPanelContext({ entity: { kind: "item", id: "A" } });
     view.take();
     view.dispatchEvent(new Event("pagehide"));
-    expect(view.take()).toEqual([contextMessage("n1", "/a")]);
+    expect(view.take()).toEqual([contextMessage(NONCE, "/a")]);
     vi.advanceTimersByTime(1_000);
     expect(publishAtumPanelContext({ entity: { kind: "item", id: "A" } })).toBe(false);
     expect(view.take()).toEqual([HELLO]);
-    view.ready("n2");
-    expect(view.take()).toEqual([contextMessage("n2", "/a", { kind: "item", id: "A" })]);
+    view.ready(NEXT_NONCE);
+    expect(view.take()).toEqual([contextMessage(NEXT_NONCE, "/a", { kind: "item", id: "A" })]);
   });
 
   it("keeps what it was given, not later changes to it", () => {
@@ -503,7 +609,7 @@ describe("publishAtumPanelContext", () => {
     publishAtumPanelContext({ entity });
     entity.id = "B";
     view.take();
-    view.ready("n1");
-    expect(view.take()).toEqual([contextMessage("n1", "/a", { kind: "item", id: "A" })]);
+    view.ready(NONCE);
+    expect(view.take()).toEqual([contextMessage(NONCE, "/a", { kind: "item", id: "A" })]);
   });
 });

@@ -31,7 +31,7 @@ export const DEFAULT_CLAIM_LEXICON: ClaimLexicon = Object.freeze({
  * in the app it was proven in.
  */
 export const ACTION_COMPLETION =
-  "\\b(?:i['’]ve|we['’]ve|i\\s+have|we\\s+have|it['’]s|has|have|was|were|is\\s+now|are\\s+now|done|finished|already|just|i\\s+(?:set|put|made|sent|took|turned|cut|wrote)|[a-z]{2,}ed)\\b";
+  "\\b(?:i['’]ve|we['’]ve|i\\s+have|we\\s+have|it['’]s|has|have|was|were|is\\s+now|are\\s+now|done|finished|already|just|i\\s+(?:set|put|made|sent|took|turned|cut|wrote|bought|paid|did|gave|spent|ran|sold|chose|hid|withdrew|shut|got|won|lost|set up)|[a-z]{2,}ed)\\b";
 export const ACTION_CONDITIONAL = wholeWord(
   "khi(?!\\s+nãy)|sau\\s+khi|trước\\s+khi|để|once|when|after|until|before|unless|in\\s+order\\s+to",
 );

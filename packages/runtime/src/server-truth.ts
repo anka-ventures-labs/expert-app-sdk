@@ -1,3 +1,4 @@
+import { findCredentialLeak } from "./credential-scan.js";
 import type { AppCapabilities, AppLocale } from "./capabilities.js";
 import { DEFAULT_NAVIGATE_TOOL_NAME } from "./capabilities.js";
 import {
@@ -95,6 +96,9 @@ export interface ServerTruthGuardInput {
 const CALL_WORDS = "tools?|functions?|function_call|tool_call";
 const MAX_SAMPLES = 5;
 const MAX_SAMPLE_LENGTH = 200;
+// Fail closed before running host expressions over unbounded model output.
+const MAX_REPLY = 65_536;
+const MAX_CLAUSE = 8_192;
 
 function re(source: string, flags = "iu"): RegExp {
   return new RegExp(source, flags);
@@ -137,16 +141,17 @@ function nameFamilies(toolNames: readonly string[]): string | null {
 
 export function containsPseudoToolSyntax(text: string, options: PseudoToolOptions): boolean {
   if (!text) return false;
+  if (text.length > MAX_REPLY) return true;
   if (options.internalMarkers && globalCopy(options.internalMarkers).test(text)) return true;
   const keys = alternation(options.argumentKeys ?? []);
-  if (keys && re(`^\\s*(?:${keys})\\s*:`, "im").test(text)) return true;
+  if (keys && re(`^[\\t ]*(?:${keys})\\s*:`, "im").test(text)) return true;
   const families = nameFamilies(options.toolNames);
   if (!families) return false;
   const boundary = "(?:^|[\\s`\"'({\\[])";
   return (
     re(`${boundary}(?:tools?|function|function_call|tool_call)\\s*:\\s*(?:${families})[a-z0-9_:-]*`, "i").test(text) ||
     re(`${boundary}(?:${CALL_WORDS})\\s*\\.\\s*(?:${families})[a-z0-9_]*`, "i").test(text) ||
-    re(`${boundary}\\{?\\s*["']?name["']?\\s*:\\s*["']?(?:${families})[a-z0-9_]*`, "i").test(text) ||
+    re(`${boundary}(?:\\{\\s*)?["']?name["']?\\s*:\\s*["']?(?:${families})[a-z0-9_]*`, "i").test(text) ||
     options.toolNames.some((name) =>
       // A name that is also an ordinary word only counts when it is called.
       re(`${boundary}${escapeRegExp(name)}${name.includes("_") ? "\\b" : "\\s*[({]"}`, "i").test(text),
@@ -187,6 +192,7 @@ export function sanitizePseudoToolSyntax(
   input: string,
   options: PseudoToolOptions,
 ): { readonly text: string; readonly stripped: boolean } {
+  if (input.length > MAX_REPLY) return { text: "", stripped: true };
   const leaks = (block: string) => containsPseudoToolSyntax(block, options);
   if (!leaks(input)) return { text: input, stripped: false };
 
@@ -200,32 +206,34 @@ export function sanitizePseudoToolSyntax(
   let text = input;
   if (options.internalMarkers) text = text.replace(globalCopy(options.internalMarkers), drop);
   text = text
-    .replace(/```[^\n]*\n?[\s\S]*?```/g, dropIfLeaked)
-    .replace(/^\s*\{(?:[^{}]|\{[^{}]*\})*\}[\t ]*\n?/gm, dropIfLeaked)
-    .replace(re(`^[\\t ]*(?:${CALL_WORDS})\\s*[:.]\\s*[a-z_]+[\\t ]*\\n?`, "gim"), dropIfLeaked);
+    .replace(/```[\s\S]*?```/g, dropIfLeaked)
+    .replace(/^[\t ]*\{(?:[^{}]|\{[^{}]*\})*\}[\t ]*\n?/gm, dropIfLeaked)
+    .replace(re(`^[\\t ]*(?:${CALL_WORDS})\\s*[:.]\\s*[a-z_]+[\\t ]*(?:\\n|$)`, "gim"), dropIfLeaked);
 
   const names = alternation(options.toolNames);
   if (names) {
     const invocation = re(`(?:((?:${CALL_WORDS})\\s*[:.]\\s*))?\\b(${names})\\b`, "gi");
-    const spans: { readonly start: number; readonly end: number }[] = [];
+    const parts: string[] = [];
+    let cursor = 0;
+    let calls = 0;
     for (const match of text.matchAll(invocation)) {
       const start = match.index;
-      if (spans.some((span) => start >= span.start && start < span.end)) continue;
+      if (start < cursor) continue;
       let end = start + match[0].length;
       const space = /^\s*/.exec(text.slice(end))?.[0].length ?? 0;
       const opener = text[end + space];
       const called = opener === "(" || opener === "{";
       if (!called && match[1] === undefined && !(match[2] as string).includes("_")) continue;
+      if (called && ++calls > 128) return { text: "", stripped: true };
       if (called) end = callEnd(text, end + space);
-      spans.push({ start, end });
-    }
-    for (const span of spans.reverse()) {
-      text = text.slice(0, span.start) + text.slice(span.end);
+      parts.push(text.slice(cursor, start));
+      cursor = end;
       stripped = true;
     }
+    if (cursor) text = parts.join("") + text.slice(cursor);
   }
   const keys = alternation(options.argumentKeys ?? []);
-  if (keys) text = text.replace(re(`^\\s*(?:${keys})\\s*:[^\\n]*`, "gim"), drop);
+  if (keys) text = text.replace(re(`^[\\t ]*(?:${keys})\\s*:[^\\n]*`, "gim"), drop);
   return { text: text.replace(/\n{3,}/g, "\n\n").trim(), stripped };
 }
 
@@ -281,7 +289,7 @@ function collapse(text: string): string {
   // Empty punctuation is not an answer, but there is no minimum length for real prose.
   return text
     .replace(/^[\t ]*[,;.!?]+[\t ]*(?=\n|$)/gm, "")
-    .replace(/[ \t]+\n/g, "\n")
+    .replace(/(?<![ \t])[ \t]+\n/g, "\n")
     .replace(/(?<=[.!?]) {2,}/g, " ")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
@@ -301,7 +309,7 @@ function layerResult(
     actionClaimStripped: stripped && layer === "action",
     purchaseClaimStripped: stripped && layer === "purchase",
     reasons,
-    samples: samples.slice(0, MAX_SAMPLES).map((sample) => sample.trim().slice(0, MAX_SAMPLE_LENGTH)),
+    samples: samples.slice(0, MAX_SAMPLES).filter((sample) => !findCredentialLeak(sample)).map((sample) => sample.trim().slice(0, MAX_SAMPLE_LENGTH)),
   };
 }
 
@@ -387,6 +395,7 @@ export function stripUnreceiptedActionClaims(
   text: string,
   options: ActionClaimOptions,
 ): ServerTruthGuardResult {
+  if (text.length > MAX_REPLY) return layerResult("action", "", ["reply_too_long"], []);
   const lexicon = actionLexicon(options.lexicon ?? DEFAULT_CLAIM_LEXICON);
   const reasons = new Set<string>();
   const samples: string[] = [];
@@ -397,17 +406,19 @@ export function stripUnreceiptedActionClaims(
     try {
       return options.matchesOutcome(actionId, sentence) === true;
     } catch {
-      return !namesTarget(sentence);
+      return false;
     }
   };
   const problem = (segment: string): string | null => {
     const sentence = normalise(segment);
     if (sentence === "") return null;
+    if (sentence.length > MAX_CLAUSE) return "sentence_too_long";
     const claims = actionClaims(sentence, options.actionClaims, lexicon);
     const proven = claims.filter((claim) => verified(claim.actionId, sentence));
-    // Two actions may share wording. One proven claim covers the words they share.
+    // Only identical spans share wording. A shorter confirmed action cannot
+    // prove the extra words of a more specific, unconfirmed claim.
     const unproven = claims.find(
-      (claim) => !proven.some((other) => other.start < claim.end && claim.start < other.end),
+      (claim) => !proven.some((other) => other.start === claim.start && claim.end === other.end),
     );
     if (unproven) return `unreceipted_action_claim:${unproven.actionId}`;
     if (!options.suppressGenericCompletion || proven.length > 0) return null;
@@ -504,11 +515,12 @@ export function needsPurchaseFacts(
   text: string,
   options: PurchaseClaimPatterns & { readonly lexicon?: ClaimLexicon },
 ): boolean {
-  if (!text) return false;
+  if (!text || text.length > MAX_REPLY) return false;
   const lexicon = options.lexicon ?? DEFAULT_CLAIM_LEXICON;
   return text.split("\n").some((line) =>
     line.split(re(SENTENCE_BREAK, "u")).some((sentence) => {
       const normalised = normalise(sentence);
+      if (normalised.length > MAX_CLAUSE) return false;
       return (
         allMatches(options.orderCode, normalised).length > 0 ||
         completedPurchase(normalised, options, lexicon) !== null
@@ -527,6 +539,7 @@ export function stripUnverifiedPurchaseClaims(
   },
 ): ServerTruthGuardResult {
   const lexicon = options.lexicon ?? DEFAULT_CLAIM_LEXICON;
+  if (text.length > MAX_REPLY) return layerResult("purchase", "", ["reply_too_long"], []);
   const known: PurchaseFacts = facts ?? {
     paidAmounts: [],
     grantCounts: [],
@@ -539,6 +552,7 @@ export function stripUnverifiedPurchaseClaims(
   const verdict = (sentence: string): string | null => {
     const normalised = normalise(sentence);
     if (!normalised) return null;
+    if (normalised.length > MAX_CLAUSE) return "sentence_too_long";
     for (const [reason, source] of options.serverOnlySentences ?? []) {
       if (re(source).test(normalised)) return reason;
     }
@@ -566,9 +580,13 @@ export function stripUnverifiedPurchaseClaims(
   const kept = text.split(re(`(${SENTENCE_BREAK}|\\n+)`, "u")).map((segment) => {
     const reason = segment ? verdict(segment) : null;
     if (!reason) return segment ?? "";
+    if (reason === "sentence_too_long") {
+      reasons.add(reason);
+      return "";
+    }
     let removedClaim = false;
     return segment
-      .split(/((?<!\d),(?!\d)|[;|]|\s+(?:và|nhưng|còn)\s+)/iu)
+      .split(/((?<!\d),(?!\d)|[;|]|(?<!\s)\s+(?:và|nhưng|còn)\s+)/iu)
       .map((part, index) => {
         if (index % 2 === 1) return part;
         const ownReason = verdict(part);
@@ -638,13 +656,15 @@ export function createServerTruthGuard(options: ServerTruthGuardOptions): {
         result = stripUnverifiedPurchaseClaims(action.text, null, { ...NO_PURCHASE, ...claimOptions });
         purchaseClaimStripped = result.stripped;
       }
+      const leaked = findCredentialLeak(result.text) !== null;
       return {
-        text: result.text,
-        stripped: pseudo.stripped || action.stripped || purchaseClaimStripped,
+        text: leaked ? "" : result.text,
+        stripped: leaked || pseudo.stripped || action.stripped || purchaseClaimStripped,
         pseudoToolStripped: pseudo.stripped,
         actionClaimStripped: action.stripped,
         purchaseClaimStripped,
         reasons: [
+          ...(leaked ? ["leak_blocked"] : []),
           ...(pseudo.stripped ? ["pseudo_tool_syntax"] : []),
           ...action.reasons,
           ...(purchaseClaimStripped ? result.reasons : []),

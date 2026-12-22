@@ -10,7 +10,7 @@ const TEXT_RULES: readonly (readonly [kind: string, source: string, flags: strin
   ["private_key", "-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----", ""],
   ["jwt", "(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{4,}\\.[A-Za-z0-9_-]{4,}\\.[A-Za-z0-9_-]*", ""],
   ["authorization_header", "(?:^|[^a-z])authorization[\"']?\\s*[:=]\\s*[\"']?\\S{4,}", "i"],
-  ["bearer_token", "(?:^|[^a-z])bearer\\s+(?=[A-Za-z0-9._~+/=-]*\\d)[A-Za-z0-9._~+/=-]{12,}", "i"],
+  ["bearer_token", "(?:^|[^a-z])bearer\\s+[A-Za-z0-9._~+/=-]{12,}", "i"],
   [
     "secret_parameter",
     "[?&#;](?:t|token|access_token|refresh_token|id_token|token_hash|code|otp|magic|session|session_id|sig|signature|key|secret|password|auth|api_key|apikey|jwt|ticket|x-amz-signature|x-amz-credential|x-goog-signature)=[^&#\\s]+",
@@ -18,7 +18,7 @@ const TEXT_RULES: readonly (readonly [kind: string, source: string, flags: strin
   ],
   [
     "secret_assignment",
-    "(?:access_?token|refresh_?token|id_?token|session_?token|api_?key|client_?secret|private_?key|password|mật khẩu)[\"']?\\s*[:=]\\s*[\"']?[^\\s\"',}]{6,}",
+    "(?:token|access_?token|refresh_?token|id_?token|session_?token|api_?key|client_?secret|private_?key|password|secret|mật khẩu)[\"']?\\s*[:=]\\s*[\"']?[^\\s\"',}]{6,}",
     "iu",
   ],
   [
@@ -33,8 +33,8 @@ const TEXT_RULES: readonly (readonly [kind: string, source: string, flags: strin
   ],
   [
     "confirmation_code",
-    "(?:[Xx]ác nhận|XÁC NHẬN|[Xx]ac nhan|[Hh]ủy|[Hh]uỷ|HỦY|[Hh]uy|[Cc]onfirm|[Cc]ancel)\\s+(?=[A-Z]*\\d)[0-9A-HJKMNP-TV-Z]{16}(?![0-9A-Za-z])",
-    "u",
+    "(?:xác\\s+nhận|xac\\s+nhan|hủy|huỷ|huy|confirm|cancel)\\s+[0-9A-HJKMNP-TV-Z]{16}(?![0-9A-Za-z])",
+    "iu",
   ],
 ];
 
@@ -82,6 +82,8 @@ function scanText(text: string): string | null {
     if (next === current) break;
     current = next;
   }
+  const finalKind = textKind(current);
+  if (finalKind) return finalKind;
   for (const decoded of base64Decoded(current)) {
     const kind = textKind(decoded);
     if (kind) return kind;
@@ -105,15 +107,15 @@ export function findCredentialLeak(
     if (typeof current !== "object" || current === null) return null;
     if (depth > MAX_DEPTH) return { path, kind: "too_deep" };
     for (const [key, entry] of Object.entries(current)) {
-      const secretKey = !Array.isArray(current) && SECRET_KEY.test(key);
+      const secretKey = !Array.isArray(current) && SECRET_KEY.test(percentDecode(key));
       // A key can itself carry a secret, so it is only echoed when it is a plain name.
-      const childPath = `${path}.${/^[A-Za-z0-9_-]{1,40}$/.test(key) ? key : "?"}`;
-      if (secretKey && entry !== null && entry !== undefined && entry !== "" && typeof entry !== "boolean") {
-        return { path: childPath, kind: "secret_field" };
-      }
       if (!Array.isArray(current)) {
         const kind = scanText(key);
         if (kind) return { path: `${path}.?`, kind };
+      }
+      const childPath = `${path}.${/^[A-Za-z0-9_-]{1,40}$/.test(key) ? key : "?"}`;
+      if (secretKey && entry !== null && entry !== undefined && entry !== "" && typeof entry !== "boolean") {
+        return { path: childPath, kind: "secret_field" };
       }
       const found = visit(entry, childPath, depth + 1);
       if (found) return found;
