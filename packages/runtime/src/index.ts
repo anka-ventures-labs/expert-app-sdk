@@ -8,6 +8,28 @@ export {
   type InlineActionKind,
 } from "./app-navigation.js";
 export {
+  defineAppCapabilities,
+  resolveCapabilityView,
+  type ActionEffect,
+  type ActionExecutionContext,
+  type ActionInputProperty,
+  type ActionInputSchema,
+  type ActionOutcome,
+  type ActionPolicy,
+  type AppActionDefinition,
+  type AppCapabilities,
+  type AppChannel,
+  type AppLocale,
+  type AppScreenDefinition,
+  type CapabilityView,
+  type CapabilityViewOptions,
+  type ConfirmFirstAction,
+  type ExecuteNowAction,
+  type HandoffOnlyAction,
+  type Localized,
+} from "./capabilities.js";
+export { renderAppCapabilitiesPrompt } from "./capabilities-prompt.js";
+export {
   DEFAULT_OPENROUTER_PRICING_USD,
   DEFAULT_USD_TO_VND_RATE,
   buildOpenRouterChatRequest,

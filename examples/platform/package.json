@@ -8,7 +8,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@anka-ventures/expert-commerce": "^0.2.0",
-    "@anka-ventures/expert-workflows": "^0.2.0"
+    "@anka-ventures/expert-commerce": "^0.3.0",
+    "@anka-ventures/expert-workflows": "^0.3.0"
   }
 }

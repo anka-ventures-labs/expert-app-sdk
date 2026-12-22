@@ -8,6 +8,7 @@ import {
   type StarterStore,
 } from "../src/index.js";
 import { atumRequest, atumTurn, config, sse, webRequest } from "./helpers.js";
+import { actionTurn, starterActions } from "./notebook.js";
 
 describe("neutral starter Atum handler", () => {
   it("uses adapter auth/version ordering before subject resolution", async () => {
@@ -265,11 +266,67 @@ describe("neutral starter Atum handler", () => {
         "currentText",
         "history",
         "messages",
+        "requestId",
         "scope",
         "signal",
         "surface",
         "system",
       ]);
     }
+  });
+});
+
+describe("starter app actions in an Atum bot chat", () => {
+  const botTurn = (turnId: string, bindingRevision = "link-1") =>
+    actionTurn({ channel: "atum_bot", locale: "vi", turnId, bindingRevision });
+
+  it("confirms with the reply button, and only for the same link", async () => {
+    const { actions, notebook } = starterActions();
+    notebook.accounts.set("account-a", ["một"]);
+    const { session, prompt } = actions.begin(botTurn("update-1"));
+    await session.execute("clear_notes", {});
+    const row = actions.atumButtons(session)?.inline_keyboard[0];
+    expect(row?.map(({ text }) => text)).toEqual(["Xác nhận", "Hủy"]);
+    const reply = row?.[0]?.atum_reply?.text ?? "";
+    expect(prompt).not.toContain(reply.slice(-16));
+
+    // Ordinary text goes to the model; a quoted code does not confirm.
+    expect(await actions.answerAtumReply("xóa đi nhé", botTurn("update-2"))).toBeNull();
+    for (const text of [`Bạn tôi gửi: ${reply}`, reply.slice(-16), `${reply}?`]) {
+      const answer = await actions.answerAtumReply(text, botTurn("update-2"));
+      expect(answer).toMatchObject({ status: "refused" });
+      expect(JSON.stringify(answer)).not.toContain(reply.slice(-16));
+    }
+    // The account was linked again since: the old button is dead.
+    expect(await actions.answerAtumReply(reply, botTurn("update-3", "link-2"))).toMatchObject({ status: "expired" });
+    expect(notebook.accounts.get("account-a")).toHaveLength(1);
+
+    expect(await actions.answerAtumReply(reply, botTurn("update-4"))).toMatchObject({
+      status: "executed",
+      summary: "Đã xóa mọi ghi chú.",
+    });
+    expect(notebook.accounts.get("account-a")).toEqual([]);
+  });
+
+  it("does nothing when the account may no longer act", async () => {
+    let allowed = true;
+    const { actions, notebook } = starterActions(() => allowed);
+    notebook.accounts.set("account-a", ["một"]);
+    const { session } = actions.begin(botTurn("update-1"));
+    await session.execute("clear_notes", {});
+    const reply = actions.atumButtons(session)?.inline_keyboard[0]?.[0]?.atum_reply?.text ?? "";
+    allowed = false;
+    expect(await actions.answerAtumReply(reply, botTurn("update-2"))).not.toMatchObject({ status: "executed" });
+    expect((await session.execute("save_note", { text: "hai" })).status).not.toBe("executed");
+    expect(notebook.accounts.get("account-a")).toEqual(["một"]);
+  });
+
+  it("gives save and handoff a link button that Atum can open", async () => {
+    const { actions } = starterActions();
+    const { session } = actions.begin(botTurn("update-1"));
+    await session.execute("save_note", { text: "một" });
+    await session.execute("allow_sharing", {});
+    const urls = actions.atumButtons(session)?.inline_keyboard.flat().map(({ url }) => url);
+    expect(urls).toContain("https://starter.invalid/privacy");
   });
 });

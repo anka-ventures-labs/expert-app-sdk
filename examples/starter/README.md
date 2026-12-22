@@ -92,6 +92,17 @@ profile, memory, message, classifier or telemetry storage. Web calls carry no
 or horizontally scaled deployments. Create a fresh instance per local demo or
 test. It stores no request headers or credentials.
 
+## App actions
+
+[actions.ts](src/actions.ts) shows how a bot can act in the app: `save_note` runs
+at once, `clear_notes` waits for the user's confirmation, and `allow_sharing`
+only opens the page where the user decides. `createTextCall` receives a
+`requestId`; pass it as the `turnId` of `actions.begin`. The
+[web](test/web.test.ts) and [Atum](test/atum.test.ts) tests run each kind from the
+model's call to the write. Read
+[App capabilities and actions](../../docs/app-capabilities.md) before you copy it:
+production needs a durable confirmation store.
+
 ## Next.js route wrappers
 
 Create the configured application once in a server-only module. A Next host can

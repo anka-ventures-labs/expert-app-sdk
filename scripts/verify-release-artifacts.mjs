@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
+import { rolldown } from "rolldown";
 import { releasePackages } from "./release-packages.mjs";
 
 const root = resolve(import.meta.dirname, "..");
@@ -100,6 +101,44 @@ function installConsumer(name, manifest) {
   return directory;
 }
 
+/** Server-render the action cards and the panel hook, as any React host does. */
+function checkReactRendering(directory, reactVersion) {
+  run("node", [
+    "--input-type=module",
+    "-e",
+    `const { createElement: h, version } = await import("react");
+    const { renderToString } = await import("react-dom/server");
+    const sdk = await import("@anka-ventures/expert-react");
+    if (version !== ${JSON.stringify(reactVersion)}) throw new Error("Unexpected React " + version);
+    if (sdk.ExpertActionReceiptCard !== sdk.ExpertActionReceipt) throw new Error("Receipt alias differs");
+    const Page = () => { sdk.useAtumPanelContext({ kind: "report", id: "1" }); return h("p", null, "page"); };
+    const html = renderToString(h("div", null,
+      h(Page),
+      h(sdk.ExpertActionConfirmCard, {
+        confirmation: {
+          confirmationId: "AAAAAAAAAAAAAAAAAAAAAA", expiresAt: "2999-01-01T00:00:00.000Z",
+          title: "Delete the note", lines: ["One note"], confirmLabel: "Confirm", cancelLabel: "Keep",
+        },
+        submit: () => Promise.reject(new Error("not used")),
+      }),
+      h(sdk.ExpertActionReceipt, { status: "executed", summary: "Note saved.", link: { label: "Open", path: "/notes" } })));
+    for (const part of ["<p>page</p>", "Delete the note", "One note", 'data-action-state="idle"', "Note saved.", 'href="/notes"'])
+      if (!html.includes(part)) throw new Error("Rendered markup is missing " + part);`,
+  ], directory);
+}
+
+/** Bundle packed entry points for a browser. Anything left to load at run time must be React. */
+async function checkBrowserBundle(directory, specifiers) {
+  const entry = join(directory, "browser-entry.mjs");
+  writeFileSync(entry, specifiers.map((name, index) => `export * as m${index} from "${name}";\n`).join(""));
+  const bundle = await rolldown({ input: entry, platform: "browser", external: /^react(?:\/|$)/, logLevel: "warn" });
+  const { output } = await bundle.generate({ format: "esm" });
+  await bundle.close();
+  const left = output.flatMap((file) => file.type === "chunk" ? [...file.imports, ...file.dynamicImports] : [])
+    .filter((name) => !/^react(?:\/|$)/.test(name) && !output.some((file) => file.fileName === name));
+  if (left.length > 0) throw new Error(`Browser bundle still needs ${left.join(", ")}`);
+}
+
 try {
   if (existsSync(join(root, "vendor"))) {
     throw new Error("vendor/ must not exist in the public tree");
@@ -138,6 +177,41 @@ try {
     "-e",
     "const [m,p]=await Promise.all([import('@anka-ventures/expert-runtime'),import('@anka-ventures/expert-runtime/proxy')]);if(typeof m.createExpertRuntime!=='function'||typeof m.defineSkill!=='function'||typeof m.parseOpenRouterAccounting!=='function'||typeof p.exactHttpsOrigin!=='function'||typeof p.createDualSessionResolver!=='function')process.exit(1)",
   ], core);
+  run("node", [
+    "--input-type=module",
+    "-e",
+    `const a = await import("@anka-ventures/expert-runtime/actions");
+    const t = await import("@anka-ventures/expert-runtime/server-truth");
+    const input = { type: "object", properties: {}, additionalProperties: false };
+    const capabilities = a.defineAppCapabilities({
+      appName: "Check",
+      routes: [{ id: "notes", path: "/notes", label: "Notes", description: "Notes", whenToSuggest: "always" }],
+      actions: [{
+        id: "clear_notes", label: "Clear notes", description: "Clears notes.", whenToUse: "On request.", effect: "delete",
+        policy: "confirm_first", screen: "notes", input, claimPatterns: [/deleted your notes/iu],
+        prepare: () => ({ summary: { title: "Clear notes", lines: ["All"] }, fingerprint: "v1" }),
+        handler: () => { writes += 1; return { status: "ok", summary: "Notes cleared." }; },
+      }],
+    });
+    let writes = 0;
+    const executor = a.createAppActionExecutor({
+      capabilities, origin: "https://app.example.test", pendingStore: a.createMemoryPendingActionStore(),
+    });
+    const turn = {
+      commerceFree: true, shared: false, channel: "web", locale: "en", bindingRevision: "1", turnId: "1", host: null,
+      authorize: () => true,
+      scope: { kind: "ordinary-private", appId: "a", accountId: "b", conversationId: "c" },
+    };
+    const session = executor.forTurn(turn);
+    const proposed = await session.execute("clear_notes", {});
+    const ref = { id: session.receipts[0].confirmation.confirmationId };
+    if (proposed.status !== "confirmation_required" || writes !== 0) process.exit(1);
+    const guard = t.createServerTruthGuard(t.guardOptionsFromCapabilities(capabilities));
+    const guarded = await guard.guard({ text: "Hello. I deleted your notes.", receipts: session.receipts });
+    if (guarded.text.trim() !== "Hello.") process.exit(1);
+    const results = await Promise.all([executor.confirm({ ...turn, ref }), executor.confirm({ ...turn, ref })]);
+    if (writes !== 1 || !results.some((result) => result.status === "executed")) process.exit(1);`,
+  ], core);
 
   const appConsent = installConsumer("consent", {
     name: "expert-consent-release-check",
@@ -166,16 +240,20 @@ try {
     dependencies: {
       "@anka-ventures/expert-react": `file:${react.path}`,
       react: "18.3.1",
+      "react-dom": "18.3.1",
     },
   });
-  if (existsSync(join(reactOnly, "node_modules", "@anka-ventures", "expert-runtime"))) {
-    throw new Error("React-only installation unexpectedly contains the runtime");
+  for (const name of ["expert-runtime", "expert-atum"]) {
+    if (existsSync(join(reactOnly, "node_modules", "@anka-ventures", name))) {
+      throw new Error(`React-only installation unexpectedly contains ${name}`);
+    }
   }
   run("node", [
     "--input-type=module",
     "-e",
     "const m=await import('@anka-ventures/expert-react');if(typeof m.ExpertChat!=='function'||typeof m.createExpertChatController!=='function'||typeof m.ExpertAppShell!=='function'||typeof m.detectEmbeddedSurface!=='function'||typeof m.useMobileChatViewport!=='function'||typeof m.lockBodyScroll!=='function'||typeof m.ExpertMissionControl!=='function')process.exit(1)",
   ], reactOnly);
+  checkReactRendering(reactOnly, "18.3.1");
 
   const devkitOnly = installConsumer("devkit-only", {
     name: "expert-atum-devkit-release-check",
@@ -235,8 +313,34 @@ try {
     const client = createAtumBotClient({ token: "release_check_token" });
     if (typeof createAtumBotClient !== "function" || typeof client.redeemLaunch !== "function" ||
       typeof client.authorizeLaunch !== "function" || readAtumStartParam("#atum_start_param=sample") !== "sample")
-      process.exit(1);`,
+      process.exit(1);
+    const actions = await import("@anka-ventures/expert-atum/actions");
+    const panel = await import("@anka-ventures/expert-atum/panel-context");
+    const { readAtumPanelContext, toAtumReplyMarkup } = await import("@anka-ventures/expert-atum/bot-api");
+    if (toAtumReplyMarkup !== actions.toAtumReplyMarkup || panel.publishAtumPanelContext({}) !== false) process.exit(1);
+    const code = "0123456789ABCDEF";
+    const markup = toAtumReplyMarkup([{ id: "c", kind: "confirm", label: "x", code, commerce: false }], { commerceFree: true });
+    if (actions.readAtumActionReply(markup.inline_keyboard[0][0].atum_reply.text)?.code !== code) process.exit(1);
+    const read = (context) => JSON.stringify(readAtumPanelContext({ update_id: 4812, message: {
+      message_id: 977, date: 1766391000, text: "how about this?",
+      chat: { id: 88123456789, type: "private", first_name: "Minh" },
+      from: { id: 88123456789, is_bot: false, first_name: "Minh" },
+      atum_panel_context: context,
+    } }));
+    const context = { surface: "panel", route_id: "market", path: "/atum/market/FPT",
+      entity: { kind: "ticker", id: "FPT", label: "FPT" } };
+    if (read(context) !== '{"surface":"panel","routeId":"market","path":"/atum/market/FPT","entity":{"kind":"ticker","id":"FPT","label":"FPT"}}' ||
+      read({ ...context, path: "/a?b" }) !== "null") process.exit(1);`,
   ], full);
+  checkReactRendering(full, "19.3.1");
+  const browserEntries = [
+    "@anka-ventures/expert-atum/bot-api",
+    "@anka-ventures/expert-atum/actions",
+    "@anka-ventures/expert-atum/panel-context",
+    "@anka-ventures/expert-react",
+  ];
+  await checkBrowserBundle(full, browserEntries);
+  await checkBrowserBundle(reactOnly, ["@anka-ventures/expert-react"]);
   run("node", [
     "--input-type=module", "-e",
     `const [wh, launch, lc, cl, ph, payos, con] = await Promise.all([
@@ -300,6 +404,9 @@ try {
     coreAtumFree: true,
     consentAtumFree: true,
     react18RuntimeFree: true,
+    react18AtumFree: true,
+    reactServerRendered: ["18.3.1", "19.3.1"],
+    browserBundled: browserEntries,
   }, null, 2)}\n`);
 } finally {
   rmSync(temporary, { recursive: true, force: true });

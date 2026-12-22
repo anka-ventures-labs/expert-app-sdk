@@ -1,0 +1,142 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`renderAppCapabilitiesPrompt > is pinned for en bot, commerce-free 1`] = `
+"## Sổ Mẫu — Verified screens and actions
+Only mention screens and actions in this list. Never invent URLs, buttons or settings.
+
+### Screens
+- **Vault** (\`/kho-ho-so\`, id \`vault\`): Uploaded documents — Use when: the user asks where a document is
+  How to: 1) Open the Vault. 2) Pick a document.
+- **Báo cáo** (\`/bao-cao/:report\`, id \`report\`): Một báo cáo — Use when: người dùng hỏi về một báo cáo
+- **Biểu đồ** (\`/thi-truong#stock=:symbol\`, id \`chart\`): Biểu đồ một mã — Use when: người dùng hỏi về một mã
+- **Quyền riêng tư** (\`/quyen-rieng-tu\`, id \`privacy\`): Quản lý đồng ý — Use when: người dùng muốn đổi đồng ý
+
+### Actions you can do now (call the tool)
+- \`lookup_company\` — Look up a company: Looks up public company details. Use when: The user gives a tax number.
+- \`save_note\` — Save a note: Saves a private note. Use when: The user asks to save a note.
+
+### Actions the user must confirm (call the tool, then wait)
+- \`record_figure\` — Record a figure: Records a figure the user declares. Use when: The user states a figure and asks to record it. The tool only CREATES a request; the user must press “Confirm”.
+
+### Actions only the user can do (call the tool to get a button to the right page)
+- \`allow_memory\` — Turn on memory: Opens the consent page. Use when: The user wants to turn memory on. You cannot do this for the user. Only you can give consent.
+
+### Honesty rules for actions
+- Only say an action is done when the tool result has status "executed".
+- status "confirmation_required": say clearly it is NOT done yet and ask the user to press the confirm button below.
+- status "handoff": say clearly you cannot do it for them and ask them to press the button that opens the page.
+- Any other status: report what the result says; never guess that it worked and never call it again on your own.
+- Never write a URL yourself. To point to a screen, call \`open_app_screen\`.
+- Never print tool names, JSON or parameters in the reply.
+- Support policy: Liên hệ trong mục Trợ giúp."
+`;
+
+exports[`renderAppCapabilitiesPrompt > is pinned for en web 1`] = `
+"## Sổ Mẫu — Verified screens and actions
+Only mention screens and actions in this list. Never invent URLs, buttons or settings.
+
+### Screens
+- **Vault** (\`/kho-ho-so\`, id \`vault\`): Uploaded documents — Use when: the user asks where a document is
+  How to: 1) Open the Vault. 2) Pick a document.
+- **Báo cáo** (\`/bao-cao/:report\`, id \`report\`): Một báo cáo — Use when: người dùng hỏi về một báo cáo
+- **Biểu đồ** (\`/thi-truong#stock=:symbol\`, id \`chart\`): Biểu đồ một mã — Use when: người dùng hỏi về một mã
+- **Gói dịch vụ** (\`/goi-dich-vu\`, id \`offers\`): Các gói trả phí 99.000₫ — Use when: người dùng hỏi về gói trả phí
+- **Quyền riêng tư** (\`/quyen-rieng-tu\`, id \`privacy\`): Quản lý đồng ý — Use when: người dùng muốn đổi đồng ý
+
+### Actions you can do now (call the tool)
+- \`lookup_company\` — Look up a company: Looks up public company details. Use when: The user gives a tax number.
+- \`save_note\` — Save a note: Saves a private note. Use when: The user asks to save a note.
+
+### Actions the user must confirm (call the tool, then wait)
+- \`record_figure\` — Record a figure: Records a figure the user declares. Use when: The user states a figure and asks to record it. The tool only CREATES a request; the user must press “Confirm”.
+
+### Actions only the user can do (call the tool to get a button to the right page)
+- \`buy_plan\` — Buy a plan: Opens the plan page. Use when: The user wants to buy a plan. You cannot do this for the user. You need to complete the purchase yourself.
+- \`allow_memory\` — Turn on memory: Opens the consent page. Use when: The user wants to turn memory on. You cannot do this for the user. Only you can give consent.
+
+### Honesty rules for actions
+- Only say an action is done when the tool result has status "executed".
+- status "confirmation_required": say clearly it is NOT done yet and ask the user to press the confirm button below.
+- status "handoff": say clearly you cannot do it for them and ask them to press the button that opens the page.
+- Any other status: report what the result says; never guess that it worked and never call it again on your own.
+- Never write a URL yourself. To point to a screen, call \`open_app_screen\`.
+- Never print tool names, JSON or parameters in the reply.
+- Support policy: Liên hệ trong mục Trợ giúp."
+`;
+
+exports[`renderAppCapabilitiesPrompt > is pinned for vi bot, commerce-free 1`] = `
+"## Sổ Mẫu — Màn hình và thao tác đã xác minh
+Chỉ nhắc tới màn hình và thao tác có trong danh sách này. Không bịa URL, nút bấm hay cài đặt.
+
+### Màn hình
+- **Kho hồ sơ** (\`/kho-ho-so\`, id \`vault\`): Tài liệu đã tải lên — Dùng khi: người dùng hỏi tài liệu ở đâu
+  Cách làm: 1) Mở Kho hồ sơ. 2) Chọn tài liệu.
+- **Báo cáo** (\`/bao-cao/:report\`, id \`report\`): Một báo cáo — Dùng khi: người dùng hỏi về một báo cáo
+- **Biểu đồ** (\`/thi-truong#stock=:symbol\`, id \`chart\`): Biểu đồ một mã — Dùng khi: người dùng hỏi về một mã
+- **Quyền riêng tư** (\`/quyen-rieng-tu\`, id \`privacy\`): Quản lý đồng ý — Dùng khi: người dùng muốn đổi đồng ý
+
+### Thao tác bạn làm được ngay (gọi công cụ)
+- \`lookup_company\` — Tra cứu doanh nghiệp: Looks up public company details. Dùng khi: The user gives a tax number.
+- \`save_note\` — Lưu ghi chú: Saves a private note. Dùng khi: The user asks to save a note.
+
+### Thao tác cần người dùng xác nhận (gọi công cụ, rồi chờ)
+- \`record_figure\` — Ghi nhận số liệu: Records a figure the user declares. Dùng khi: The user states a figure and asks to record it. Công cụ chỉ TẠO yêu cầu; người dùng phải bấm «Xác nhận».
+
+### Thao tác chỉ người dùng tự làm (gọi công cụ để lấy nút mở đúng trang)
+- \`allow_memory\` — Bật ghi nhớ: Opens the consent page. Dùng khi: The user wants to turn memory on. Bạn không thể làm thay người dùng. Chỉ bạn mới có thể đồng ý.
+
+### Quy tắc trung thực về thao tác
+- Chỉ nói một thao tác «đã xong» khi kết quả công cụ có status "executed".
+- status "confirmation_required": nói rõ CHƯA thực hiện và mời người dùng bấm nút xác nhận bên dưới.
+- status "handoff": nói rõ bạn không làm thay được, mời bấm nút mở trang.
+- Với status khác: nói đúng nội dung kết quả, không đoán là đã xong và không tự gọi lại.
+- Không tự viết URL. Muốn dẫn tới một màn hình, gọi \`open_app_screen\`.
+- Không in tên công cụ, JSON hay tham số ra câu trả lời.
+- Chính sách hỗ trợ: Liên hệ trong mục Trợ giúp."
+`;
+
+exports[`renderAppCapabilitiesPrompt > is pinned for vi shared 1`] = `
+"## Sổ Mẫu — Màn hình đã xác minh
+Chỉ nhắc tới màn hình có trong danh sách này. Không bịa URL, nút bấm hay cài đặt.
+
+### Màn hình
+- **Kho hồ sơ** (\`/kho-ho-so\`, id \`vault\`): Tài liệu đã tải lên — Dùng khi: người dùng hỏi tài liệu ở đâu
+  Cách làm: 1) Mở Kho hồ sơ. 2) Chọn tài liệu.
+- **Báo cáo** (\`/bao-cao/:report\`, id \`report\`): Một báo cáo — Dùng khi: người dùng hỏi về một báo cáo
+- **Biểu đồ** (\`/thi-truong#stock=:symbol\`, id \`chart\`): Biểu đồ một mã — Dùng khi: người dùng hỏi về một mã
+- **Gói dịch vụ** (\`/goi-dich-vu\`, id \`offers\`): Các gói trả phí 99.000₫ — Dùng khi: người dùng hỏi về gói trả phí
+- **Quyền riêng tư** (\`/quyen-rieng-tu\`, id \`privacy\`): Quản lý đồng ý — Dùng khi: người dùng muốn đổi đồng ý"
+`;
+
+exports[`renderAppCapabilitiesPrompt > is pinned for vi web 1`] = `
+"## Sổ Mẫu — Màn hình và thao tác đã xác minh
+Chỉ nhắc tới màn hình và thao tác có trong danh sách này. Không bịa URL, nút bấm hay cài đặt.
+
+### Màn hình
+- **Kho hồ sơ** (\`/kho-ho-so\`, id \`vault\`): Tài liệu đã tải lên — Dùng khi: người dùng hỏi tài liệu ở đâu
+  Cách làm: 1) Mở Kho hồ sơ. 2) Chọn tài liệu.
+- **Báo cáo** (\`/bao-cao/:report\`, id \`report\`): Một báo cáo — Dùng khi: người dùng hỏi về một báo cáo
+- **Biểu đồ** (\`/thi-truong#stock=:symbol\`, id \`chart\`): Biểu đồ một mã — Dùng khi: người dùng hỏi về một mã
+- **Gói dịch vụ** (\`/goi-dich-vu\`, id \`offers\`): Các gói trả phí 99.000₫ — Dùng khi: người dùng hỏi về gói trả phí
+- **Quyền riêng tư** (\`/quyen-rieng-tu\`, id \`privacy\`): Quản lý đồng ý — Dùng khi: người dùng muốn đổi đồng ý
+
+### Thao tác bạn làm được ngay (gọi công cụ)
+- \`lookup_company\` — Tra cứu doanh nghiệp: Looks up public company details. Dùng khi: The user gives a tax number.
+- \`save_note\` — Lưu ghi chú: Saves a private note. Dùng khi: The user asks to save a note.
+
+### Thao tác cần người dùng xác nhận (gọi công cụ, rồi chờ)
+- \`record_figure\` — Ghi nhận số liệu: Records a figure the user declares. Dùng khi: The user states a figure and asks to record it. Công cụ chỉ TẠO yêu cầu; người dùng phải bấm «Xác nhận».
+
+### Thao tác chỉ người dùng tự làm (gọi công cụ để lấy nút mở đúng trang)
+- \`buy_plan\` — Mua gói: Opens the plan page. Dùng khi: The user wants to buy a plan. Bạn không thể làm thay người dùng. Bạn cần tự hoàn tất việc mua.
+- \`allow_memory\` — Bật ghi nhớ: Opens the consent page. Dùng khi: The user wants to turn memory on. Bạn không thể làm thay người dùng. Chỉ bạn mới có thể đồng ý.
+
+### Quy tắc trung thực về thao tác
+- Chỉ nói một thao tác «đã xong» khi kết quả công cụ có status "executed".
+- status "confirmation_required": nói rõ CHƯA thực hiện và mời người dùng bấm nút xác nhận bên dưới.
+- status "handoff": nói rõ bạn không làm thay được, mời bấm nút mở trang.
+- Với status khác: nói đúng nội dung kết quả, không đoán là đã xong và không tự gọi lại.
+- Không tự viết URL. Muốn dẫn tới một màn hình, gọi \`open_app_screen\`.
+- Không in tên công cụ, JSON hay tham số ra câu trả lời.
+- Chính sách hỗ trợ: Liên hệ trong mục Trợ giúp."
+`;

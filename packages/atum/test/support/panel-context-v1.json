@@ -1,0 +1,1850 @@
+{
+  "profile": "atum.panel-context/1",
+  "version": 1,
+  "spec_pins": {
+    "bot_api": {
+      "path": "spec/bot-api/v1.7",
+      "sha256": "37771e45935ff4c6004b6627c4a53b67ff41414634eadbd38bb7ff8f174039b1"
+    }
+  },
+  "guest": [
+    {
+      "name": "focus on one record",
+      "valid": true,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+          }
+        }
+      }
+    },
+    {
+      "name": "omitted entity clears the focus",
+      "valid": true,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77"
+        }
+      }
+    },
+    {
+      "name": "exactly 512 bytes",
+      "valid": true,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/pppppppppppppppppppppppppppppppppppppppppppppppppp/pppppppppppp",
+          "entity": {
+            "kind": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+            "id": "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+            "label": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00"
+          }
+        }
+      }
+    },
+    {
+      "name": "513 bytes",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/pppppppppppppppppppppppppppppppppppppppppppppppppp/ppppppppppppp",
+          "entity": {
+            "kind": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+            "id": "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+            "label": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00"
+          }
+        }
+      }
+    },
+    {
+      "name": "48 scalars outside the basic plane",
+      "valid": true,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00"
+          }
+        }
+      }
+    },
+    {
+      "name": "49 scalars",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "\u00e1 \u00e1 \u00e1 \u00e1 \u00e1 \u00e1 \u00e1 \u00e1 \u00e1 \u00e1 \u00e1 \u00e1 \u00e1 \u00e1 \u00e1 \u00e1 \u00e1 \u00e1 \u00e1 \u00e1 \u00e1 \u00e1 \u00e1 \u00e1 \u00e1"
+          }
+        }
+      }
+    },
+    {
+      "name": "empty label",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": ""
+          }
+        }
+      }
+    },
+    {
+      "name": "31 character run",
+      "valid": true,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        }
+      }
+    },
+    {
+      "name": "32 character run",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        }
+      }
+    },
+    {
+      "name": "bidi override in label",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "B\u00e1o c\u00e1o \u202e51"
+          }
+        }
+      }
+    },
+    {
+      "name": "line separator in label",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "B\u00e1o\u2028c\u00e1o"
+          }
+        }
+      }
+    },
+    {
+      "name": "NUL in label",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "B\u00e1o\u0000c\u00e1o"
+          }
+        }
+      }
+    },
+    {
+      "name": "markup in label",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "<b>B\u00e1o c\u00e1o</b>"
+          }
+        }
+      }
+    },
+    {
+      "name": "URL in label",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "https://example.test"
+          }
+        }
+      }
+    },
+    {
+      "name": "label not in NFC",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "Ba\u0301o ca\u0301o"
+          }
+        }
+      }
+    },
+    {
+      "name": "entity without label",
+      "valid": true,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77"
+          }
+        }
+      }
+    },
+    {
+      "name": "entity kind with a capital",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+          "entity": {
+            "kind": "Report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+          }
+        }
+      }
+    },
+    {
+      "name": "entity id with a slash",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+          "entity": {
+            "kind": "report",
+            "id": "a/b",
+            "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+          }
+        }
+      }
+    },
+    {
+      "name": "unknown entity key",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "B\u00e1o c\u00e1o tu\u1ea7n 51",
+            "href": "/x"
+          }
+        }
+      }
+    },
+    {
+      "name": "missing path",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+          }
+        }
+      }
+    },
+    {
+      "name": "query",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao?id=1",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+          }
+        }
+      }
+    },
+    {
+      "name": "fragment",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao#a",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+          }
+        }
+      }
+    },
+    {
+      "name": "percent encoding",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/%2e%2e",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+          }
+        }
+      }
+    },
+    {
+      "name": "dot segment",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/../chat",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+          }
+        }
+      }
+    },
+    {
+      "name": "trailing dot segment",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/.",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+          }
+        }
+      }
+    },
+    {
+      "name": "trailing slash",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+          }
+        }
+      }
+    },
+    {
+      "name": "protocol-relative path",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "//example.test",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+          }
+        }
+      }
+    },
+    {
+      "name": "nine segments",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/a/a/a/a/a/a/a/a/a",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+          }
+        }
+      }
+    },
+    {
+      "name": "eight segments",
+      "valid": true,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/a/a/a/a/a/a/a/a",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+          }
+        }
+      }
+    },
+    {
+      "name": "65 character segment",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+          }
+        }
+      }
+    },
+    {
+      "name": "161 byte path",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/cccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+          }
+        }
+      }
+    },
+    {
+      "name": "160 byte path",
+      "valid": true,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/ccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77"
+          }
+        }
+      }
+    },
+    {
+      "name": "unknown top-level key",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+          }
+        },
+        "route_id": "reports"
+      }
+    },
+    {
+      "name": "page title",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317",
+        "context": {
+          "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+          },
+          "title": "B\u00e1o c\u00e1o"
+        }
+      }
+    },
+    {
+      "name": "missing nonce",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "context",
+        "context": {
+          "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+          "entity": {
+            "kind": "report",
+            "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+          }
+        }
+      }
+    },
+    {
+      "name": "legacy ready message",
+      "valid": false,
+      "value": {
+        "profile": "atum.panel/1",
+        "type": "ready",
+        "nonce": "6b0f7c52-3f0e-4c1b-8a4d-51d6a9f0e317"
+      }
+    }
+  ],
+  "update": [
+    {
+      "name": "record in focus",
+      "valid": true,
+      "value": {
+        "update_id": 4812,
+        "message": {
+          "message_id": 977,
+          "date": 1766391000,
+          "chat": {
+            "id": 88123456789,
+            "type": "private",
+            "first_name": "Panel Person 0672"
+          },
+          "from": {
+            "id": 88123456789,
+            "is_bot": false,
+            "first_name": "Panel Person 0672"
+          },
+          "text": "T\u00f3m t\u1eaft gi\u00fap m\u00ecnh nh\u00e9",
+          "atum_panel_context": {
+            "surface": "panel",
+            "route_id": "reports",
+            "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "entity": {
+              "kind": "report",
+              "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+              "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "route and root path",
+      "valid": true,
+      "value": {
+        "update_id": 4812,
+        "message": {
+          "message_id": 977,
+          "date": 1766391000,
+          "chat": {
+            "id": 88123456789,
+            "type": "private",
+            "first_name": "Panel Person 0672"
+          },
+          "from": {
+            "id": 88123456789,
+            "is_bot": false,
+            "first_name": "Panel Person 0672"
+          },
+          "text": "H\u00f4m nay th\u1ecb tr\u01b0\u1eddng th\u1ebf n\u00e0o?",
+          "atum_panel_context": {
+            "surface": "panel",
+            "route_id": "market",
+            "path": "/atum/market"
+          }
+        }
+      }
+    },
+    {
+      "name": "route alone",
+      "valid": true,
+      "value": {
+        "update_id": 4812,
+        "message": {
+          "message_id": 977,
+          "date": 1766391000,
+          "chat": {
+            "id": 88123456789,
+            "type": "private",
+            "first_name": "Panel Person 0672"
+          },
+          "from": {
+            "id": 88123456789,
+            "is_bot": false,
+            "first_name": "Panel Person 0672"
+          },
+          "text": "H\u00f4m nay th\u1ecb tr\u01b0\u1eddng th\u1ebf n\u00e0o?",
+          "atum_panel_context": {
+            "surface": "panel",
+            "route_id": "market"
+          }
+        }
+      }
+    },
+    {
+      "name": "no context",
+      "valid": true,
+      "value": {
+        "update_id": 4812,
+        "message": {
+          "message_id": 977,
+          "date": 1766391000,
+          "chat": {
+            "id": 88123456789,
+            "type": "private",
+            "first_name": "Panel Person 0672"
+          },
+          "from": {
+            "id": 88123456789,
+            "is_bot": false,
+            "first_name": "Panel Person 0672"
+          },
+          "text": "T\u00f3m t\u1eaft gi\u00fap m\u00ecnh nh\u00e9"
+        }
+      }
+    },
+    {
+      "name": "photo message",
+      "valid": true,
+      "value": {
+        "update_id": 4812,
+        "message": {
+          "message_id": 977,
+          "date": 1766391000,
+          "chat": {
+            "id": 88123456789,
+            "type": "private",
+            "first_name": "Panel Person 0672"
+          },
+          "from": {
+            "id": 88123456789,
+            "is_bot": false,
+            "first_name": "Panel Person 0672"
+          },
+          "atum_panel_context": {
+            "surface": "panel",
+            "route_id": "reports",
+            "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "entity": {
+              "kind": "report",
+              "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+              "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+            }
+          },
+          "photo": [
+            {
+              "file_id": "file_0123456789abcdef",
+              "file_unique_id": "fu_0123456789abcdef",
+              "width": 1,
+              "height": 1,
+              "file_size": 4
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "exactly 512 bytes",
+      "valid": true,
+      "value": {
+        "update_id": 4812,
+        "message": {
+          "message_id": 977,
+          "date": 1766391000,
+          "chat": {
+            "id": 88123456789,
+            "type": "private",
+            "first_name": "Panel Person 0672"
+          },
+          "from": {
+            "id": 88123456789,
+            "is_bot": false,
+            "first_name": "Panel Person 0672"
+          },
+          "text": "T\u00f3m t\u1eaft gi\u00fap m\u00ecnh nh\u00e9",
+          "atum_panel_context": {
+            "surface": "panel",
+            "route_id": "reports",
+            "path": "/bao-cao/pppppppppppppppppppppppppppppppppppppppppppppppppp/pppppppppppppppppppppppppppppppppppppppppppppppppp/ppppppppppppppppppppppp",
+            "entity": {
+              "kind": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+              "id": "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+              "label": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "513 bytes",
+      "valid": false,
+      "value": {
+        "update_id": 4812,
+        "message": {
+          "message_id": 977,
+          "date": 1766391000,
+          "chat": {
+            "id": 88123456789,
+            "type": "private",
+            "first_name": "Panel Person 0672"
+          },
+          "from": {
+            "id": 88123456789,
+            "is_bot": false,
+            "first_name": "Panel Person 0672"
+          },
+          "text": "T\u00f3m t\u1eaft gi\u00fap m\u00ecnh nh\u00e9",
+          "atum_panel_context": {
+            "surface": "panel",
+            "route_id": "reports",
+            "path": "/bao-cao/pppppppppppppppppppppppppppppppppppppppppppppppppp/pppppppppppppppppppppppppppppppppppppppppppppppppp/pppppppppppppppppppppppp",
+            "entity": {
+              "kind": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk",
+              "id": "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+              "label": "\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00\ud83d\ude00"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "reply without context",
+      "valid": true,
+      "value": {
+        "update_id": 4812,
+        "message": {
+          "message_id": 977,
+          "date": 1766391000,
+          "chat": {
+            "id": 88123456789,
+            "type": "private",
+            "first_name": "Panel Person 0672"
+          },
+          "from": {
+            "id": 88123456789,
+            "is_bot": false,
+            "first_name": "Panel Person 0672"
+          },
+          "text": "T\u00f3m t\u1eaft gi\u00fap m\u00ecnh nh\u00e9",
+          "atum_panel_context": {
+            "surface": "panel",
+            "route_id": "reports",
+            "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "entity": {
+              "kind": "report",
+              "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+              "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+            }
+          },
+          "reply_to_message": {
+            "message_id": 976,
+            "date": 1766391000,
+            "chat": {
+              "id": 88123456789,
+              "type": "private",
+              "first_name": "Panel Person 0672"
+            },
+            "from": {
+              "id": 88123456789,
+              "is_bot": false,
+              "first_name": "Panel Person 0672"
+            },
+            "text": "T\u00f3m t\u1eaft gi\u00fap m\u00ecnh nh\u00e9"
+          }
+        }
+      }
+    },
+    {
+      "name": "context inside the reply",
+      "valid": false,
+      "value": {
+        "update_id": 4812,
+        "message": {
+          "message_id": 977,
+          "date": 1766391000,
+          "chat": {
+            "id": 88123456789,
+            "type": "private",
+            "first_name": "Panel Person 0672"
+          },
+          "from": {
+            "id": 88123456789,
+            "is_bot": false,
+            "first_name": "Panel Person 0672"
+          },
+          "text": "T\u00f3m t\u1eaft gi\u00fap m\u00ecnh nh\u00e9",
+          "atum_panel_context": {
+            "surface": "panel",
+            "route_id": "reports",
+            "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "entity": {
+              "kind": "report",
+              "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+              "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+            }
+          },
+          "reply_to_message": {
+            "message_id": 976,
+            "date": 1766391000,
+            "chat": {
+              "id": 88123456789,
+              "type": "private",
+              "first_name": "Panel Person 0672"
+            },
+            "from": {
+              "id": 88123456789,
+              "is_bot": false,
+              "first_name": "Panel Person 0672"
+            },
+            "text": "T\u00f3m t\u1eaft gi\u00fap m\u00ecnh nh\u00e9",
+            "atum_panel_context": {
+              "surface": "panel",
+              "route_id": "reports",
+              "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+              "entity": {
+                "kind": "report",
+                "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+                "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "entity without path",
+      "valid": false,
+      "value": {
+        "update_id": 4812,
+        "message": {
+          "message_id": 977,
+          "date": 1766391000,
+          "chat": {
+            "id": 88123456789,
+            "type": "private",
+            "first_name": "Panel Person 0672"
+          },
+          "from": {
+            "id": 88123456789,
+            "is_bot": false,
+            "first_name": "Panel Person 0672"
+          },
+          "text": "T\u00f3m t\u1eaft gi\u00fap m\u00ecnh nh\u00e9",
+          "atum_panel_context": {
+            "surface": "panel",
+            "route_id": "reports",
+            "entity": {
+              "kind": "report",
+              "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+              "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "unknown key",
+      "valid": false,
+      "value": {
+        "update_id": 4812,
+        "message": {
+          "message_id": 977,
+          "date": 1766391000,
+          "chat": {
+            "id": 88123456789,
+            "type": "private",
+            "first_name": "Panel Person 0672"
+          },
+          "from": {
+            "id": 88123456789,
+            "is_bot": false,
+            "first_name": "Panel Person 0672"
+          },
+          "text": "T\u00f3m t\u1eaft gi\u00fap m\u00ecnh nh\u00e9",
+          "atum_panel_context": {
+            "surface": "panel",
+            "route_id": "reports",
+            "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "entity": {
+              "kind": "report",
+              "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+              "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+            },
+            "app_id": "00000000-0000-4000-8000-000000000003"
+          }
+        }
+      }
+    },
+    {
+      "name": "another surface",
+      "valid": false,
+      "value": {
+        "update_id": 4812,
+        "message": {
+          "message_id": 977,
+          "date": 1766391000,
+          "chat": {
+            "id": 88123456789,
+            "type": "private",
+            "first_name": "Panel Person 0672"
+          },
+          "from": {
+            "id": 88123456789,
+            "is_bot": false,
+            "first_name": "Panel Person 0672"
+          },
+          "text": "T\u00f3m t\u1eaft gi\u00fap m\u00ecnh nh\u00e9",
+          "atum_panel_context": {
+            "surface": "browser",
+            "route_id": "reports",
+            "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "entity": {
+              "kind": "report",
+              "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+              "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "route id with a capital",
+      "valid": false,
+      "value": {
+        "update_id": 4812,
+        "message": {
+          "message_id": 977,
+          "date": 1766391000,
+          "chat": {
+            "id": 88123456789,
+            "type": "private",
+            "first_name": "Panel Person 0672"
+          },
+          "from": {
+            "id": 88123456789,
+            "is_bot": false,
+            "first_name": "Panel Person 0672"
+          },
+          "text": "T\u00f3m t\u1eaft gi\u00fap m\u00ecnh nh\u00e9",
+          "atum_panel_context": {
+            "surface": "panel",
+            "route_id": "Reports",
+            "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "entity": {
+              "kind": "report",
+              "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+              "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "bot sender",
+      "valid": false,
+      "value": {
+        "update_id": 4812,
+        "message": {
+          "message_id": 977,
+          "date": 1766391000,
+          "chat": {
+            "id": 88123456789,
+            "type": "private",
+            "first_name": "Panel Person 0672"
+          },
+          "from": {
+            "id": 88123456789,
+            "is_bot": true,
+            "first_name": "Panel Person 0672"
+          },
+          "text": "T\u00f3m t\u1eaft gi\u00fap m\u00ecnh nh\u00e9",
+          "atum_panel_context": {
+            "surface": "panel",
+            "route_id": "reports",
+            "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "entity": {
+              "kind": "report",
+              "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+              "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "sender is not the chat",
+      "valid": false,
+      "value": {
+        "update_id": 4812,
+        "message": {
+          "message_id": 977,
+          "date": 1766391000,
+          "chat": {
+            "id": 88123456789,
+            "type": "private",
+            "first_name": "Panel Person 0672"
+          },
+          "from": {
+            "id": 88123456790,
+            "is_bot": false,
+            "first_name": "Panel Person 0672"
+          },
+          "text": "T\u00f3m t\u1eaft gi\u00fap m\u00ecnh nh\u00e9",
+          "atum_panel_context": {
+            "surface": "panel",
+            "route_id": "reports",
+            "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "entity": {
+              "kind": "report",
+              "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+              "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "group chat",
+      "valid": false,
+      "value": {
+        "update_id": 4812,
+        "message": {
+          "message_id": 977,
+          "date": 1766391000,
+          "chat": {
+            "id": -88123456789,
+            "type": "group",
+            "title": "Nh\u00f3m"
+          },
+          "from": {
+            "id": 88123456789,
+            "is_bot": false,
+            "first_name": "Panel Person 0672"
+          },
+          "text": "T\u00f3m t\u1eaft gi\u00fap m\u00ecnh nh\u00e9",
+          "atum_panel_context": {
+            "surface": "panel",
+            "route_id": "reports",
+            "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+            "entity": {
+              "kind": "report",
+              "id": "3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77",
+              "label": "B\u00e1o c\u00e1o tu\u1ea7n 51"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "null context",
+      "valid": false,
+      "value": {
+        "update_id": 4812,
+        "message": {
+          "message_id": 977,
+          "date": 1766391000,
+          "chat": {
+            "id": 88123456789,
+            "type": "private",
+            "first_name": "Panel Person 0672"
+          },
+          "from": {
+            "id": 88123456789,
+            "is_bot": false,
+            "first_name": "Panel Person 0672"
+          },
+          "text": "T\u00f3m t\u1eaft gi\u00fap m\u00ecnh nh\u00e9",
+          "atum_panel_context": null
+        }
+      }
+    }
+  ],
+  "route_policy": {
+    "00000000-0000-4000-8000-000000000002": {
+      "library": [],
+      "nhan-duyen": [],
+      "readings": [
+        "^/readings/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$",
+        "^/readings/charts/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$",
+        "^/readings/compat/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$",
+        "^/readings/luanmenh/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$"
+      ],
+      "tarot": []
+    },
+    "00000000-0000-4000-8000-000000000003": {
+      "reports": [
+        "^/bao-cao/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$"
+      ]
+    },
+    "00000000-0000-4000-8000-000000000005": {
+      "market": [
+        "^/atum/market/[A-Z0-9]{3,10}$"
+      ],
+      "portfolio": []
+    },
+    "6cf4e8ab-b4a6-40b7-a9ac-0afda16e5a1f": {
+      "risk": [],
+      "vault": []
+    }
+  },
+  "surfaces": {
+    "moon": {
+      "app_id": "00000000-0000-4000-8000-000000000002",
+      "routes": [
+        {
+          "id": "chat",
+          "path": "/chat",
+          "placements": [
+            "menu"
+          ]
+        },
+        {
+          "id": "library",
+          "path": "/thu-vien",
+          "placements": [
+            "menu"
+          ]
+        },
+        {
+          "id": "readings",
+          "path": "/readings",
+          "placements": [
+            "menu",
+            "composer"
+          ]
+        },
+        {
+          "id": "nhan-duyen",
+          "path": "/nhan-duyen",
+          "placements": [
+            "menu",
+            "composer"
+          ]
+        },
+        {
+          "id": "tarot",
+          "path": "/tarot",
+          "placements": [
+            "menu",
+            "composer"
+          ]
+        },
+        {
+          "id": "do-gio-sinh",
+          "path": "/birth-time-explorer/start",
+          "placements": [
+            "menu"
+          ]
+        },
+        {
+          "id": "top-up",
+          "path": "/pricing",
+          "placements": [
+            "composer"
+          ]
+        }
+      ],
+      "panel_route_ids": [
+        "library",
+        "readings",
+        "nhan-duyen",
+        "tarot",
+        "do-gio-sinh"
+      ],
+      "excluded_route_ids": [
+        "chat"
+      ],
+      "launch_path": null,
+      "eligible": [
+        "library",
+        "nhan-duyen",
+        "readings",
+        "tarot"
+      ]
+    },
+    "andy": {
+      "app_id": "00000000-0000-4000-8000-000000000003",
+      "routes": [
+        {
+          "id": "chat",
+          "path": "/chat",
+          "placements": [
+            "menu"
+          ]
+        },
+        {
+          "id": "reports",
+          "path": "/bao-cao",
+          "placements": [
+            "menu",
+            "composer"
+          ]
+        }
+      ],
+      "panel_route_ids": [
+        "reports"
+      ],
+      "excluded_route_ids": [
+        "chat"
+      ],
+      "launch_path": null,
+      "eligible": [
+        "reports"
+      ]
+    },
+    "taylor": {
+      "app_id": "00000000-0000-4000-8000-000000000005",
+      "routes": [
+        {
+          "id": "chat",
+          "path": "/atum/chat",
+          "placements": [
+            "menu"
+          ]
+        },
+        {
+          "id": "market",
+          "path": "/atum/market",
+          "placements": [
+            "menu",
+            "composer"
+          ]
+        },
+        {
+          "id": "portfolio",
+          "path": "/atum/portfolio",
+          "placements": [
+            "menu",
+            "composer"
+          ]
+        },
+        {
+          "id": "account",
+          "path": "/atum/account",
+          "placements": [
+            "menu"
+          ]
+        },
+        {
+          "id": "settings",
+          "path": "/atum/settings",
+          "placements": [
+            "menu"
+          ]
+        }
+      ],
+      "panel_route_ids": [
+        "market",
+        "portfolio",
+        "account"
+      ],
+      "excluded_route_ids": [
+        "chat",
+        "account",
+        "settings"
+      ],
+      "launch_path": "/atum/launch",
+      "eligible": [
+        "market",
+        "portfolio"
+      ]
+    },
+    "nobitax": {
+      "app_id": "6cf4e8ab-b4a6-40b7-a9ac-0afda16e5a1f",
+      "routes": [
+        {
+          "id": "chat",
+          "path": "/chat",
+          "placements": [
+            "menu"
+          ]
+        },
+        {
+          "id": "vault",
+          "path": "/kho-ho-so",
+          "placements": [
+            "menu",
+            "composer"
+          ]
+        },
+        {
+          "id": "risk",
+          "path": "/rui-ro",
+          "placements": [
+            "menu",
+            "composer"
+          ]
+        },
+        {
+          "id": "account",
+          "path": "/profile",
+          "placements": [
+            "menu"
+          ]
+        },
+        {
+          "id": "settings",
+          "path": "/profile/privacy",
+          "placements": [
+            "menu"
+          ]
+        }
+      ],
+      "panel_route_ids": [
+        "vault",
+        "risk"
+      ],
+      "excluded_route_ids": [
+        "chat",
+        "account",
+        "settings"
+      ],
+      "launch_path": null,
+      "eligible": [
+        "risk",
+        "vault"
+      ]
+    },
+    "unlisted": {
+      "app_id": "11111111-1111-4111-8111-111111111111",
+      "routes": [
+        {
+          "id": "chat",
+          "path": "/chat",
+          "placements": [
+            "menu"
+          ]
+        },
+        {
+          "id": "home",
+          "path": "/home",
+          "placements": [
+            "menu"
+          ]
+        },
+        {
+          "id": "private",
+          "path": "/home/private",
+          "placements": [
+            "menu"
+          ]
+        },
+        {
+          "id": "twin-a",
+          "path": "/twin",
+          "placements": [
+            "menu"
+          ]
+        },
+        {
+          "id": "twin-b",
+          "path": "/twin",
+          "placements": [
+            "menu"
+          ]
+        },
+        {
+          "id": "session",
+          "path": "/auth/session",
+          "placements": [
+            "menu"
+          ]
+        },
+        {
+          "id": "buy",
+          "path": "/shop",
+          "placements": [
+            "menu"
+          ]
+        },
+        {
+          "id": "tools",
+          "path": "/tools",
+          "placements": [
+            "composer"
+          ]
+        },
+        {
+          "id": "start",
+          "path": "/enter/start",
+          "placements": [
+            "menu"
+          ]
+        }
+      ],
+      "panel_route_ids": [
+        "home",
+        "twin-a",
+        "twin-b",
+        "session",
+        "buy",
+        "start"
+      ],
+      "excluded_route_ids": [
+        "chat",
+        "private"
+      ],
+      "launch_path": "/enter",
+      "eligible": [
+        "home",
+        "twin-a",
+        "twin-b"
+      ]
+    }
+  },
+  "route_cases": [
+    {
+      "name": "route alone",
+      "surface": "taylor",
+      "allowed": true,
+      "context": {
+        "surface": "panel",
+        "route_id": "market"
+      }
+    },
+    {
+      "name": "root path",
+      "surface": "taylor",
+      "allowed": true,
+      "context": {
+        "surface": "panel",
+        "route_id": "market",
+        "path": "/atum/market"
+      }
+    },
+    {
+      "name": "reviewed ticker",
+      "surface": "taylor",
+      "allowed": true,
+      "context": {
+        "surface": "panel",
+        "route_id": "market",
+        "path": "/atum/market/FPT"
+      }
+    },
+    {
+      "name": "lowercase ticker",
+      "surface": "taylor",
+      "allowed": false,
+      "context": {
+        "surface": "panel",
+        "route_id": "market",
+        "path": "/atum/market/fpt"
+      }
+    },
+    {
+      "name": "two details",
+      "surface": "taylor",
+      "allowed": false,
+      "context": {
+        "surface": "panel",
+        "route_id": "market",
+        "path": "/atum/market/FPT/VCB"
+      }
+    },
+    {
+      "name": "sibling prefix",
+      "surface": "taylor",
+      "allowed": false,
+      "context": {
+        "surface": "panel",
+        "route_id": "market",
+        "path": "/atum/marketing"
+      }
+    },
+    {
+      "name": "path of another route",
+      "surface": "taylor",
+      "allowed": false,
+      "context": {
+        "surface": "panel",
+        "route_id": "market",
+        "path": "/atum/portfolio"
+      }
+    },
+    {
+      "name": "portfolio has no detail",
+      "surface": "taylor",
+      "allowed": false,
+      "context": {
+        "surface": "panel",
+        "route_id": "portfolio",
+        "path": "/atum/portfolio/FPT"
+      }
+    },
+    {
+      "name": "manage route",
+      "surface": "taylor",
+      "allowed": false,
+      "context": {
+        "surface": "panel",
+        "route_id": "account"
+      }
+    },
+    {
+      "name": "chat",
+      "surface": "taylor",
+      "allowed": false,
+      "context": {
+        "surface": "panel",
+        "route_id": "chat",
+        "path": "/atum/chat"
+      }
+    },
+    {
+      "name": "launch path",
+      "surface": "taylor",
+      "allowed": false,
+      "context": {
+        "surface": "panel",
+        "route_id": "market",
+        "path": "/atum/launch"
+      }
+    },
+    {
+      "name": "undeclared path",
+      "surface": "taylor",
+      "allowed": false,
+      "context": {
+        "surface": "panel",
+        "route_id": "market",
+        "path": "/"
+      }
+    },
+    {
+      "name": "vault",
+      "surface": "nobitax",
+      "allowed": true,
+      "context": {
+        "surface": "panel",
+        "route_id": "vault",
+        "path": "/kho-ho-so"
+      }
+    },
+    {
+      "name": "undeclared record page",
+      "surface": "nobitax",
+      "allowed": false,
+      "context": {
+        "surface": "panel",
+        "route_id": "vault",
+        "path": "/ho-so/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77"
+      }
+    },
+    {
+      "name": "record under the vault",
+      "surface": "nobitax",
+      "allowed": false,
+      "context": {
+        "surface": "panel",
+        "route_id": "vault",
+        "path": "/kho-ho-so/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77"
+      }
+    },
+    {
+      "name": "one report",
+      "surface": "andy",
+      "allowed": true,
+      "context": {
+        "surface": "panel",
+        "route_id": "reports",
+        "path": "/bao-cao/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77"
+      }
+    },
+    {
+      "name": "uppercase report id",
+      "surface": "andy",
+      "allowed": false,
+      "context": {
+        "surface": "panel",
+        "route_id": "reports",
+        "path": "/bao-cao/3F2B6C1E-7A54-4D0E-9A51-0C2F6D1B8E77"
+      }
+    },
+    {
+      "name": "slug instead of a report id",
+      "surface": "andy",
+      "allowed": false,
+      "context": {
+        "surface": "panel",
+        "route_id": "reports",
+        "path": "/bao-cao/latest"
+      }
+    },
+    {
+      "name": "reading root record",
+      "surface": "moon",
+      "allowed": true,
+      "context": {
+        "surface": "panel",
+        "route_id": "readings",
+        "path": "/readings/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77"
+      }
+    },
+    {
+      "name": "reading charts/record",
+      "surface": "moon",
+      "allowed": true,
+      "context": {
+        "surface": "panel",
+        "route_id": "readings",
+        "path": "/readings/charts/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77"
+      }
+    },
+    {
+      "name": "reading compat/record",
+      "surface": "moon",
+      "allowed": true,
+      "context": {
+        "surface": "panel",
+        "route_id": "readings",
+        "path": "/readings/compat/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77"
+      }
+    },
+    {
+      "name": "reading luanmenh/record",
+      "surface": "moon",
+      "allowed": true,
+      "context": {
+        "surface": "panel",
+        "route_id": "readings",
+        "path": "/readings/luanmenh/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77"
+      }
+    },
+    {
+      "name": "unreviewed reading kind",
+      "surface": "moon",
+      "allowed": false,
+      "context": {
+        "surface": "panel",
+        "route_id": "readings",
+        "path": "/readings/shared/3f2b6c1e-7a54-4d0e-9a51-0c2f6d1b8e77"
+      }
+    },
+    {
+      "name": "page outside the policy",
+      "surface": "moon",
+      "allowed": false,
+      "context": {
+        "surface": "panel",
+        "route_id": "do-gio-sinh"
+      }
+    },
+    {
+      "name": "composer action alone",
+      "surface": "moon",
+      "allowed": false,
+      "context": {
+        "surface": "panel",
+        "route_id": "top-up"
+      }
+    },
+    {
+      "name": "static root",
+      "surface": "unlisted",
+      "allowed": true,
+      "context": {
+        "surface": "panel",
+        "route_id": "home",
+        "path": "/home"
+      }
+    },
+    {
+      "name": "unreviewed detail",
+      "surface": "unlisted",
+      "allowed": false,
+      "context": {
+        "surface": "panel",
+        "route_id": "home",
+        "path": "/home/1"
+      }
+    },
+    {
+      "name": "nested excluded route",
+      "surface": "unlisted",
+      "allowed": false,
+      "context": {
+        "surface": "panel",
+        "route_id": "home",
+        "path": "/home/private"
+      }
+    },
+    {
+      "name": "path under a nested excluded route",
+      "surface": "unlisted",
+      "allowed": false,
+      "context": {
+        "surface": "panel",
+        "route_id": "home",
+        "path": "/home/private/1"
+      }
+    },
+    {
+      "name": "ambiguous tie",
+      "surface": "unlisted",
+      "allowed": false,
+      "context": {
+        "surface": "panel",
+        "route_id": "twin-a",
+        "path": "/twin"
+      }
+    },
+    {
+      "name": "tied route without a path",
+      "surface": "unlisted",
+      "allowed": true,
+      "context": {
+        "surface": "panel",
+        "route_id": "twin-a"
+      }
+    },
+    {
+      "name": "sign-in route",
+      "surface": "unlisted",
+      "allowed": false,
+      "context": {
+        "surface": "panel",
+        "route_id": "session"
+      }
+    },
+    {
+      "name": "commerce route",
+      "surface": "unlisted",
+      "allowed": false,
+      "context": {
+        "surface": "panel",
+        "route_id": "buy"
+      }
+    },
+    {
+      "name": "composer only",
+      "surface": "unlisted",
+      "allowed": false,
+      "context": {
+        "surface": "panel",
+        "route_id": "tools"
+      }
+    },
+    {
+      "name": "route under the launch path",
+      "surface": "unlisted",
+      "allowed": false,
+      "context": {
+        "surface": "panel",
+        "route_id": "start"
+      }
+    }
+  ]
+}

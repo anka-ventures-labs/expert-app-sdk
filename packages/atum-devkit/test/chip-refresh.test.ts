@@ -3,7 +3,8 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createAtumBotClient } from "@anka-ventures/expert-atum/bot-api";
+import { createAtumBotClient, readAtumActionReply, toAtumReplyMarkup } from "@anka-ventures/expert-atum/bot-api";
+import { createAtumTextWebhook, type AtumPrivateText } from "@anka-ventures/expert-atum/bot-webhook";
 import {
   OUTBOUND_MESSAGING_METHODS,
   OUTBOUND_REPLY_METHODS,
@@ -172,6 +173,55 @@ describe("chip_refresh: mock platform, H9 and the starter", () => {
     }
   });
 
+  it("mock delivers a text with its panel context, and an action button comes back as the person's reply", async () => {
+    const protocol = resolveAppProtocol(baseAppDir);
+    const mock = await startMockAtumPlatform({ protocol, botToken, panelContextAvailable: true });
+    try {
+      const bot = clientFor(mock);
+      const secretToken = "whsec_chip_refresh_test_0001";
+      expect(await bot.getCapabilities()).toEqual({ status: "accepted", value: ["rich", "chat_chips", "panel_context"] });
+      await expect(mock.sendText(32, "hello")).rejects.toThrow("no webhook registered");
+      await bot.setWebhook(webhookUrl, { secretToken, allowedUpdates: ["message"] });
+
+      const admitted: AtumPrivateText[] = [];
+      const route = createAtumTextWebhook({ secret: secretToken, admit: async (text) => { admitted.push(text); } });
+      const deliver = async (update: Record<string, unknown>, registration: { url: string; secretToken: string }) =>
+        (await route(new Request(registration.url, {
+          method: "POST",
+          headers: { "x-telegram-bot-api-secret-token": registration.secretToken },
+          body: JSON.stringify(update),
+        }))).status;
+
+      const context = { surface: "panel", route_id: "market", path: "/atum/market/FPT", entity: { kind: "ticker", id: "FPT" } };
+      expect((await mock.sendText(32, "how about this?", { panelContext: context, deliver })).status).toBe(204);
+      // An app must take the message and ignore a context that breaks the contract.
+      expect((await mock.sendText(32, "and this?", { panelContext: { ...context, path: "/a?b" }, deliver })).status).toBe(204);
+      expect((await mock.sendText(32, "plain", { deliver })).status).toBe(204);
+      expect(admitted.map(({ text, panelContext }) => [text, panelContext])).toEqual([
+        ["how about this?", { surface: "panel", routeId: "market", path: "/atum/market/FPT", entity: { kind: "ticker", id: "FPT" } }],
+        ["and this?", undefined],
+        ["plain", undefined],
+      ]);
+
+      const code = "0123456789ABCDEF";
+      const markup = toAtumReplyMarkup(
+        (["confirm", "cancel"] as const).map((kind) => ({ id: kind, kind, label: kind, code, commerce: false })),
+        { commerceFree: true },
+      );
+      if (!markup) throw new Error("No buttons");
+      expect(await bot.sendMessage(32, { text: "Delete the note?", reply_markup: markup }, "action:1")).toMatchObject({ status: "accepted" });
+      await expect(mock.pressReply(33, "Xác nhận", { deliver })).rejects.toThrow("no reply button");
+      expect((await mock.pressReply(32, "Xác nhận", { deliver })).status).toBe(204);
+      expect((await mock.pressReply(32, "Hủy", { deliver })).status).toBe(204);
+      expect(admitted.slice(3).map(({ text }) => readAtumActionReply(text))).toEqual([
+        { decision: "confirm", code },
+        { decision: "cancel", code },
+      ]);
+    } finally {
+      await mock.close();
+    }
+  });
+
   it("mock orders binding reports and fences a chat after any hint that is not answered 2xx", async () => {
     const protocol = resolveAppProtocol(baseAppDir);
     const mock = await startMockAtumPlatform({ protocol, botToken });
@@ -318,7 +368,7 @@ describe("chip_refresh: mock platform, H9 and the starter", () => {
     }
   });
 
-  it("registry-mode init asks for the 0.4.0 protocol and adapter and ships the subscription switched off", () => {
+  it("registry-mode init asks for the 0.4.0 protocol and the 0.5.0 adapter and ships the subscription switched off", () => {
     const dir = join(workRoot, "registry-init");
     const result = runInit({
       targetDir: dir,
@@ -334,8 +384,8 @@ describe("chip_refresh: mock platform, H9 and the starter", () => {
     };
     // A caret on 0.3.0 would exclude 0.4.0 and install a pair without chip_refresh.
     expect(pkg.dependencies["@atum-platform/app-protocol"]).toBe("^0.4.0");
-    expect(pkg.dependencies["@anka-ventures/expert-atum"]).toBe("^0.4.0");
-    expect(pkg.devDependencies["@anka-ventures/expert-atum-devkit"]).toBe("^0.4.0");
+    expect(pkg.dependencies["@anka-ventures/expert-atum"]).toBe("^0.5.0");
+    expect(pkg.devDependencies["@anka-ventures/expert-atum-devkit"]).toBe("^0.5.0");
     expect(readFileSync(join(dir, ".env.test"), "utf8")).toContain("ATUM_CHIP_REFRESH_ENABLED=\n");
     expect(readFileSync(join(dir, ".env.example"), "utf8")).toContain("ATUM_CHIP_REFRESH_ENABLED=\n");
     rmSync(dir, { recursive: true, force: true });

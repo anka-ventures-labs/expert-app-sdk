@@ -623,7 +623,7 @@ export function readRunningDevkitIdentity(): RunningDevkitIdentity {
   const tree = computePackageTreeDigests(pkgDir);
   return {
     name: typeof pkg.name === "string" && pkg.name.length > 0 ? pkg.name : DEVKIT_PACKAGE_NAME,
-    version: typeof pkg.version === "string" && pkg.version.length > 0 ? pkg.version : "0.4.0",
+    version: typeof pkg.version === "string" && pkg.version.length > 0 ? pkg.version : "0.5.0",
     packageDir: pkgDir,
     integrity: tree.treeIntegrity,
   };

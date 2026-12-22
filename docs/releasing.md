@@ -1,8 +1,8 @@
 # Releasing the Expert App SDK
 
-The v0.2.0 SDK tag covers nine packages. Runtime, commerce, console, workflows,
-React, consent and memory use 0.2.0. The Atum adapter and development-only
-devkit use 0.4.0. The tag checker, verified archive export and publisher use
+The v0.3.0 SDK tag covers nine packages. Runtime, commerce, console, workflows,
+React, consent and memory use 0.3.0. The Atum adapter and development-only
+devkit use 0.5.0. The tag checker, verified archive export and publisher use
 the same list in [release-packages.mjs](../scripts/release-packages.mjs).
 Telegram and Zalo remain in compatibility tests only. The repository root
 and the three examples are private workspaces.
@@ -39,7 +39,7 @@ verifier exports the nine release tarballs it checked and their `SHA256SUMS` fil
 Keep that directory for the entire release, including any retry.
 
 ```sh
-node scripts/check-release-tag.mjs v0.2.0
+node scripts/check-release-tag.mjs v0.3.0
 npm ci --ignore-scripts
 release_dir="$(mktemp -d)/tarballs"
 EXPERT_SDK_RELEASE_DIR="$release_dir" npm run verify

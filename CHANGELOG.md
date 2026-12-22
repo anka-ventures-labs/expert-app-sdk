@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **v0.3.0 App Capabilities, Actions & Side-Panel Context** (`@anka-ventures/expert-{runtime,commerce,console,consent,memory,react,workflows}@0.3.0`, `@anka-ventures/expert-atum@0.5.0`, `@anka-ventures/expert-atum-devkit@0.5.0`; `@atum-platform/app-protocol` stays at `0.4.0`, deprecated `telegram`/`zalo` at `0.1.0`). Follow [App capabilities and actions](docs/app-capabilities.md).
+  - `@anka-ventures/expert-runtime`:
+    - `./actions`: `defineAppCapabilities` describes screens and actions once. `renderAppCapabilitiesPrompt`, `toOpenAiTools` and the chips come from it, filtered per turn by channel, locale, commerce and shared rooms.
+    - `createAppActionExecutor` runs `execute_now`, `confirm_first` and `handoff_only` actions with receipts, idempotency keys, one live proposal per binding, a stale check and no retry of an uncertain write. Consent, identity and payment can only be handed over. `createActionConfirmationHandler` is the web route. `PendingActionStore` is a host port; the in-memory store is for tests.
+    - `./server-truth`: `createServerTruthGuard` removes leaked tool syntax and claims of actions or purchases that no receipt or ledger fact proves.
+    - The navigation API of 0.2.0 is unchanged.
+  - `@anka-ventures/expert-atum`:
+    - `./actions` (also from `./bot-api`): `toAtumReplyMarkup`, `toAtumChatChips` and `readAtumActionReply`. The emitters throw on a commerce chip for a commerce-free surface.
+    - `./panel-context`: a page in Atum's side panel shares the open item with `publishAtumPanelContext` / `clearAtumPanelContext`. `readAtumPanelContext` and the new optional `panelContext` of `createAtumTextWebhook` read it. Invalid context is dropped and the message is kept. It needs a platform with Bot API 1.7 and is a no-op elsewhere.
+    - The runtime peer range now includes `^0.3.0`. There are still no runtime dependencies.
+  - `@anka-ventures/expert-react`: `ExpertActionConfirmCard`, `ExpertActionReceipt` (alias `ExpertActionReceiptCard`), `useActionConfirmation` and `useAtumPanelContext`, tested on React 18.3.1 and 19.3.1. The panel publisher is copied from expert-atum at build time, so neither package depends on the other.
+  - `@anka-ventures/expert-atum-devkit`: the mock platform adds `sendText` (with an optional panel context), `pressReply` and `panelContextAvailable`. New apps ask for the 0.5.0 adapter and the 0.4.0 protocol.
+  - Release verification now runs an action through the packed runtime without Atum, server-renders the cards on both React versions, and bundles the browser entry points to prove that they need no Node module.
+
 - Review fixes for the unified foundation
   - Launch checks the signed binding revision before reservation, honors a configured
     HTTPS Bot API origin and enforces previous-key expiry on every verification.

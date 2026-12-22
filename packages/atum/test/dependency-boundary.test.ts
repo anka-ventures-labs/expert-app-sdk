@@ -31,7 +31,7 @@ describe("Atum adapter dependency boundary", () => {
     expect(packageJson).toMatchObject({
       name: "@anka-ventures/expert-atum",
       peerDependencies: {
-        "@anka-ventures/expert-runtime": "^0.1.0 || ^0.2.0",
+        "@anka-ventures/expert-runtime": "^0.1.0 || ^0.2.0 || ^0.3.0",
         "@atum-platform/specialist-protocol": "^0.1.0",
       },
     });
@@ -61,9 +61,28 @@ describe("Atum adapter dependency boundary", () => {
       /(?:next(?:\/|["'])|@supabase\/|@ai-sdk\/|["']ai["']|stripe|payos|billing|payment)/i,
     );
 
-    // Browser-safe entry point must not import any Node built-in.
+    // Browser-safe entry points must not import any Node built-in.
     const botApiSource = await readFile(`${packageRoot}/src/bot-api.ts`, "utf8");
     expect(botApiSource).not.toMatch(/from\s+["']node:/);
+  });
+
+  it("keeps everything a browser entry point reaches free of outside imports", async () => {
+    const source = fileURLToPath(new URL("../src/", import.meta.url));
+    const reached: Record<string, string[]> = {};
+    const visit = async (name: string): Promise<void> => {
+      if (reached[name]) return;
+      const text = await readFile(`${source}${name}`, "utf8");
+      const imports = [...text.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["']([^"']+)["']/g)].map((match) => String(match[1]));
+      reached[name] = imports;
+      for (const path of imports) {
+        expect(path, name).toMatch(/^\.\/[a-z-]+\.js$/);
+        await visit(path.slice(2).replace(/\.js$/, ".ts"));
+      }
+    };
+    for (const entry of ["bot-api.ts", "actions.ts", "panel-context.ts"]) await visit(entry);
+    expect(Object.keys(reached).sort()).toEqual(["actions.ts", "bot-api.ts", "panel-context.ts"]);
+    // expert-react ships a copy of this file, so it must stand alone.
+    expect(reached["panel-context.ts"]).toEqual([]);
   });
 
   it("does not add Atum to runtime metadata or source", async () => {

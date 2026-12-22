@@ -1,3 +1,20 @@
+import {
+  fitsAtumPanelContext,
+  isAtumPanelPath,
+  parseAtumPanelEntity,
+  type AtumPanelEntity,
+} from "./panel-context.js";
+
+export {
+  DEFAULT_ATUM_ACTION_PHRASES,
+  readAtumActionReply,
+  toAtumChatChips,
+  toAtumReplyMarkup,
+  type AtumActionChipInput,
+  type AtumActionPhrases,
+} from "./actions.js";
+export type { AtumPanelEntity } from "./panel-context.js";
+
 /** App-authored Bot API presentation. All identifiers and copy come from the host. */
 export interface AtumRouteTarget {
   route_id: string;
@@ -47,6 +64,19 @@ export type AtumChatChip = {
   expires_at?: number;
   dismissible?: boolean;
 } & ((Link & { route_id?: never }) | (Reply & { route_id?: string }));
+
+/**
+ * What the user had open in the Atum side panel when they sent a message. A
+ * hint from the user's own device: `routeId` and `path` were seen by the Atum
+ * app, `entity` is the page speaking for itself. It never proves identity,
+ * ownership or permission, so look the entity up again for the linked account.
+ */
+export interface AtumPanelContext {
+  readonly surface: "panel";
+  readonly routeId: string;
+  readonly path?: string;
+  readonly entity?: AtumPanelEntity;
+}
 
 type Failure = { status: "unknown" } | { status: "rejected"; code: number; retryAfterSeconds?: number };
 type Result<T> = { status: "accepted"; value: T } | Failure;
@@ -153,6 +183,50 @@ const SIGNATURE_RE = /^[A-Za-z0-9_-]{86}$/u;
 const PAYLOAD_B64URL_RE = /^[A-Za-z0-9_-]{2,5462}$/u;
 const LAUNCH_ORIGIN_RE =
   /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?(?::([1-9][0-9]{0,4}))?\/?$/u;
+
+function plain(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown> : null;
+}
+
+const PANEL_CONTEXT_KEYS: ReadonlySet<string> = new Set(["surface", "route_id", "path", "entity"]);
+
+/**
+ * Read `message.atum_panel_context` from a webhook update. Null when it is
+ * absent, malformed, or not on a private message from the person in that chat.
+ * Never throws, and never a reason to reject the message itself.
+ */
+export function readAtumPanelContext(update: unknown): AtumPanelContext | null {
+  try {
+    const message = plain(plain(update)?.message);
+    const chat = plain(message?.chat);
+    const sender = plain(message?.from);
+    if (!message || chat?.type !== "private" || sender?.is_bot !== false) return null;
+    if (typeof chat.id !== "number" || !Number.isSafeInteger(chat.id) || chat.id <= 0 || chat.id >= 2 ** 52 || sender.id !== chat.id) return null;
+    const reply = plain(message.reply_to_message);
+    if (reply && Object.hasOwn(reply, "atum_panel_context")) return null;
+    if (!Object.hasOwn(message, "atum_panel_context")) return null;
+
+    const context = plain(message.atum_panel_context);
+    if (!context || !Object.hasOwn(context, "surface") || !Object.hasOwn(context, "route_id") ||
+        Reflect.ownKeys(context).some((key) => typeof key !== "string" || !PANEL_CONTEXT_KEYS.has(key))) return null;
+    const { surface, route_id: routeId, path } = context;
+    if (surface !== "panel" || typeof routeId !== "string" || !ROUTE_ID_RE.test(routeId)) return null;
+    const hasPath = Object.hasOwn(context, "path");
+    const hasEntity = Object.hasOwn(context, "entity");
+    if ((hasPath && !isAtumPanelPath(path)) || (hasEntity && !hasPath)) return null;
+    const entity = hasEntity ? parseAtumPanelEntity(context.entity) : undefined;
+    if (entity === null || !fitsAtumPanelContext(context)) return null;
+    return {
+      surface: "panel",
+      routeId,
+      ...(hasPath ? { path: path as string } : {}),
+      ...(entity === undefined ? {} : { entity }),
+    };
+  } catch {
+    return null;
+  }
+}
 
 function isCanonicalHttpsOrigin(value: unknown): value is string {
   if (typeof value !== "string" || value.length > 2_048) return false;

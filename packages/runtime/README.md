@@ -37,3 +37,28 @@ Applications own authorization, prompts, model selection, persistence, tools,
 retries, receipts and compensation. The runtime performs no database or network
 operation by itself and never retries a turn or an effect.
 
+## App capabilities and actions
+
+`@anka-ventures/expert-runtime/actions` takes one registry of screens and
+actions and makes the prompt, the model's tools, an executor and the buttons from
+it. Each action is done at once, confirmed first, or handed over to the user.
+`@anka-ventures/expert-runtime/server-truth` removes reply sentences that claim an
+action or a purchase that no receipt proves.
+
+```ts
+import {
+  createAppActionExecutor,
+  defineAppCapabilities,
+  renderAppCapabilitiesPrompt,
+  toOpenAiTools,
+} from "@anka-ventures/expert-runtime/actions";
+
+const executor = createAppActionExecutor({ capabilities, origin, pendingStore });
+const session = executor.forTurn(authenticatedTurn);
+const prompt = renderAppCapabilitiesPrompt(session.view);
+const tools = toOpenAiTools(session.tools);
+```
+
+The app supplies authorization, idempotent handlers and a durable store for
+confirmations. Follow [App capabilities and actions](https://github.com/anka-ventures-labs/expert-app-sdk/blob/main/docs/app-capabilities.md).
+`defineAppNavigationMap` and `renderAppNavigationPrompt` are unchanged.

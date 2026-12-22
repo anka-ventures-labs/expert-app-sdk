@@ -65,7 +65,7 @@ node scripts/build-devkit-bootstrap.mjs --out /tmp/atum-bootstrap --protocol-arc
 Then, in any clean directory outside the SDK checkout:
 
 ```sh
-npm install --ignore-scripts /tmp/atum-bootstrap/anka-ventures-expert-atum-devkit-0.4.0.tgz
+npm install --ignore-scripts /tmp/atum-bootstrap/anka-ventures-expert-atum-devkit-0.5.0.tgz
 npx atum-app init ./myatumapp --bootstrap-dir /tmp/atum-bootstrap
 cd myatumapp
 npm ci --ignore-scripts
@@ -75,6 +75,15 @@ git init && git add . && git commit -m "initial"
 npm run atum:verify
 npm run atum:handoff
 ```
+
+## Private texts in tests
+
+`startMockAtumPlatform` can act as the person in the chat. `mock.sendText(chatId,
+text, { panelContext })` posts a private message to the registered webhook, with
+an optional side-panel context that is sent exactly as given.
+`mock.pressReply(chatId, "Xác nhận")` presses a reply button of an earlier bot
+message. Set `panelContextAvailable: true` to list `panel_context` in
+`getCapabilities`.
 
 ## Scope limit
 

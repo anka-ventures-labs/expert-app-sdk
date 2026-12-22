@@ -574,9 +574,9 @@ function runDoctorUseRegistry(options: DoctorOptions): DoctorRegistryResult {
   const targetProtocolSpec =
     options.protocolVersion ?? ownedByName.get(PROTOCOL_PACKAGE_NAME) ?? "0.4.0";
   const targetAdapterSpec =
-    options.adapterVersion ?? ownedByName.get(ADAPTER_PACKAGE_NAME) ?? "0.4.0";
+    options.adapterVersion ?? ownedByName.get(ADAPTER_PACKAGE_NAME) ?? "0.5.0";
   const targetDevkitSpec =
-    options.devkitVersion ?? ownedByName.get(DEVKIT_PACKAGE_NAME) ?? "0.4.0";
+    options.devkitVersion ?? ownedByName.get(DEVKIT_PACKAGE_NAME) ?? "0.5.0";
   const expectsL2 =
     !options.protocolVersion || compareSemver(options.protocolVersion, "0.2.0") >= 0;
   const effectiveMinAdapterVersion =

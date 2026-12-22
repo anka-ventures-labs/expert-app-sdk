@@ -45,6 +45,21 @@ This package does not fetch history, store messages, authorize users, display a
 purchase flow or own retry policy beyond the local failed-reply interaction.
 Applications must retain UI journey tests for their branded integration.
 
+## App action cards and panel context
+
+`ExpertActionConfirmCard` shows what the server proposed and sends the user's
+decision once, however often they click. A lost answer is shown as unknown, never
+as success or failure. `ExpertActionReceipt` (also exported as
+`ExpertActionReceiptCard`) shows a finished action with its same-origin link.
+Render both from the `expert.action` host part through `renderMessagePart`.
+`useActionConfirmation` has the same behavior without markup. Theme them with the
+`--expert-action-*` CSS custom properties.
+
+`useAtumPanelContext(entity)` tells Atum's side panel which item the page has
+open. It does nothing on the server or outside Atum.
+
+See [App capabilities and actions](https://github.com/anka-ventures-labs/expert-app-sdk/blob/main/docs/app-capabilities.md).
+
 ## Shared single-conversation shell (`ExpertAppShell` & `ExpertSidebar`)
 
 Specialist apps in the ecosystem share a single continuous conversation rather

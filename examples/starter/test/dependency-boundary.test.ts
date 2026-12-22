@@ -29,8 +29,8 @@ describe("starter dependency boundary", () => {
       name: "@anka-ventures/expert-starter-example",
       private: true,
       dependencies: {
-        "@anka-ventures/expert-atum": "^0.4.0",
-        "@anka-ventures/expert-runtime": "^0.2.0",
+        "@anka-ventures/expert-atum": "^0.5.0",
+        "@anka-ventures/expert-runtime": "^0.3.0",
       },
     });
     expect(metadata.devDependencies).toBeUndefined();
@@ -49,7 +49,11 @@ describe("starter dependency boundary", () => {
       .map((match) => match[1]);
     expect([...new Set(imports)].sort()).toEqual([
       "@anka-ventures/expert-atum",
+      "@anka-ventures/expert-atum/bot-api",
       "@anka-ventures/expert-runtime",
+      "@anka-ventures/expert-runtime/actions",
+      "@anka-ventures/expert-runtime/proxy",
+      "@anka-ventures/expert-runtime/server-truth",
       "node:crypto",
     ]);
     expect(source).not.toMatch(

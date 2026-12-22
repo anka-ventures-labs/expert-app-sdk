@@ -1,4 +1,11 @@
 export {
+  createStarterActions,
+  STARTER_CAPABILITIES,
+  type StarterActionsConfig,
+  type StarterActionTurn,
+  type StarterNotebook,
+} from "./actions.js";
+export {
   createStarterApplication,
   REFLECTION_SKILL,
   REFLECTION_SYSTEM,

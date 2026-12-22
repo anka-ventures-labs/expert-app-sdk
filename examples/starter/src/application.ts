@@ -69,6 +69,7 @@ export function createStarterApplication<TUsage>(
 
   const startReflection = (input: {
     readonly scope: OrdinaryPrivateScope;
+    readonly requestId: string;
     readonly surface: StarterSurface;
     readonly history: readonly StarterMessage[];
     readonly currentText: string;
@@ -88,6 +89,7 @@ export function createStarterApplication<TUsage>(
       signal: input.signal,
       writer: () => config.createTextCall({
         scope: input.scope,
+        requestId: input.requestId,
         surface: input.surface,
         system: REFLECTION_SYSTEM,
         messages,
@@ -201,6 +203,7 @@ export function createStarterApplication<TUsage>(
         kind: "ready",
         startExecution: () => startReflection({
           scope,
+          requestId: turn.turn_id,
           surface: "atum",
           history,
           currentText: turn.message.text,
@@ -250,6 +253,7 @@ function createWebPostHandler<TUsage>(
   deadlineMs: number,
   startReflection: (input: {
     readonly scope: OrdinaryPrivateScope;
+    readonly requestId: string;
     readonly surface: StarterSurface;
     readonly history: readonly StarterMessage[];
     readonly currentText: string;
@@ -340,6 +344,7 @@ function createWebPostHandler<TUsage>(
       try {
         const execution = startReflection({
           scope,
+          requestId: body.value.requestId,
           surface: "web",
           history,
           currentText: body.value.text,

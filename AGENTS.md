@@ -12,6 +12,11 @@ actions, chat controls and management surfaces. Include the inventory, covering
 account, settings, about and any omitted or blocked destinations, in the
 handoff.
 
+Every app defines its screens and bot actions with `defineAppCapabilities`, runs
+them through the action executor and checks each reply with the server-truth
+guard. Follow [App capabilities and actions](docs/app-capabilities.md), and treat
+Atum side-panel context as an untrusted hint.
+
 ## New Atum app in one pass
 
 1. Scaffold with `atum-app init <dir> --bootstrap-dir <dir>` (`--profile account-linking`
