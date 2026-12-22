@@ -35,6 +35,12 @@ export interface ExpertAppShellLabels {
 export interface ExpertAppShellProps {
   /** Extra classes on the root, where the host app attaches its theme. */
   className?: string;
+  /** When true (e.g. inside an Atum panel), hides sidebar rail, topbar menu, and drawer chrome. */
+  embedded?: boolean;
+  /** Marks the surface as commerce-free (sets `data-commerce-free="true"`). */
+  commerceFree?: boolean;
+  /** Optional compact bar rendered above children when `embedded` is true. */
+  embeddedHeader?: ReactNode;
   collapsed: boolean;
   onCollapsedChange(next: boolean): void;
   renderSidebar(context: ExpertAppShellSidebarContext): ReactNode;
@@ -118,6 +124,9 @@ function ExpertDrawer({ label, onClose, children }: { label: string; onClose: ()
 
 export function ExpertAppShell({
   className = "",
+  embedded = false,
+  commerceFree = false,
+  embeddedHeader,
   collapsed,
   onCollapsedChange,
   renderSidebar,
@@ -129,14 +138,14 @@ export function ExpertAppShell({
 }: ExpertAppShellProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const desktop = useMedia(desktopQuery);
-  const drawerShown = drawerOpen && !desktop;
+  const drawerShown = !embedded && drawerOpen && !desktop;
 
-  // Growing past the breakpoint swaps the drawer for the rail.
+  // Growing past the breakpoint or entering embedded mode closes any open drawer.
   useEffect(() => {
-    if (!desktop || !drawerOpen) return;
+    if ((!desktop && !embedded) || !drawerOpen) return;
     const timer = window.setTimeout(() => setDrawerOpen(false), 0);
     return () => window.clearTimeout(timer);
-  }, [desktop, drawerOpen]);
+  }, [desktop, embedded, drawerOpen]);
 
   const dismiss = () => setDrawerOpen(false);
   const menu = () => (desktop ? onCollapsedChange(false) : setDrawerOpen(true));
@@ -144,26 +153,32 @@ export function ExpertAppShell({
   return (
     <div
       className={`ex-shell${className ? ` ${className}` : ""}`}
-      data-sidebar={collapsed ? "closed" : "open"}
+      data-sidebar={embedded ? "hidden" : collapsed ? "closed" : "open"}
       data-drawer={drawerShown ? "open" : "closed"}
+      data-embedded={embedded ? "true" : undefined}
+      data-commerce-free={commerceFree ? "true" : undefined}
     >
-      {desktop ? (
+      {!embedded && desktop ? (
         <aside className="ex-rail">{renderSidebar({ variant: "rail", dismiss: () => undefined })}</aside>
       ) : null}
       <main className="ex-main">
-        <header className="ex-topbar">
-          <button
-            type="button"
-            className="ex-menu-btn"
-            onClick={menu}
-            aria-label={desktop ? labels.expandSidebar : labels.openMenu}
-            aria-expanded={desktop ? !collapsed : drawerShown}
-          >
-            {topBar.menuIcon}
-          </button>
-          <div className="ex-topbar-brand">{topBar.brand}</div>
-          <div className="ex-topbar-trailing">{topBar.trailing}</div>
-        </header>
+        {embedded ? (
+          embeddedHeader ?? null
+        ) : (
+          <header className="ex-topbar">
+            <button
+              type="button"
+              className="ex-menu-btn"
+              onClick={menu}
+              aria-label={desktop ? labels.expandSidebar : labels.openMenu}
+              aria-expanded={desktop ? !collapsed : drawerShown}
+            >
+              {topBar.menuIcon}
+            </button>
+            <div className="ex-topbar-brand">{topBar.brand}</div>
+            <div className="ex-topbar-trailing">{topBar.trailing}</div>
+          </header>
+        )}
         {children}
       </main>
       {drawerShown ? (

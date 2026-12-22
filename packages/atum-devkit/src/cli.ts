@@ -4,6 +4,7 @@ import { runDoctor } from "./doctor.js";
 import { runHandoff } from "./handoff.js";
 import { runInit, type StarterAppProfile, type StarterSubmissionVersion } from "./init.js";
 import { runStatus, runSubmit, runVerifyDomain } from "./intake.js";
+import { runLookSanitize } from "./look-svg.js";
 import {
   formatVerifySummary,
   runAttestLocalBundle,
@@ -27,6 +28,7 @@ function printHelp(): void {
       "  atum-app submit [--dir <app-dir>] [--bundle <bundle-dir>] [--resume] [--predecessor-version <uuid>] [--supersedes-submission <uuid>] [--endpoint <url>] [--json]",
       "  atum-app verify-domain <submission-id> [--reissue] [--dir <app-dir>] [--endpoint <url>] [--json]",
       "  atum-app status [submission-id] [--dir <app-dir>] [--endpoint <url>] [--json]",
+      "  atum-app look sanitize [files...] [--dir <app-dir>] [--check] [--json]",
       "  atum-app doctor [--dir <app-dir>] [--use-registry [--registry <url>] [--protocol-version <ver>] [--adapter-version <ver>] [--devkit-version <ver>] [--min-adapter-version <ver>]]",
       "",
     ].join("\n"),
@@ -346,6 +348,38 @@ async function main(): Promise<void> {
       }
     }
     process.exitCode = 0;
+    return;
+  }
+
+  if (command === "look") {
+    const [subcommand, ...lookRest] = rest;
+    if (subcommand !== "sanitize") {
+      throw new Error("Usage: atum-app look sanitize [files...] [--dir <app-dir>] [--check] [--json]");
+    }
+    const { values, positionals } = parseArgs({
+      args: lookRest,
+      allowPositionals: true,
+      options: {
+        dir: { type: "string" },
+        check: { type: "boolean", default: false },
+        json: { type: "boolean", default: false },
+      },
+    });
+    const result = runLookSanitize({
+      appDir: values.dir ?? process.cwd(),
+      files: positionals.length > 0 ? positionals : undefined,
+      check: values.check,
+    });
+    if (values.json) {
+      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+    } else {
+      for (const file of result.files) {
+        const note = file.reason ? ` (${file.reason})` : "";
+        process.stdout.write(`${file.status.padEnd(12, " ")}  ${file.file}${note}\n`);
+      }
+      process.stdout.write(`${result.summary}\n`);
+    }
+    process.exitCode = result.ok ? 0 : 1;
     return;
   }
 

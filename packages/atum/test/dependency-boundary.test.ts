@@ -31,7 +31,7 @@ describe("Atum adapter dependency boundary", () => {
     expect(packageJson).toMatchObject({
       name: "@anka-ventures/expert-atum",
       peerDependencies: {
-        "@anka-ventures/expert-runtime": "^0.1.0",
+        "@anka-ventures/expert-runtime": "^0.1.0 || ^0.2.0",
         "@atum-platform/specialist-protocol": "^0.1.0",
       },
     });
@@ -55,10 +55,15 @@ describe("Atum adapter dependency boundary", () => {
       "@anka-ventures/expert-runtime",
       "@atum-platform/specialist-protocol",
       "@atum-platform/specialist-protocol/adapter",
+      "node:crypto",
     ]);
     expect(source).not.toMatch(
       /(?:next(?:\/|["'])|@supabase\/|@ai-sdk\/|["']ai["']|stripe|payos|billing|payment)/i,
     );
+
+    // Browser-safe entry point must not import any Node built-in.
+    const botApiSource = await readFile(`${packageRoot}/src/bot-api.ts`, "utf8");
+    expect(botApiSource).not.toMatch(/from\s+["']node:/);
   });
 
   it("does not add Atum to runtime metadata or source", async () => {

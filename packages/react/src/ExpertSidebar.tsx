@@ -22,12 +22,16 @@ export interface ExpertSidebarItem {
   icon: ReactNode;
   active?: boolean;
   badge?: string;
+  /** Hidden automatically when `commerceFree` is true. */
+  commerce?: boolean;
   onSelect(): void;
 }
 
 export interface ExpertSidebarSection {
   id: string;
   label: string;
+  /** Hidden automatically when `commerceFree` is true. */
+  commerce?: boolean;
   items: readonly ExpertSidebarItem[];
 }
 
@@ -36,6 +40,8 @@ export interface ExpertSidebarAction {
   /** A quiet trailing figure, such as a remaining balance. */
   detail?: string;
   icon?: ReactNode;
+  /** Hidden automatically when `commerceFree` is true. */
+  commerce?: boolean;
   onSelect(): void;
 }
 
@@ -58,6 +64,10 @@ export interface ExpertSidebarAccount {
 export interface ExpertSidebarProps {
   /** `rail` is the fixed desktop column; `drawer` is the phone slide-over. */
   variant: "rail" | "drawer";
+  /** When true (embedded host surface), renders nothing. */
+  embedded?: boolean;
+  /** When true, omits items, sections, and actions tagged `commerce: true`. */
+  commerceFree?: boolean;
   /** Accessible name of the navigation landmark. */
   label: string;
   brand: ExpertSidebarBrand;
@@ -125,6 +135,8 @@ function ActionButton({
 
 export function ExpertSidebar({
   variant,
+  embedded = false,
+  commerceFree = false,
   label,
   brand,
   account,
@@ -144,8 +156,32 @@ export function ExpertSidebar({
   const href = attribution ? safeHref(attribution.href) : null;
   const ids = useId();
 
+  if (embedded) return null;
+
+  const visibleSections = sections
+    .filter((section) => !(commerceFree && section.commerce))
+    .map((section) => ({
+      ...section,
+      items: commerceFree
+        ? section.items.filter((item) => !item.commerce)
+        : section.items,
+    }))
+    .filter((section) => section.items.length > 0);
+  const visiblePrimary =
+    primaryAction && !(commerceFree && primaryAction.commerce)
+      ? primaryAction
+      : null;
+  const visibleSecondary =
+    secondaryAction && !(commerceFree && secondaryAction.commerce)
+      ? secondaryAction
+      : null;
+
   return (
-    <div className="ex-sidebar" data-variant={variant}>
+    <div
+      className="ex-sidebar"
+      data-variant={variant}
+      data-commerce-free={commerceFree ? "true" : undefined}
+    >
       <header className="ex-sidebar-head">
         <p className="ex-brand" title={brand.title}>
           <span className="ex-brand-mark">{brand.mark}</span>
@@ -169,9 +205,7 @@ export function ExpertSidebar({
       </header>
 
       <nav className="ex-sidebar-nav" aria-label={label}>
-        {sections
-          .filter((section) => section.items.length > 0)
-          .map((section) => (
+        {visibleSections.map((section) => (
             <section key={section.id} className="ex-section" aria-labelledby={`${ids}-${section.id}`}>
               <h2 id={`${ids}-${section.id}`} className="ex-section-label">
                 {section.label}
@@ -203,10 +237,10 @@ export function ExpertSidebar({
       </nav>
 
       <footer className="ex-sidebar-foot">
-        {primaryAction ? <ActionButton action={primaryAction} tone="primary" onNavigate={onNavigate} /> : null}
-        {secondaryAction || utility ? (
+        {visiblePrimary ? <ActionButton action={visiblePrimary} tone="primary" onNavigate={onNavigate} /> : null}
+        {visibleSecondary || utility ? (
           <div className="ex-cta-row">
-            {secondaryAction ? <ActionButton action={secondaryAction} tone="soft" onNavigate={onNavigate} /> : null}
+            {visibleSecondary ? <ActionButton action={visibleSecondary} tone="soft" onNavigate={onNavigate} /> : null}
             {utility}
           </div>
         ) : null}

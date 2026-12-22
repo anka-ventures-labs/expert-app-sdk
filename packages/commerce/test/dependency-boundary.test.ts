@@ -34,20 +34,31 @@ describe("commerce dependency boundary", () => {
     const sourceFiles = (await readdir(`${packageRoot}/src`))
       .filter((name) => name.endsWith(".ts"))
       .sort();
-    const source = (
+    const coreFiles = sourceFiles.filter((name) => name !== "payos.ts");
+    const coreSource = (
       await Promise.all(
-        sourceFiles.map((name) =>
+        coreFiles.map((name) =>
           readFile(`${packageRoot}/src/${name}`, "utf8"),
         ),
       )
     ).join("\n");
-    const externalImports = [
-      ...source.matchAll(/from\s+["']([^"'.][^"']*)["']/g),
+    const coreExternalImports = [
+      ...coreSource.matchAll(/from\s+["']([^"'.][^"']*)["']/g),
     ].map((match) => match[1]);
 
-    expect(externalImports).toEqual([]);
-    expect(source).not.toMatch(
+    expect(coreExternalImports).toEqual([]);
+    expect(coreSource).not.toMatch(
       /@atum|react|next(?:\/|["'])|@supabase\/|stripe|payos|zalopay/i,
+    );
+
+    // Optional ./payos subpath may use only Node built-in node:crypto (zero npm deps).
+    const payosSource = await readFile(`${packageRoot}/src/payos.ts`, "utf8");
+    const payosExternalImports = [
+      ...payosSource.matchAll(/from\s+["']([^"'.][^"']*)["']/g),
+    ].map((match) => match[1]);
+    expect(payosExternalImports).toEqual(["node:crypto"]);
+    expect(payosSource).not.toMatch(
+      /@payos\/node|@atum|react|next(?:\/|["'])|@supabase\/|stripe|zalopay/i,
     );
   });
 });

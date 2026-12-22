@@ -74,6 +74,8 @@ export function createExpertChatController(
     messages: [...(options.initialMessages ?? [])],
     connection: "connected",
     pendingRequestId: null,
+    statusStage: null,
+    statusPills: [],
   };
   const listeners = new Set<() => void>();
   let activeToken: symbol | null = null;
@@ -107,7 +109,12 @@ export function createExpertChatController(
       state: "failed",
     }));
     activeToken = null;
-    publish({ ...state, pendingRequestId: null });
+    publish({
+      ...state,
+      pendingRequestId: null,
+      statusStage: null,
+      statusPills: [],
+    });
     notifyError(options, error, submission);
   };
 
@@ -117,7 +124,12 @@ export function createExpertChatController(
   ): Promise<void> => {
     const token = Symbol(submission.requestId);
     activeToken = token;
-    publish({ ...state, pendingRequestId: submission.requestId });
+    publish({
+      ...state,
+      pendingRequestId: submission.requestId,
+      statusStage: null,
+      statusPills: [],
+    });
 
     let execution: ChatExecution;
     let initialNonTextParts: readonly ChatMessagePart[] = [];
@@ -137,19 +149,35 @@ export function createExpertChatController(
       return;
     }
 
-    let unsubscribe: () => void;
+    let unsubscribe: () => void = () => undefined;
     try {
-      const cleanup = execution.subscribe((event) => {
-        if (activeToken !== token || event.type !== "text-delta") return;
-        replaceMessage(assistantId, (message) => ({
-          ...message,
-          parts: appendText(message.parts, event.delta),
-        }));
-      });
-      if (typeof cleanup !== "function") {
-        throw new TypeError("Chat execution subscribe() must return a cleanup function.");
+      if (typeof execution.subscribe === "function") {
+        const cleanup = execution.subscribe((event) => {
+          if (activeToken !== token) return;
+          if (event.type === "status") {
+            publish({
+              ...state,
+              statusStage:
+                event.stage !== undefined ? event.stage : state.statusStage,
+              statusPills:
+                event.pills !== undefined ? [...event.pills] : state.statusPills,
+            });
+            return;
+          }
+          if (event.type === "text-delta" && !options.completionOnly) {
+            replaceMessage(assistantId, (message) => ({
+              ...message,
+              parts: appendText(message.parts, event.delta),
+            }));
+          }
+        });
+        if (typeof cleanup !== "function") {
+          throw new TypeError("Chat execution subscribe() must return a cleanup function.");
+        }
+        unsubscribe = cleanup;
+      } else if (!options.completionOnly) {
+        throw new TypeError("Chat execution must provide subscribe() unless completionOnly is true.");
       }
-      unsubscribe = cleanup;
     } catch (error) {
       void Promise.resolve(execution.completed).catch(() => undefined);
       fail(token, assistantId, submission, error);
@@ -180,7 +208,12 @@ export function createExpertChatController(
     } finally {
       if (activeToken === token) {
         activeToken = null;
-        publish({ ...state, pendingRequestId: null });
+        publish({
+          ...state,
+          pendingRequestId: null,
+          statusStage: null,
+          statusPills: [],
+        });
       }
       try {
         unsubscribe();

@@ -50,10 +50,18 @@ export type ChatConnectionState =
   | "reconnecting"
   | "disconnected";
 
+export interface ChatStatusPill {
+  readonly id: string;
+  readonly label: string;
+  readonly tone?: "neutral" | "active" | "done" | "warning" | undefined;
+}
+
 export interface ChatState {
   readonly messages: readonly ChatMessage[];
   readonly connection: ChatConnectionState;
   readonly pendingRequestId: string | null;
+  readonly statusStage: string | null;
+  readonly statusPills: readonly ChatStatusPill[];
 }
 
 export interface ChatSubmission {
@@ -69,6 +77,14 @@ export interface ChatTextDelta {
   readonly delta: string;
 }
 
+export interface ChatStatusEvent {
+  readonly type: "status";
+  readonly stage?: string | null | undefined;
+  readonly pills?: readonly ChatStatusPill[] | undefined;
+}
+
+export type ChatExecutionEvent = ChatTextDelta | ChatStatusEvent;
+
 export interface ChatExecution {
   readonly completed: PromiseLike<{
     readonly text?: string;
@@ -76,7 +92,8 @@ export interface ChatExecution {
   }>;
   /** Optional non-text state known when execution starts. */
   readonly initialParts?: readonly ChatMessagePart[];
-  subscribe(listener: (event: ChatTextDelta) => void): () => void;
+  /** Optional when controller runs with `completionOnly: true`. */
+  subscribe?(listener: (event: ChatExecutionEvent) => void): () => void;
 }
 
 export interface CreateExpertChatControllerOptions {
@@ -84,6 +101,12 @@ export interface CreateExpertChatControllerOptions {
   readonly send: (submission: ChatSubmission) => ChatExecution;
   readonly createRequestId?: () => string;
   readonly onError?: (error: unknown, submission: ChatSubmission) => void;
+  /**
+   * When true, text deltas are withheld until `completed` resolves (for
+   * verified/gated completion-only apps), while live `status` progress events
+   * still update `statusStage` and `statusPills`.
+   */
+  readonly completionOnly?: boolean;
 }
 
 export interface ExpertChatController {

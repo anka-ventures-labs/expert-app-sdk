@@ -30,7 +30,7 @@ describe("starter dependency boundary", () => {
       private: true,
       dependencies: {
         "@anka-ventures/expert-atum": "^0.4.0",
-        "@anka-ventures/expert-runtime": "^0.1.0",
+        "@anka-ventures/expert-runtime": "^0.2.0",
       },
     });
     expect(metadata.devDependencies).toBeUndefined();

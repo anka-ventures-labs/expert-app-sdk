@@ -1,15 +1,16 @@
 # Releasing the Expert App SDK
 
-The ten npm packages share a version (`@anka-ventures/expert-atum-devkit` is
-development-only and joins the release set). `expert-telegram` and `expert-zalo` are
-deprecated (marked on npm with `npm deprecate`); drop them from the release set
-before the next version. The repository root and the three
-examples are private workspaces.
+The v0.2.0 SDK tag covers nine packages. Runtime, commerce, console, workflows,
+React, consent and memory use 0.2.0. The Atum adapter and development-only
+devkit use 0.4.0. The tag checker, verified archive export and publisher use
+the same list in [release-packages.mjs](../scripts/release-packages.mjs).
+Telegram and Zalo remain in compatibility tests only. The repository root
+and the three examples are private workspaces.
 
 ## Verify the release
 
 Use the workflow's Node.js 24.21.0, which bundles npm 11.19.0. Trusted
-publishing requires npm 11.5.1 or newer. Update the ten package versions, SDK
+publishing requires npm 11.5.1 or newer. Update the release package versions, SDK
 dependency ranges, lockfile and changelog together. The Atum adapter and memory package's
 protocol peer must resolve from the public npm registry. The release workflow
 requires a public repository and an empty tracked `vendor/` tree.
@@ -27,18 +28,18 @@ fresh consumer projects. Check that the GitHub CI run passed for the release com
 ## First publish
 
 Trusted publishing is configured per package after the package exists on npm.
-For `0.1.0`, an authorized maintainer of the `@anka-ventures` npm scope publishes
+For a new package, an authorized maintainer of the `@anka-ventures` npm scope publishes
 from the reviewed release checkout using their own npm login and two-factor
 authentication. First, publish the Atum protocol peer and regenerate and commit
 the SDK lockfile against the public registry. Check that GitHub CI passed for
 the release commit.
 
 Run these commands from the release checkout in an interactive terminal. The
-verifier exports the same ten tarballs it checked and their `SHA256SUMS` file.
+verifier exports the nine release tarballs it checked and their `SHA256SUMS` file.
 Keep that directory for the entire release, including any retry.
 
 ```sh
-node scripts/check-release-tag.mjs v0.1.0
+node scripts/check-release-tag.mjs v0.2.0
 npm ci --ignore-scripts
 release_dir="$(mktemp -d)/tarballs"
 EXPERT_SDK_RELEASE_DIR="$release_dir" npm run verify

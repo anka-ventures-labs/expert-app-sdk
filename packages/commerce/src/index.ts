@@ -1,4 +1,27 @@
 export { runCommerceOperation } from "./coordinator.js";
+export {
+  evaluateSalesOpportunity,
+  renderSalesOpportunityPrompt,
+  type EvaluateSalesOpportunityInput,
+  type SalesHistoryMessage,
+  type SalesIntentStrength,
+  type SalesOpportunityDecision,
+  type SalesProductRule,
+} from "./sales.js";
+export {
+  DEFAULT_REFERRAL_BONUS_MESSAGES,
+  buildReferralInviteLink,
+  buildReferralSummary,
+  claimReferral,
+  deriveReferralCode,
+  normalizeReferralCode,
+  type ClaimReferralInput,
+  type ClaimReferralResult,
+  type DeriveReferralCodeOptions,
+  type ReferralEntryView,
+  type ReferralHost,
+  type ReferralSummaryView,
+} from "./referrals.js";
 export type {
   CommerceClaimInput,
   CommerceClaimOutcome,

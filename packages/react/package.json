@@ -1,6 +1,6 @@
 {
   "name": "@anka-ventures/expert-react",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Headless chat state and accessible chat components for React 18 and 19",
   "license": "Apache-2.0",
   "publishConfig": {

@@ -1,5 +1,27 @@
 export { createExpertRuntime, defineSkill } from "./runtime.js";
 export {
+  defineAppNavigationMap,
+  renderAppNavigationPrompt,
+  type AppNavigationMap,
+  type AppRouteDefinition,
+  type InlineActionChip,
+  type InlineActionKind,
+} from "./app-navigation.js";
+export {
+  DEFAULT_OPENROUTER_PRICING_USD,
+  DEFAULT_USD_TO_VND_RATE,
+  buildOpenRouterChatRequest,
+  isOpenAiReasoningModel,
+  parseOpenRouterAccounting,
+  resolveOpenRouterCostUsd,
+  stripUnsupportedSamplingParams,
+  usdToIntegerVnd,
+  type ModelPricingPerMillionUsd,
+  type OpenRouterAccounting,
+  type OpenRouterChatRequest,
+  type OpenRouterRequestInput,
+} from "./openrouter.js";
+export {
   ExpertRuntimeError,
   type CompletedText,
   type ExpertExecution,
