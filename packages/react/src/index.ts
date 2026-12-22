@@ -44,6 +44,22 @@ export {
   type InlineActionChipKind,
 } from "./inline-actions.js";
 export {
+  EXPERT_ACTION_PART_KIND,
+  ExpertActionConfirmCard,
+  ExpertActionReceipt,
+  ExpertActionReceiptCard,
+  useActionConfirmation,
+  type ActionConfirmationResult,
+  type ActionConfirmationState,
+  type ActionConfirmationSubmit,
+  type ActionResultLink,
+  type ExpertActionConfirmCardProps,
+  type ExpertActionReceiptProps,
+  type UseActionConfirmationOptions,
+  type UseActionConfirmationResult,
+} from "./action-cards.js";
+export { useAtumPanelContext, type AtumPanelEntity } from "./useAtumPanelContext.js";
+export {
   ExpertNudgeBar,
   selectActiveNudges,
   type DeliverableResumeSignal,

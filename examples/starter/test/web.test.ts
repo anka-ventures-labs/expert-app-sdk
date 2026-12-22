@@ -5,7 +5,9 @@ import {
   InMemoryStarterStore,
   type StarterStore,
 } from "../src/index.js";
+import { toActionMessagePart } from "@anka-ventures/expert-runtime/actions";
 import { config, ndjson, webRequest } from "./helpers.js";
+import { actionTurn, ORIGIN, starterActions } from "./notebook.js";
 
 describe("neutral starter web handler", () => {
   it("checks enablement and authentication before reading a bounded body", async () => {
@@ -334,5 +336,70 @@ describe("neutral starter web handler", () => {
     ]);
     expect(createTextCall).not.toHaveBeenCalled();
     expect(fail).toHaveBeenCalledOnce();
+  });
+});
+
+describe("starter app actions on the web", () => {
+  it("saves a note in the turn, and drops the claim that nothing proves", async () => {
+    const { actions, notebook } = starterActions();
+    const app = createStarterApplication(config({
+      createTextCall: async ({ scope, requestId }) => {
+        const { session, prompt } = actions.begin(actionTurn({ scope, turnId: requestId }));
+        expect(prompt).toContain("save_note");
+        // Two identical model calls in one turn are one write.
+        await session.execute("save_note", { text: "Call the dentist." });
+        expect((await session.execute("save_note", { text: "Call the dentist." })).status).toBe("executed");
+        const reply = await actions.finish(session, "I saved the note. I deleted all your notes. Anything else?");
+        return {
+          textStream: (async function* () { yield reply; })(),
+          usage: Promise.resolve({ units: 1 }),
+        };
+      },
+    }));
+
+    const events = await ndjson(await app.webPost(webRequest()));
+    expect(events.at(-1)).toMatchObject({ type: "complete", text: "I saved the note. Anything else?" });
+    expect(notebook.accounts.get("account-a")).toEqual(["Call the dentist."]);
+  });
+
+  it("deletes only after the user's own confirm, once", async () => {
+    const { actions, notebook } = starterActions();
+    notebook.accounts.set("account-a", ["one", "two"]);
+    const { session } = actions.begin(actionTurn());
+    const result = await session.execute("clear_notes", {});
+    expect(result.status).toBe("confirmation_required");
+    expect(notebook.accounts.get("account-a")).toHaveLength(2);
+
+    const confirmation = toActionMessagePart(session.receipts)?.payload.receipts[0]?.confirmation;
+    expect(confirmation).toMatchObject({ title: "Delete all notes", lines: ["Notes to delete: 2."] });
+    expect(JSON.stringify(result)).not.toContain(confirmation?.confirmationId);
+
+    const confirm = (accountId: string, origin = ORIGIN) =>
+      actions.confirmPost(async () => actionTurn({ scope: { ...actionTurn().scope, accountId }, turnId: "click" }))(
+        new Request(`${ORIGIN}/api/actions/confirm`, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin },
+          body: JSON.stringify({ confirmationId: confirmation?.confirmationId, decision: "confirm" }),
+        }),
+      );
+    expect((await confirm("account-a", "https://evil.invalid")).status).toBe(403);
+    expect(await (await confirm("account-b")).json()).toMatchObject({ receipt: { status: "expired" } });
+    expect(notebook.accounts.get("account-a")).toHaveLength(2);
+
+    for (let click = 0; click < 2; click += 1) {
+      expect(await (await confirm("account-a")).json()).toMatchObject({
+        receipt: { status: "executed", summary: "All notes deleted.", link: { path: "/notes" } },
+      });
+    }
+    expect(notebook.accounts.get("account-a")).toEqual([]);
+    expect(notebook.keys).toHaveLength(1);
+  });
+
+  it("hands consent over to the user", async () => {
+    const { actions } = starterActions();
+    const { session } = actions.begin(actionTurn());
+    expect((await session.execute("allow_sharing", {})).status).toBe("handoff");
+    expect(session.chips()).toMatchObject([{ kind: "handoff", link: { path: "/privacy", url: `${ORIGIN}/privacy` } }]);
+    expect(await actions.finish(session, "I turned on sharing.")).not.toContain("turned on sharing");
   });
 });

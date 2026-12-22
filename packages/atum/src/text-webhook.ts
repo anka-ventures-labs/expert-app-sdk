@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { readAtumPanelContext, type AtumPanelContext } from "./bot-api.js";
 import { readBoundedBody } from "./body.js";
 
 export interface AtumPrivateText {
@@ -6,6 +7,8 @@ export interface AtumPrivateText {
   readonly chatId: number;
   readonly messageId: number;
   readonly text: string;
+  /** What the user had open in the Atum side panel. Absent when unknown or invalid. An untrusted hint. */
+  readonly panelContext?: AtumPanelContext;
 }
 
 function object(value: unknown): Record<string, unknown> {
@@ -56,8 +59,12 @@ export function createAtumTextWebhook(options: {
       return new Response(null, { status: 400 });
     }
 
+    const panelContext = readAtumPanelContext(update);
     try {
-      await options.admit({ updateId: update.update_id, chatId: chat.id, messageId: message.message_id, text: message.text });
+      await options.admit({
+        updateId: update.update_id, chatId: chat.id, messageId: message.message_id, text: message.text,
+        ...(panelContext === null ? {} : { panelContext }),
+      });
     } catch {
       return new Response(null, { status: 503, headers: { "Retry-After": "1" } });
     }

@@ -101,6 +101,14 @@ inputs in code and pass typed fields to effect handlers. Log bounded error
 codes, trace IDs, stage names, and usage totals. Keep prompts, message text,
 raw payloads, full customer identifiers, and credentials out of logs.
 
+### App capabilities
+
+Every app describes its screens and actions in one registry with
+`defineAppCapabilities`, so the bot knows where things are and what it may do.
+Actions run at once, after the user confirms, or only by the user. A guard removes
+any claim in the reply that no receipt proves. Follow
+[App capabilities and actions](app-capabilities.md).
+
 ## App-purpose consent
 
 Use [expert-consent](../packages/consent/README.md) to define the purposes

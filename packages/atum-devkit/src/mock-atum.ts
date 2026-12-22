@@ -204,6 +204,25 @@ export type MockRefreshChipsResult =
       readonly fenced: boolean;
     };
 
+export interface MockSendTextOptions {
+  /**
+   * `atum_panel_context` for the message: what the person had open in the side
+   * panel. Sent exactly as given and never checked, so a test can also send one
+   * that the app must ignore.
+   */
+  readonly panelContext?: unknown;
+  /** Reuse an earlier `update_id` to replay a delivery. */
+  readonly updateId?: number | undefined;
+  /** Posts the update instead of the default POST to the registered URL. See {@link MockRefreshChipsOptions}. */
+  readonly deliver?: MockRefreshChipsOptions["deliver"];
+}
+
+export interface MockSendTextResult {
+  readonly update: Record<string, unknown>;
+  /** HTTP status of the app's webhook, or `null` when the outcome is uncertain. */
+  readonly status: number | null;
+}
+
 export interface MockIntakeFileRecord {
   readonly role: string;
   readonly path: string;
@@ -296,6 +315,13 @@ export interface MockAtumPlatform {
     reason: MockChipRefreshReason,
     options?: MockRefreshChipsOptions,
   ): Promise<MockRefreshChipsResult>;
+  /** Post a private text to the registered webhook, as if the person in this chat typed it. */
+  sendText(chatId: number, text: string, options?: MockSendTextOptions): Promise<MockSendTextResult>;
+  /**
+   * Press the newest `atum_reply` button with this text in the chat. Its reply
+   * comes back to the app as the person's own message, as it does in Atum.
+   */
+  pressReply(chatId: number, buttonText: string, options?: MockSendTextOptions): Promise<MockSendTextResult>;
   waitForCallCount(method: string, count: number, timeoutMs?: number): Promise<void>;
   waitForMatchingCall(
     predicate: (call: RecordedBotApiCall) => boolean,
@@ -338,6 +364,8 @@ export async function startMockAtumPlatform(options: {
   readonly activeVersionId?: string | undefined;
   /** `false` models a platform with the feature off: a `chip_refresh` subscription is refused with HTTP 400. */
   readonly chipRefreshAvailable?: boolean | undefined;
+  /** List `panel_context` in `getCapabilities`, as a platform with Bot API 1.7 does. */
+  readonly panelContextAvailable?: boolean | undefined;
 }): Promise<MockAtumPlatform> {
   // Separate per-run ephemeral Ed25519 key pairs & per-run unique key IDs (§4.4).
   const launchPair = generateKeyPairSync("ed25519");
@@ -378,6 +406,7 @@ export async function startMockAtumPlatform(options: {
   // Identify the lease itself. An older 2xx must not clear a replacement lease.
   const refreshFences = new Map<number, symbol>();
   let nextRefreshUpdateId = 910_001;
+  let nextTextUpdateId = 920_001;
   const launchesByCode = new Map<string, StoredLaunchRecord>();
   const launchesById = new Map<string, StoredLaunchRecord>();
   const issuedCodes = new Set<string>();
@@ -1632,6 +1661,7 @@ export async function startMockAtumPlatform(options: {
               "rich",
               "chat_chips",
               ...(webhookRegistration?.allowedUpdates.includes("chip_refresh") ? ["chip_refresh"] : []),
+              ...(options.panelContextAvailable ? ["panel_context"] : []),
             ],
           },
         });
@@ -1771,6 +1801,58 @@ export async function startMockAtumPlatform(options: {
     return { sent: true, update, status, fenced: refreshFences.has(chatId) };
   }
 
+  async function sendText(
+    chatId: number,
+    text: string,
+    textOptions: MockSendTextOptions = {},
+  ): Promise<MockSendTextResult> {
+    const registration = webhookRegistration;
+    if (!registration || !registration.allowedUpdates.includes("message")) {
+      throw new Error("sendText: the app has no webhook registered for messages");
+    }
+    const message = {
+      message_id: nextMessageId++,
+      date: Math.floor(Date.now() / 1000),
+      chat: { id: chatId, type: "private", first_name: "Ada" },
+      from: { id: chatId, is_bot: false, first_name: "Ada" },
+      text,
+    };
+    const updateId = textOptions.updateId ?? nextTextUpdateId++;
+    // Checked without the context: protocol releases before Bot API 1.7 refuse the key.
+    options.protocol.api.BotApiUpdateSchema.parse({ update_id: updateId, message });
+    const update = {
+      update_id: updateId,
+      message: {
+        ...message,
+        ...(textOptions.panelContext === undefined ? {} : { atum_panel_context: textOptions.panelContext }),
+      },
+    };
+    try {
+      return { update, status: await (textOptions.deliver ?? postToRegisteredWebhook)(update, registration) };
+    } catch {
+      return { update, status: null };
+    }
+  }
+
+  async function pressReply(
+    chatId: number,
+    buttonText: string,
+    textOptions?: MockSendTextOptions,
+  ): Promise<MockSendTextResult> {
+    type Button = { readonly text?: unknown; readonly atum_reply?: { readonly text?: unknown } };
+    type Sent = { readonly chat_id?: unknown; readonly reply_markup?: { readonly inline_keyboard?: readonly (readonly Button[])[] } };
+    const buttons = calls
+      .filter((call) => OUTBOUND_MESSAGING_METHODS.has(call.method) && call.status === 200)
+      .map((call) => call.body as Sent)
+      .filter((body) => body.chat_id === chatId)
+      .flatMap((body) => body.reply_markup?.inline_keyboard?.flat() ?? []);
+    const button = buttons.reverse().find(({ text, atum_reply: reply }) => text === buttonText && reply !== undefined);
+    if (!button) throw new Error(`pressReply: chat ${chatId} has no reply button "${buttonText}"`);
+    // Without its own text, a reply button sends its label.
+    const reply = button.atum_reply?.text;
+    return sendText(chatId, typeof reply === "string" ? reply : buttonText, textOptions);
+  }
+
   function getChatChips(chatId: number): { readonly revision: number; readonly chips: readonly unknown[] } {
     return chatChips.get(chatId) ?? { revision: 0, chips: [] };
   }
@@ -1834,6 +1916,8 @@ export async function startMockAtumPlatform(options: {
     getChatChips,
     getBindingReport: (userId: number) => bindingReports.get(userId),
     refreshChips,
+    sendText,
+    pressReply,
     waitForCallCount,
     waitForMatchingCall,
     close,

@@ -91,6 +91,8 @@ export interface StarterTextMessage {
 
 export interface StarterTextCallInput {
   readonly scope: OrdinaryPrivateScope;
+  /** Stable for this user message. Use it as the `turnId` of its app actions. */
+  readonly requestId: string;
   readonly surface: StarterSurface;
   readonly system: string;
   readonly messages: readonly StarterTextMessage[];

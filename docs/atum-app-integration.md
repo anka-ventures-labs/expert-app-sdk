@@ -23,7 +23,7 @@ node scripts/build-devkit-bootstrap.mjs --out /tmp/atum-bootstrap --local-pack
 # 2. Outside the SDK checkout, install the packed devkit and scaffold a /2 app
 mkdir -p /tmp/installer && cd /tmp/installer
 npm init -y
-npm install --ignore-scripts /tmp/atum-bootstrap/anka-ventures-expert-atum-devkit-0.4.0.tgz
+npm install --ignore-scripts /tmp/atum-bootstrap/anka-ventures-expert-atum-devkit-0.5.0.tgz
 npx atum-app init /tmp/myatumapp --bootstrap-dir /tmp/atum-bootstrap --profile account-linking
 # (or --profile chat-only for a chat-only bot with no account-linking endpoints)
 
@@ -257,6 +257,15 @@ immediately before dispatch. Serialize unlink or account switches with the
 host's outstanding claims. After a disconnect, recover the saved reply and
 delivery record. An accepted bot message establishes provider acceptance.
 Keep the specialist turn receipt in its own store or key namespace.
+
+### App actions and side-panel context
+
+Describe the app's screens and actions with `defineAppCapabilities`. The bot then
+offers verified buttons, and a Confirm button sends a one-time code that
+`readAtumActionReply` recognizes before the model sees the text. Pages open in
+the side panel can share the current item with `useAtumPanelContext`, and the bot
+reads it as `panelContext`: a hint to look up again for the linked account, never
+proof of anything. Follow [App capabilities and actions](app-capabilities.md).
 
 ### Refreshing stale chips
 

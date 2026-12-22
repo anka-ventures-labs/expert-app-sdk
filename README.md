@@ -91,11 +91,11 @@ the specialist, companion web chat and durable reports.
 
 | Package | Use it for |
 | --- | --- |
-| [`@anka-ventures/expert-runtime`](packages/runtime/README.md) | Static skills, streaming text, verification/repair, OpenRouter cost accounting, app-navigation self-guidance, and reverse-proxy / dual-session helpers (`/proxy`) |
-| [`@anka-ventures/expert-atum`](packages/atum/README.md) | Atum private text turns, SSE, Bot API 1.6 (`/bot-api`), private text webhook (`/bot-webhook`), v1/v2 launch & Ed25519 key rings (`/launch`), v2 lifecycle (`/lifecycle`), outbound claims (`/claims`), and strict-CSP zero-JS panels (`/panel-html`) |
+| [`@anka-ventures/expert-runtime`](packages/runtime/README.md) | Static skills, streaming text, verification/repair, OpenRouter cost accounting, app-navigation self-guidance, app capabilities and actions (`/actions`), reply guard (`/server-truth`), and reverse-proxy / dual-session helpers (`/proxy`) |
+| [`@anka-ventures/expert-atum`](packages/atum/README.md) | Atum private text turns, SSE, Bot API 1.6 (`/bot-api`), private text webhook (`/bot-webhook`), v1/v2 launch & Ed25519 key rings (`/launch`), v2 lifecycle (`/lifecycle`), outbound claims (`/claims`), strict-CSP zero-JS panels (`/panel-html`), action buttons (`/actions`), and side-panel context (`/panel-context`) |
 | [`@anka-ventures/expert-consent`](packages/consent/README.md) | Versioned app notices, atomic consent receipts, and turn and delayed-effect guards |
 | [`@anka-ventures/expert-memory`](packages/memory/README.md) | Consent-fenced local notes, attributed Atum memory and deliberate promotion |
-| [`@anka-ventures/expert-react`](packages/react/README.md) | Headless chat controller (streaming + completion-only + status pills), `ExpertAppShell`/`ExpertSidebar` with `embedded`/`commerceFree` modes, iOS mobile viewport helpers, nudges, inline actions, walkthroughs, and Mission Control UI |
+| [`@anka-ventures/expert-react`](packages/react/README.md) | Headless chat controller (streaming + completion-only + status pills), `ExpertAppShell`/`ExpertSidebar` with `embedded`/`commerceFree` modes, iOS mobile viewport helpers, nudges, inline actions, action confirm and receipt cards, Atum panel context hook, walkthroughs, and Mission Control UI |
 | [`@anka-ventures/expert-workflows`](packages/workflows/README.md) | Finite artifact stages, durable checkpoints, and replay |
 | [`@anka-ventures/expert-commerce`](packages/commerce/README.md) | Host-owned entitlement, settlement, compensation, reconciliation, referrals, sales opportunity engine, and zero-dep PayOS webhook verifier (`/payos`) |
 | [`@anka-ventures/expert-console`](packages/console/README.md) | Integer-VND P&L unit economics, staff RBAC capability guards, and shared Mission Control snapshot caching |

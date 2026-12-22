@@ -606,7 +606,7 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
     expect(evidence.live_target.mock_interactions.launch_authorizes).toBeGreaterThan(0);
     expect(evidence.live_target.mock_interactions.webhook_replies).toBeGreaterThan(0);
     expect(evidence.runner.identity).toBe("https://ci.example.test/runs/42");
-    expect(evidence.runner.devkit.version).toBe("0.4.0");
+    expect(evidence.runner.devkit.version).toBe("0.5.0");
     expect(evidence.runner.devkit.integrity).toMatch(/^sha512-/u);
     expect(evidence.protocol.version).toBe("0.4.0");
     expect(evidence.protocol.trusted_external).toBe(true);
@@ -1284,7 +1284,7 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
         join(strippedAdapterDir, "package.json"),
         JSON.stringify({
           name: "@anka-ventures/expert-atum",
-          version: "0.4.0",
+          version: "0.5.0",
           type: "module",
           exports: {
             ".": "./dist/index.js",
@@ -1308,7 +1308,7 @@ describe("outside-SDK isolated starter, full L2 verify, handoff, --attest, and d
         },
         {
           name: "@anka-ventures/expert-atum",
-          version: "0.4.0",
+          version: "0.5.0",
           path: strippedPack.path,
           manifest: strippedPack.manifest,
         },

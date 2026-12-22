@@ -1,6 +1,6 @@
 {
   "name": "@anka-ventures/expert-commerce",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Host-owned entitlement, settlement and reconciliation contracts for expert applications",
   "license": "Apache-2.0",
   "publishConfig": {

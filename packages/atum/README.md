@@ -210,3 +210,33 @@ The handler has six obligations:
 
 `readAtumChipDismiss` and `readAtumChipRefresh` each return `null` for an
 envelope that carries more than one update kind.
+
+## App actions
+
+`toAtumReplyMarkup` and `toAtumChatChips` turn an action turn's chips into Atum
+buttons and composer chips. `readAtumActionReply` recognizes the message that a
+Confirm or Cancel button sends. Call it on every private text before the model.
+They are exported from `./bot-api`, and alone from `./actions`.
+See [App capabilities and actions](https://github.com/anka-ventures-labs/expert-app-sdk/blob/main/docs/app-capabilities.md).
+
+## Side-panel context
+
+A page open in Atum's side panel can share the item the user is looking at:
+
+```ts
+import { clearAtumPanelContext, publishAtumPanelContext } from "@anka-ventures/expert-atum/panel-context";
+
+publishAtumPanelContext({ entity: { kind: "report", id: report.id, label: report.title } });
+clearAtumPanelContext(); // when it closes
+```
+
+React apps use `useAtumPanelContext` from `@anka-ventures/expert-react`. In the bot,
+`createAtumTextWebhook` adds `panelContext` to the admitted text, or call
+`readAtumPanelContext(update)` from `./bot-api`.
+
+`routeId` and `path` were seen by the Atum app. `entity` is the page speaking
+through the user's device. Treat all of it as an untrusted hint: look the item up
+again for the linked account, and never use it as identity or permission.
+
+This needs an Atum version with Bot API 1.7 (`panel_context` in
+`getCapabilities`). On older versions nothing is shared and messages arrive as before.

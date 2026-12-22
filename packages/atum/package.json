@@ -1,6 +1,6 @@
 {
   "name": "@anka-ventures/expert-atum",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Atum private text-turn adapter with SSE streaming and replay-safe settlement",
   "license": "Apache-2.0",
   "publishConfig": {
@@ -36,6 +36,14 @@
       "types": "./dist/bot-api.d.ts",
       "import": "./dist/bot-api.js"
     },
+    "./actions": {
+      "types": "./dist/actions.d.ts",
+      "import": "./dist/actions.js"
+    },
+    "./panel-context": {
+      "types": "./dist/panel-context.d.ts",
+      "import": "./dist/panel-context.js"
+    },
     "./bot-webhook": {
       "types": "./dist/text-webhook.d.ts",
       "import": "./dist/text-webhook.js"
@@ -69,7 +77,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@anka-ventures/expert-runtime": "^0.1.0 || ^0.2.0",
+    "@anka-ventures/expert-runtime": "^0.1.0 || ^0.2.0 || ^0.3.0",
     "@atum-platform/specialist-protocol": "^0.1.0"
   }
 }
