@@ -332,9 +332,11 @@ export function readAtumChipDismiss(update: unknown) {
  * documented exception: `setWebhook` sends a second request when the platform
  * refuses a `chip_refresh` subscription (see `setWebhook`).
  */
-export function createAtumBotClient(options: { token: string; fetch?: typeof fetch }) {
+export function createAtumBotClient(options: { token: string; apiBase?: string; fetch?: typeof fetch }) {
   if (!options.token || /[^A-Za-z0-9_-]/u.test(options.token)) throw new TypeError("Invalid bot token");
-  const base = "https://api.atumplatform.com/bot" + options.token + "/";
+  const origin = options.apiBase ?? "https://api.atumplatform.com";
+  if (!isCanonicalHttpsOrigin(origin)) throw new TypeError("Invalid Bot API origin");
+  const base = new URL(origin).origin + "/bot" + options.token + "/";
   const transport = options.fetch ?? fetch;
 
   async function post(method: string, body: object, key?: string, requestOptions?: AtumBotRequestOptions) {

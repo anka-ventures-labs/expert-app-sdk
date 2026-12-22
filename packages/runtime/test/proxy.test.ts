@@ -89,13 +89,33 @@ describe("@anka-ventures/expert-runtime/proxy", () => {
     ).toBe("https://app.example.com");
   });
 
-  it("resolves client IPs prioritizing cf-connecting-ip over x-forwarded-for", () => {
+  it("rejects alternate origins, ambiguous proxy chains and invalid configuration", () => {
+    const configuredOrigin = "https://app.example.com";
+    const request = {
+      url: "https://other.example/api/action",
+      headers: new Headers({ origin: "https://other.example" }),
+    };
+    expect(requestIsSameOrigin(request, { configuredOrigin })).toBe(false);
+    expect(requestIsSameOrigin(request, { configuredOrigin: "invalid" })).toBe(false);
+    expect(() => resolveForwardedOrigin(request, { configuredOrigin: "invalid" })).toThrow();
+    request.headers.set("origin", configuredOrigin);
+    request.headers.set("x-forwarded-host", "app.example.com, other.example");
+    expect(requestIsSameOrigin(request, { configuredOrigin })).toBe(false);
+    request.headers.set("origin", "https://other.example/path");
+    expect(requestIsSameOrigin(request)).toBe(false);
+  });
+
+  it("only trusts explicitly enabled proxy IP headers, prioritizing Cloudflare", () => {
+    expect(resolveClientIp(new Headers({
+      "cf-connecting-ip": "203.0.113.42", "x-forwarded-for": "198.51.100.7",
+    }), { fallback: "127.0.0.1" })).toBe("127.0.0.1");
     expect(
       resolveClientIp(
         new Headers({
           "cf-connecting-ip": "203.0.113.42",
           "x-forwarded-for": "198.51.100.7, 10.0.0.1",
         }),
+        { trustCloudflare: true, trustForwardedFor: true },
       ),
     ).toBe("203.0.113.42");
 
@@ -104,17 +124,21 @@ describe("@anka-ventures/expert-runtime/proxy", () => {
         new Headers({
           "x-forwarded-for": "not-an-ip, 198.51.100.9:54321, 10.0.0.1",
         }),
+        { trustForwardedFor: true },
       ),
     ).toBe("198.51.100.9");
 
     expect(
-      resolveClientIp(new Headers({ "x-real-ip": "[2001:db8::1]:443" })),
+      resolveClientIp(new Headers({ "x-real-ip": "[2001:db8::1]:443" }), { trustForwardedFor: true }),
     ).toBe("2001:db8::1");
 
     expect(resolveClientIp(new Headers(), { fallback: "127.0.0.1" })).toBe("127.0.0.1");
   });
 
   it("builds hardened session cookie headers and enforces Secure with SameSite=None", () => {
+    expect(() => buildSessionCookieHeader({
+      name: "session", value: "secret", sameSite: "None; Domain=example.com" as "None",
+    })).toThrow(/SameSite/);
     const crossSite = buildSessionCookieHeader({
       name: "panel_session",
       value: "tok_123",
@@ -190,7 +214,7 @@ describe("@anka-ventures/expert-runtime/proxy", () => {
       new Request("https://app.example/api/me", { headers: { "x-mode": "boom", "x-web": "1" } }),
     );
     expect(onPrimaryError).toHaveBeenCalledOnce();
-    expect(fallbackAfterError?.account.id).toBe("acc_web");
+    expect(fallbackAfterError).toBeNull();
 
     const anonRes = await resolveSession(new Request("https://app.example/api/me"));
     expect(anonRes).toBeNull();

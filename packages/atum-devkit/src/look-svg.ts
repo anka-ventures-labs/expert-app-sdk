@@ -1,5 +1,6 @@
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
+import { assertNoSymlinksInPathChain, writeFileAtomicSafe } from "./safe-io.js";
 import {
   NEEDS_PROTOCOL_020_REASON,
   resolveAppProtocol,
@@ -147,6 +148,7 @@ export function sanitizeLookPackSvg(
 
 function collectSvgFilesRecursively(dir: string, out: string[]): void {
   if (!existsSync(dir)) return;
+  assertNoSymlinksInPathChain(dir);
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = join(dir, entry.name);
     if (entry.isDirectory()) {
@@ -204,6 +206,7 @@ export function runLookSanitize(
       continue;
     }
 
+    assertNoSymlinksInPathChain(absPath);
     const rawBytes = readFileSync(absPath);
     const sanitized = sanitizeLookPackSvg(rawBytes, { protocol });
     if (!sanitized.ok) {
@@ -248,7 +251,7 @@ export function runLookSanitize(
       continue;
     }
 
-    writeFileSync(absPath, sanitized.bytes);
+    writeFileAtomicSafe(absPath, Buffer.from(sanitized.bytes), { mode: statSync(absPath).mode & 0o777 });
     results.push({
       file: rel,
       absolutePath: absPath,

@@ -41,6 +41,12 @@ export interface ClaimReferralInput {
 
 export type ClaimReferralResult =
   | {
+      /** Attribution recorded. Reconcile this source with the host before retrying a grant. */
+      readonly status: "reward_unconfirmed";
+      readonly referrerAccountId: string;
+      readonly sourceRef: string;
+    }
+  | {
       readonly status: "rewarded";
       readonly referrerAccountId: string;
       readonly bonusMessages: number;
@@ -197,6 +203,9 @@ export async function claimReferral(
     amount: bonusMessages,
     sourceRef,
   });
+  if (grant.granted !== true) {
+    return { status: "reward_unconfirmed", referrerAccountId, sourceRef };
+  }
 
   if (host.markAttributionRewarded) {
     await host.markAttributionRewarded({

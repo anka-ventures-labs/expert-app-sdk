@@ -275,6 +275,7 @@ export interface Ed25519KeyRingEntry {
   readonly keyId: string;
   readonly publicKeyBase64url: string;
   readonly keyObject: KeyObject;
+  readonly verifyUntilMs?: number;
 }
 
 export type Ed25519KeyRing = ReadonlyMap<string, Ed25519KeyRingEntry>;
@@ -362,7 +363,7 @@ export function loadEd25519KeyRing(
   const ring = new Map<string, Ed25519KeyRingEntry>();
   const rawKeys = new Set<string>();
 
-  const add = (id: string, key: string): void => {
+  const add = (id: string, key: string, verifyUntilMs?: number): void => {
     const entry = buildKeyEntry(id, key, ringName);
     if (ring.has(entry.keyId)) {
       throw new Error(`Duplicate ${ringName} key_id: "${entry.keyId}"`);
@@ -370,7 +371,7 @@ export function loadEd25519KeyRing(
     if (rawKeys.has(entry.publicKeyBase64url)) {
       throw new Error(`Duplicate ${ringName} public key material across key IDs`);
     }
-    ring.set(entry.keyId, entry);
+    ring.set(entry.keyId, verifyUntilMs === undefined ? entry : { ...entry, verifyUntilMs });
     rawKeys.add(entry.publicKeyBase64url);
   };
 
@@ -410,19 +411,13 @@ export function loadEd25519KeyRing(
       throw new Error(`Incomplete ${ringName} PREVIOUS key slot`);
     }
     if (prevId && prevKey) {
-      let retired = false;
       const untilRaw = slots.previousVerifyUntil?.trim();
-      if (untilRaw) {
-        const untilMs = Date.parse(untilRaw);
-        if (!Number.isFinite(untilMs)) {
-          throw new Error(`Invalid ${ringName} previousVerifyUntil timestamp`);
-        }
-        if (untilMs <= now.getTime()) {
-          retired = true;
-        }
+      const untilMs = untilRaw ? Date.parse(untilRaw) : undefined;
+      if (untilMs !== undefined && !Number.isFinite(untilMs)) {
+        throw new Error(`Invalid ${ringName} previousVerifyUntil timestamp`);
       }
-      if (!retired) {
-        add(prevId, prevKey);
+      if (untilMs === undefined || now.getTime() < untilMs) {
+        add(prevId, prevKey, untilMs);
       }
     }
   } else {
@@ -499,9 +494,11 @@ export function verifyEd25519Signature(
   signature: string,
   keyId: string,
   ring: Ed25519KeyRing,
+  now: Date = new Date(),
 ): boolean {
   const entry = ring.get(keyId);
-  if (!entry || !ED25519_SIGNATURE_PATTERN.test(signature)) {
+  if (!entry || !ED25519_SIGNATURE_PATTERN.test(signature) ||
+      (entry.verifyUntilMs !== undefined && !(now.getTime() < entry.verifyUntilMs))) {
     return false;
   }
   const sigBytes = Buffer.from(signature, "base64url");

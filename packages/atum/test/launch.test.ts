@@ -152,6 +152,7 @@ describe("Ed25519 key ring & preserved JSON frame", () => {
   it("rejects duplicate JSON keys, BOM, non-integer numbers, and trailing garbage", () => {
     expect(parsePreservedJsonFrame('{"a":1,"b":true}')).toEqual({ a: 1, b: true });
     expect(() => parsePreservedJsonFrame('{"a":1,"a":2}')).toThrow(/duplicate/i);
+    expect(() => parsePreservedJsonFrame('{"outer":[{"a":1,"\\u0061":2}]}')).toThrow(/duplicate/i);
     expect(() =>
       parsePreservedJsonFrame(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("{}")])),
     ).toThrow(/BOM/i);
@@ -259,6 +260,62 @@ describe("verifyAppLaunchV1Envelope (frozen app-protocol vectors)", () => {
 });
 
 describe("verifyPanelLaunchEnvelope & redeemAndAuthorizePanelLaunch", () => {
+  it("retires a previous key at its deadline even when the ring is cached", () => {
+    const pair = createEd25519Pair();
+    const now = new Date(VALID_V2_PAYLOAD.issued_at);
+    const previousVerifyUntil = "2026-11-04T00:00:30.000Z";
+    const publicKeys = loadEd25519KeyRing({
+      previousKeyId: "launch-key", previousPublicKey: pair.rawPub, previousVerifyUntil,
+    }, { now });
+    const wire = signLaunchV2(JSON.stringify(VALID_V2_PAYLOAD), pair.privateKey);
+    const expected = {
+      issuer: VALID_V2_PAYLOAD.issuer, audience: VALID_V2_PAYLOAD.audience,
+      appId: VALID_V2_PAYLOAD.app_id, appVersionId: VALID_V2_PAYLOAD.app_version_id,
+      botId: VALID_V2_PAYLOAD.subject.bot_id, publicKeys, now,
+    };
+    expect(verifyPanelLaunchEnvelope(wire, expected).keyId).toBe("launch-key");
+    expect(() => verifyPanelLaunchEnvelope(wire, {
+      ...expected, now: new Date(previousVerifyUntil),
+    })).toThrow(/signature/);
+  });
+
+  it("uses the configured API origin, fences stale bindings and rolls back authorization errors", async () => {
+    const pair = createEd25519Pair();
+    const payload = {
+      ...VALID_V2_PAYLOAD, subject: { ...VALID_V2_PAYLOAD.subject, binding_revision: 3 },
+    };
+    const wire = signLaunchV2(JSON.stringify(payload), pair.privateKey);
+    const urls: string[] = [];
+    const reserveSession = vi.fn(async () => ({ outcome: "reserved" as const, sessionId: "pending" }));
+    const revokeSession = vi.fn(async () => undefined);
+    const activateSession = vi.fn(async () => true);
+    const options = {
+      issuer: payload.issuer, audience: payload.audience, appId: payload.app_id,
+      appVersionId: payload.app_version_id, botId: payload.subject.bot_id,
+      code: "A".repeat(43), publicKeys: loadEd25519KeyRing({ "launch-key": pair.rawPub }),
+      botToken: "fixture", apiBase: "https://bot.example", now: () => new Date(payload.issued_at),
+      fetch: async (input: string | URL | Request) => {
+        urls.push(String(input));
+        if (String(input).endsWith("/authorizeLaunch")) throw new Error("offline");
+        return Response.json({ ok: true, result: { outcome: "redeemed", replay: false, wire } });
+      },
+      resolveBinding: async () => ({ ok: true as const, accountId: "account", bindingRevision: 4 }),
+      reserveSession, activateSession, revokeSession,
+    };
+    expect(await redeemAndAuthorizePanelLaunch({ ...options, apiBase: "http://bot.example" }))
+      .toMatchObject({ ok: false, failureClass: "launch_not_configured" });
+    expect(urls).toHaveLength(0);
+    expect(await redeemAndAuthorizePanelLaunch(options)).toMatchObject({ ok: false, failureClass: "unlinked" });
+    expect(reserveSession).not.toHaveBeenCalled();
+    expect(await redeemAndAuthorizePanelLaunch({
+      ...options, resolveBinding: async () => ({ ok: true, accountId: "account", bindingRevision: 3 }),
+    })).toMatchObject({ ok: false, retryable: true });
+    expect(urls).toEqual(["https://bot.example/botfixture/redeemLaunch",
+      "https://bot.example/botfixture/redeemLaunch", "https://bot.example/botfixture/authorizeLaunch"]);
+    expect(activateSession).not.toHaveBeenCalled();
+    expect(revokeSession).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "pending", reason: "authorize_failed" }));
+  });
+
   it("verifies a valid v2 panel envelope and rejects tampered sig, wrong domain, or duplicate JSON keys", () => {
     const pair = createEd25519Pair();
     const ring = loadEd25519KeyRing({ "launch-key": pair.rawPub });

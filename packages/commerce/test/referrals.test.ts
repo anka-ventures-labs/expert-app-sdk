@@ -8,6 +8,21 @@ import {
 } from "../src/index.js";
 
 describe("Referral coordinator", () => {
+  it("does not report a reward or overwrite attribution when a grant is unconfirmed", async () => {
+    const result = await claimReferral({
+      code: "REF-123456", refereeAccountId: "bob", refereeDisplayName: "Bob",
+    }, {
+      resolveReferrerByCode: () => "alice",
+      getExistingReferrerForReferee: () => null,
+      recordAttribution: () => ({ recorded: true }),
+      grantBonusMessages: () => ({ granted: false }),
+      markAttributionRewarded: () => { throw new Error("grant not confirmed"); },
+    });
+    expect(result).toEqual({
+      status: "reward_unconfirmed", referrerAccountId: "alice", sourceRef: "referral:bob",
+    });
+  });
+
   it("derives deterministic prefixed codes and blocks self-referral & double claims", async () => {
     const code = await deriveReferralCode("acc_alice", {
       prefix: "NOBI",

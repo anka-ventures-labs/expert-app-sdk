@@ -40,6 +40,7 @@ export interface OpenRouterChatRequest {
   readonly usage: { readonly include: boolean };
   readonly provider: {
     readonly data_collection?: "deny";
+    readonly zdr?: true;
     readonly allow_fallbacks: boolean;
     readonly require_parameters?: boolean;
   };
@@ -108,7 +109,7 @@ export function stripUnsupportedSamplingParams(
  * Builds a clean OpenRouter chat-completions payload that:
  * - Omits sampling parameters for `openai/` reasoning models automatically.
  * - Requests exact cost & token accounting (`usage: { include: true }`) by default.
- * - Supports strict zero-retention routing (`provider.data_collection = "deny"`).
+ * - Requests ZDR routing. Exclude Safety Retention in account settings for strict ZDR.
  */
 export function buildOpenRouterChatRequest(
   input: OpenRouterRequestInput,
@@ -116,6 +117,7 @@ export function buildOpenRouterChatRequest(
   const reasoningModel = isOpenAiReasoningModel(input.model);
   const provider: {
     data_collection?: "deny";
+    zdr?: true;
     allow_fallbacks: boolean;
     require_parameters?: boolean;
   } = {
@@ -123,6 +125,7 @@ export function buildOpenRouterChatRequest(
   };
   if (input.zeroRetention) {
     provider.data_collection = "deny";
+    provider.zdr = true;
   }
   if (input.requireParameters) {
     provider.require_parameters = true;

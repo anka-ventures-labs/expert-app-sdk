@@ -59,6 +59,13 @@ describe("zero-JS strict-CSP panel-html helper", () => {
     expect(resp.headers.get("referrer-policy")).toBe("no-referrer");
   });
 
+  it("keeps the stylesheet inside its hash-pinned element", () => {
+    const page = { title: "Test", body: html`<main></main>` };
+    expect(() => renderPanelDocument({ ...page, css: "</STYLE ><form>" })).toThrow();
+    const doc = renderPanelDocument({ ...page, css: "body{\r\nmargin:0}" });
+    expect(doc.csp).toContain(computeStyleSha256("body{\nmargin:0}"));
+  });
+
   it("detects forbidden commerce words in visible copy while ignoring CSS blocks", () => {
     const clean =
       "<style>.checkout{display:none}</style><main><h1>Account status</h1><p>Linked cleanly.</p></main>";

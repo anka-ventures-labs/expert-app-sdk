@@ -324,6 +324,7 @@ function verifyCommonWire(
   expectedProfile: string,
   signingDomainFn: (bytes: Uint8Array) => Uint8Array,
   publicKeys: Ed25519KeyRing,
+  now: Date | undefined,
 ): {
   readonly wire: {
     readonly profile: string;
@@ -383,6 +384,7 @@ function verifyCommonWire(
       signature,
       keyId,
       publicKeys,
+      now,
     )
   ) {
     throw new LaunchError("launch_invalid", "Launch Ed25519 signature verification failed");
@@ -494,6 +496,7 @@ export function verifyAppLaunchV1Envelope(
     APP_LAUNCH_V1_PROFILE,
     appLaunchV1SigningInput,
     expectations.publicKeys,
+    expectations.now,
   );
   const p = verified.rawPayload;
 
@@ -626,6 +629,7 @@ export function verifyPanelLaunchEnvelope(
     APP_LAUNCH_V2_PROFILE,
     appLaunchV2SigningInput,
     expectations.publicKeys,
+    expectations.now,
   );
   const p = verified.rawPayload;
 
@@ -771,6 +775,7 @@ export interface RedeemAndAuthorizePanelLaunchOptions<TAccount = unknown, TSessi
   /** Either provide an existing `createAtumBotClient` instance or `botToken` (+ optional `apiBase`). */
   readonly botClient?: PanelLaunchBotClient | undefined;
   readonly botToken?: string | undefined;
+  /** Canonical HTTPS Bot API origin. Defaults to https://api.atumplatform.com. */
   readonly apiBase?: string | undefined;
   readonly fetch?: typeof fetch | undefined;
   readonly requestedRouteId?: string | undefined;
@@ -891,9 +896,18 @@ export async function redeemAndAuthorizePanelLaunch<TAccount = unknown, TSession
   if (options.botClient) {
     client = options.botClient;
   } else if (options.botToken) {
+    if (options.apiBase !== undefined && !isCanonicalAtumOrigin(options.apiBase)) {
+      return {
+        ok: false,
+        failureClass: "launch_not_configured",
+        status: LAUNCH_FAILURE_STATUS.launch_not_configured,
+        retryable: false,
+        detail: "Invalid Bot API origin",
+      };
+    }
     client = createAtumBotClient({
       token: options.botToken,
-      ...(options.apiBase ? { baseUrl: options.apiBase } : {}),
+      ...(options.apiBase ? { apiBase: options.apiBase } : {}),
       ...(options.fetch ? { fetch: options.fetch } : {}),
     });
   } else {
@@ -1041,6 +1055,15 @@ export async function redeemAndAuthorizePanelLaunch<TAccount = unknown, TSession
       ok: false,
       failureClass: binding.failureClass,
       status: LAUNCH_FAILURE_STATUS[binding.failureClass],
+      retryable: false,
+    };
+  }
+
+  if (!bindingRevisionMatches(binding.bindingRevision, subject.binding_revision)) {
+    return {
+      ok: false,
+      failureClass: "unlinked",
+      status: LAUNCH_FAILURE_STATUS.unlinked,
       retryable: false,
     };
   }

@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
+import { releasePackages } from "./release-packages.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 // The public Atum specialist contract, from npm by default. Before it is
@@ -270,7 +271,11 @@ try {
 
   if (releaseDirectory) {
     mkdirSync(releaseDirectory);
-    const checksums = [runtime, commerce, consolePkg, workflows, telegram, zalo, react, consent, memory, adapter, devkit]
+    const artifacts = {
+      runtime, commerce, console: consolePkg, workflows, react, consent, memory,
+      atum: adapter, "atum-devkit": devkit,
+    };
+    const checksums = releasePackages.map((workspace) => artifacts[workspace])
       .map(({ path, sha256 }) => {
         const filename = basename(path);
         copyFileSync(path, join(releaseDirectory, filename));

@@ -1,19 +1,16 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   diagnoseLookPackSvgDiff,
-  resolveTrustedAppProtocol,
+  resolveAppProtocol,
   runLookSanitize,
   sanitizeLookPackSvg,
 } from "../src/index.js";
 
-const protocolDir = resolve(
-  import.meta.dirname,
-  "../../../release/app-protocol/package",
-);
+const repoRoot = resolve(import.meta.dirname, "../../..");
 const cliBin = resolve(import.meta.dirname, "../dist/cli.js");
 
 const tempDirs: string[] = [];
@@ -31,10 +28,23 @@ afterEach(() => {
 });
 
 describe("devkit S6 Look Pack SVG ergonomics", () => {
-  const protocol = resolveTrustedAppProtocol({
-    appDir: resolve(import.meta.dirname, ".."),
-    trustedProtocolPath: protocolDir,
-  });
+  const workRoot = mkdtempSync(join(tmpdir(), "atum-svg-bootstrap-"));
+  const appDir = join(workRoot, "app");
+  let protocol: ReturnType<typeof resolveAppProtocol>;
+
+  // Clean SDK checkouts have no compiled protocol. Exercise the same isolated
+  // archive as the starter instead of requiring an ignored release build.
+  beforeAll(() => {
+    const bootstrap = join(workRoot, "bootstrap");
+    execFileSync(process.execPath, [
+      join(repoRoot, "scripts/build-devkit-bootstrap.mjs"), "--out", bootstrap,
+      "--skip-build", "--skip-protocol-tests", "--local-pack",
+    ], { stdio: "pipe" });
+    execFileSync(process.execPath, [cliBin, "init", appDir, "--bootstrap-dir", bootstrap]);
+    execFileSync("npm", ["ci", "--ignore-scripts", "--no-audit"], { cwd: appDir });
+    protocol = resolveAppProtocol(appDir);
+  }, 120_000);
+  afterAll(() => rmSync(workRoot, { recursive: true, force: true }));
 
   it("diagnoses trailing newline and formatting differences clearly", () => {
     const rawWithNewline =
@@ -95,6 +105,17 @@ describe("devkit S6 Look Pack SVG ergonomics", () => {
     const checkAfter = runLookSanitize({ appDir, check: true, protocol });
     expect(checkAfter.ok).toBe(true);
     expect(checkAfter.files[0]?.status).toBe("unchanged");
+  });
+
+  it("refuses to rewrite a linked icon outside the app", () => {
+    const app = makeTempDir();
+    const target = join(workRoot, "other.svg");
+    const original = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" fill="#111111" /></svg>\n';
+    writeFileSync(target, original);
+    mkdirSync(join(app, "atum"));
+    symlinkSync(target, join(app, "atum/icon.svg"));
+    expect(() => runLookSanitize({ appDir: app, protocol })).toThrow(/symbolic link/);
+    expect(readFileSync(target, "utf8")).toBe(original);
   });
 
   it("exposes `atum-app look sanitize` in the CLI help output", () => {

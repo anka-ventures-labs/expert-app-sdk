@@ -88,11 +88,9 @@ export function resolveForwardedOrigin(
   request: RequestLike,
   options: SameOriginOptions = {},
 ): string {
-  const configured = exactOrigin(options.configuredOrigin, {
-    allowLoopbackHttp: options.allowLoopbackHttp,
-  });
-  if (configured) return configured;
-  return new URL(request.url).origin;
+  const origin = exactOrigin(options.configuredOrigin ?? new URL(request.url).origin, options);
+  if (!origin) throw new TypeError("Invalid public request origin");
+  return origin;
 }
 
 /**
@@ -105,33 +103,18 @@ export function requestIsSameOrigin(
   request: RequestLike,
   options: SameOriginOptions = {},
 ): boolean {
-  const originHeader = request.headers.get("origin");
-  if (!originHeader) {
-    return request.headers.get("sec-fetch-site") === "same-origin";
-  }
-
   try {
-    const suppliedOrigin = new URL(originHeader).origin;
-    const requestOrigin = new URL(request.url).origin;
-    if (suppliedOrigin === requestOrigin) return true;
-
-    const configuredOrigin = exactOrigin(options.configuredOrigin, {
-      allowLoopbackHttp: options.allowLoopbackHttp,
-    });
-    if (configuredOrigin && suppliedOrigin === configuredOrigin) {
-      const forwardedHost = request.headers
-        .get("x-forwarded-host")
-        ?.split(",")[0]
-        ?.trim();
-      const host = forwardedHost || request.headers.get("host")?.trim();
-      if (
-        host &&
-        host.toLowerCase() === new URL(configuredOrigin).host.toLowerCase()
-      ) {
-        return true;
-      }
+    const expected = resolveForwardedOrigin(request, options);
+    const originHeader = request.headers.get("origin");
+    if (originHeader === null) {
+      if (request.headers.get("sec-fetch-site") !== "same-origin") return false;
+    } else if (exactOrigin(originHeader, options) !== expected) {
+      return false;
     }
-    return false;
+    if (new URL(request.url).origin === expected) return true;
+    // A proxy may rewrite the request URL. Never select an origin from a header list.
+    const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
+    return host?.trim().toLowerCase() === new URL(expected).host;
   } catch {
     return false;
   }
@@ -156,9 +139,9 @@ function normalizeIpCandidate(raw: string | null | undefined): string | null {
 }
 
 export interface ResolveClientIpOptions {
-  /** Trust `cf-connecting-ip` (Cloudflare Tunnel / CDN). Defaults to `true`. */
+  /** Enable only behind a trusted edge that overwrites `cf-connecting-ip`. */
   readonly trustCloudflare?: boolean | undefined;
-  /** Trust `x-forwarded-for` (left-most valid IP) and `x-real-ip`. Defaults to `true`. */
+  /** Enable only if the proxy replaces client-supplied `x-forwarded-for` and `x-real-ip`. */
   readonly trustForwardedFor?: boolean | undefined;
   /** Fallback IP (e.g. `socket.remoteAddress`) when proxy headers are absent. */
   readonly fallback?: string | null | undefined;
@@ -172,12 +155,12 @@ export function resolveClientIp(
   headers: Pick<Headers, "get">,
   options: ResolveClientIpOptions = {},
 ): string | null {
-  if (options.trustCloudflare ?? true) {
+  if (options.trustCloudflare) {
     const cfIp = normalizeIpCandidate(headers.get("cf-connecting-ip"));
     if (cfIp) return cfIp;
   }
 
-  if (options.trustForwardedFor ?? true) {
+  if (options.trustForwardedFor) {
     const xff = headers.get("x-forwarded-for");
     if (xff) {
       for (const part of xff.split(",")) {
@@ -222,6 +205,9 @@ export function buildSessionCookieHeader(
     throw new TypeError(`Invalid cookie path: "${path}"`);
   }
   const sameSite = options.sameSite ?? "Lax";
+  if (sameSite !== "Lax" && sameSite !== "Strict" && sameSite !== "None") {
+    throw new TypeError("Invalid cookie SameSite");
+  }
   const secure = sameSite === "None" ? true : (options.secure ?? true);
   const httpOnly = options.httpOnly ?? true;
 
@@ -350,6 +336,7 @@ export function createDualSessionResolver<
       if (primary) return primary;
     } catch (error) {
       options.onPrimaryError?.(error);
+      return null;
     }
 
     try {

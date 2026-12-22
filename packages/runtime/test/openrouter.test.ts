@@ -26,6 +26,7 @@ describe("OpenRouter runtime helpers", () => {
     expect(lunaReq.usage).toEqual({ include: true });
     expect(lunaReq.provider).toEqual({
       data_collection: "deny",
+      zdr: true,
       allow_fallbacks: false,
     });
 

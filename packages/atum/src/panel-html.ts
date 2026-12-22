@@ -182,7 +182,8 @@ export interface RenderedPanelDocument {
 export function renderPanelDocument(
   options: RenderPanelDocumentOptions,
 ): RenderedPanelDocument {
-  const css = options.css ?? "";
+  const css = (options.css ?? "").replace(/\r\n?/g, "\n");
+  if (/<\/style[\t\n\f />]/i.test(css)) throw new TypeError("Unexpected HTML end tag in panel CSS");
   const lang = options.lang ?? "en";
   const csp = buildPanelCsp({ ...options.cspOptions, css });
   const doc = html`<!doctype html>

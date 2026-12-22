@@ -73,8 +73,9 @@ export function verifyPayosWebhookSignature(
   providedSignature: string | null | undefined,
   checksumKey: string | null | undefined,
 ): boolean {
-  const key = checksumKey?.trim();
-  const supplied = providedSignature?.trim();
+  if (typeof checksumKey !== "string" || typeof providedSignature !== "string") return false;
+  const key = checksumKey.trim();
+  const supplied = providedSignature.trim();
   if (!key || !supplied || !SHA256_HEX_PATTERN.test(supplied)) {
     return false;
   }
@@ -280,7 +281,7 @@ export interface PayosReconciliationDecision {
 export function classifyPayosReconciliation(
   input: PayosReconciliationInput,
 ): PayosReconciliationDecision {
-  if (!input.signatureValid) {
+  if (input.signatureValid !== true) {
     return {
       state: "invalid_signature",
       shouldFulfill: false,
@@ -296,13 +297,9 @@ export function classifyPayosReconciliation(
     };
   }
 
-  const receivedAmount = Number(input.data.amount ?? 0);
-  const receivedCurrency =
-    typeof input.data.currency === "string" ? input.data.currency : undefined;
-  const paymentLinkId =
-    typeof input.data.paymentLinkId === "string"
-      ? input.data.paymentLinkId.trim()
-      : null;
+  const statusValue = input.providerStatus ?? input.data.status;
+  const polling = statusValue != null;
+  const paymentLinkId = input.data.paymentLinkId ?? (polling ? input.data.id : null);
 
   if (!input.orderExists) {
     return {
@@ -313,9 +310,9 @@ export function classifyPayosReconciliation(
   }
 
   if (
-    paymentLinkId &&
     input.expectedPaymentLinkId &&
-    paymentLinkId !== input.expectedPaymentLinkId.trim()
+    (typeof paymentLinkId !== "string" || !paymentLinkId.trim() ||
+      paymentLinkId.trim() !== input.expectedPaymentLinkId.trim())
   ) {
     return {
       state: "payment_link_mismatch",
@@ -324,8 +321,16 @@ export function classifyPayosReconciliation(
     };
   }
 
-  if (input.providerStatus !== undefined && input.providerStatus !== null) {
-    const status = normalizePayosStatus(input.providerStatus);
+  // A valid signature also authenticates unsuccessful and pending responses.
+  if ((!polling || input.data.code !== undefined) && input.data.code !== "00") {
+    return { state: "unknown", shouldFulfill: false, requiresIncidentLog: true };
+  }
+  if (polling) {
+    const status = normalizePayosStatus(typeof statusValue === "string" ? statusValue : null);
+    if (input.data.status !== undefined &&
+      (typeof input.data.status !== "string" || normalizePayosStatus(input.data.status) !== status)) {
+      return { state: "unknown", shouldFulfill: false, requiresIncidentLog: true };
+    }
     if (status === "PENDING") {
       return { state: "pending", shouldFulfill: false, requiresIncidentLog: false };
     }
@@ -340,7 +345,10 @@ export function classifyPayosReconciliation(
     }
   }
 
-  if (!Number.isSafeInteger(receivedAmount) || receivedAmount <= 0) {
+  // Payment-link polling reports the requested amount separately from funds received.
+  const receivedAmount = polling && input.data.amountPaid !== undefined
+    ? input.data.amountPaid : input.data.amount;
+  if (typeof receivedAmount !== "number" || !Number.isSafeInteger(receivedAmount) || receivedAmount <= 0) {
     return {
       state: "no_payment",
       shouldFulfill: false,
@@ -349,11 +357,12 @@ export function classifyPayosReconciliation(
   }
 
   if (input.expectedAmount === undefined) {
-    return {
-      state: "paid_exact",
-      shouldFulfill: true,
-      requiresIncidentLog: false,
-    };
+    return { state: "unknown", shouldFulfill: false, requiresIncidentLog: true };
+  }
+  // The payment-link lookup omits currency for VND. Webhooks include it.
+  const receivedCurrency = polling && input.data.currency === undefined ? "VND" : input.data.currency;
+  if (typeof receivedCurrency !== "string" || !receivedCurrency.trim()) {
+    return { state: "paid_currency_mismatch", shouldFulfill: false, requiresIncidentLog: true };
   }
 
   const amountMatch = matchPayosAmountAndCurrency({
@@ -382,7 +391,7 @@ export function classifyPayosReconciliation(
 
   return {
     state: "paid_amount_mismatch",
-    shouldFulfill: true,
+    shouldFulfill: false,
     requiresIncidentLog: true,
     amountMatch,
   };

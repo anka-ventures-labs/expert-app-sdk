@@ -128,7 +128,7 @@ describe("@anka-ventures/expert-commerce/payos", () => {
         signatureValid: true,
         orderExists: true,
         expectedAmount: 199000,
-        data: { orderCode: 99999, amount: 199000, currency: "VND" },
+        data: { orderCode: 99999, code: "00", amount: 199000, currency: "VND" },
       }),
     ).toMatchObject({ state: "paid_exact", shouldFulfill: true, requiresIncidentLog: false });
 
@@ -137,12 +137,34 @@ describe("@anka-ventures/expert-commerce/payos", () => {
         signatureValid: true,
         orderExists: true,
         expectedAmount: 199000,
-        data: { orderCode: 99999, amount: 150000, currency: "VND" },
+        data: { orderCode: 99999, code: "00", amount: 150000, currency: "VND" },
       }),
     ).toMatchObject({
       state: "paid_amount_mismatch",
-      shouldFulfill: true,
+      shouldFulfill: false,
       requiresIncidentLog: true,
     });
+  });
+
+  it("requires a confirmed payment matched to the order before fulfillment", () => {
+    const order = { signatureValid: true, orderExists: true, expectedAmount: 199000, expectedPaymentLinkId: "A" };
+    const receipt = { orderCode: 1, amount: 199000, currency: "VND", paymentLinkId: "A", code: "00" };
+    for (const change of [
+      { code: "01" }, { code: undefined }, { currency: "" }, { paymentLinkId: undefined },
+      { status: "PENDING" }, { amount: 200000 }, { amount: 1 }, { amount: [199000] },
+    ]) {
+      expect(classifyPayosReconciliation({ ...order, data: { ...receipt, ...change } }).shouldFulfill).toBe(false);
+    }
+    expect(classifyPayosReconciliation({
+      ...order, expectedAmount: undefined, data: receipt,
+    }).shouldFulfill).toBe(false);
+    const poll = { id: "A", orderCode: 1, amount: 199000, status: "PAID", amountPaid: 199000 };
+    expect(classifyPayosReconciliation({ ...order, data: poll }).shouldFulfill).toBe(true);
+    expect(classifyPayosReconciliation({
+      ...order, data: { ...poll, amountPaid: 0 },
+    }).shouldFulfill).toBe(false);
+    expect(classifyPayosReconciliation({
+      ...order, providerStatus: "PAID", data: { ...poll, status: "PENDING" },
+    }).shouldFulfill).toBe(false);
   });
 });

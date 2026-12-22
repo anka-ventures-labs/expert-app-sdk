@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- Review fixes for the unified foundation
+  - Launch checks the signed binding revision before reservation, honors a configured
+    HTTPS Bot API origin and enforces previous-key expiry on every verification.
+    Panel CSS cannot close the style element and hashes use browser line endings.
+  - PayOS fulfillment requires a successful webhook or paid lookup, an exact positive
+    order amount, matching currency and any expected payment-link ID. Mismatches
+    require reconciliation. Pass the signed webhook data including its `code`.
+    A referral grant the host declines returns `reward_unconfirmed` with its
+    source reference for reconciliation.
+  - A configured public origin takes precedence over the internal request URL.
+    Enable `trustCloudflare` or `trustForwardedFor` only behind a proxy that replaces
+    those headers. A primary session error stops resolution. Only a missing session
+    permits fallback. Cookie SameSite values are checked at runtime.
+  - OpenRouter `zeroRetention` requests `provider.zdr` and denies data collection.
+    Set the account to ZDR only to exclude Safety Retention endpoints.
+  - SVG rewrites use atomic replacement and refuse symlinked targets. Tests
+    use an isolated starter installation. Release verification still
+    tests both deprecated channels and exports only the nine active packages.
+
 - **v0.2.0 Unified Foundation** (`@anka-ventures/expert-{runtime,commerce,console,consent,memory,react,workflows}@0.2.0`, `@anka-ventures/expert-atum@0.4.0`, `@anka-ventures/expert-atum-devkit@0.4.0`; deprecated `telegram`/`zalo` remain `0.1.0`):
   - **Consolidated referrals, console, OpenRouter & UI modules**:
     - Added `@anka-ventures/expert-console` (`computePnlReport`, `authorizeConsoleRequest`, `hasConsoleCapability`, `createSharedSnapshotCache`, formatters).

@@ -326,6 +326,7 @@ export function verifyLifecycleV2Envelope(
       signature,
       keyId,
       expectations.publicKeys,
+      expectations.now,
     )
   ) {
     throw new LifecycleVerificationError(
