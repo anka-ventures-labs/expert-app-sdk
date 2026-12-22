@@ -35,6 +35,26 @@
     "./bot-api": {
       "types": "./dist/bot-api.d.ts",
       "import": "./dist/bot-api.js"
+    },
+    "./bot-webhook": {
+      "types": "./dist/text-webhook.d.ts",
+      "import": "./dist/text-webhook.js"
+    },
+    "./launch": {
+      "types": "./dist/launch.d.ts",
+      "import": "./dist/launch.js"
+    },
+    "./lifecycle": {
+      "types": "./dist/lifecycle.d.ts",
+      "import": "./dist/lifecycle.js"
+    },
+    "./claims": {
+      "types": "./dist/claims.d.ts",
+      "import": "./dist/claims.js"
+    },
+    "./panel-html": {
+      "types": "./dist/panel-html.d.ts",
+      "import": "./dist/panel-html.js"
     }
   },
   "files": [
@@ -49,7 +69,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@anka-ventures/expert-runtime": "^0.1.0",
+    "@anka-ventures/expert-runtime": "^0.1.0 || ^0.2.0",
     "@atum-platform/specialist-protocol": "^0.1.0"
   }
 }

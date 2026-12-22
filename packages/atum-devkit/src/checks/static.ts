@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { inspectAtumInputs, readSafeAtumFile } from "../inputs.js";
+import { diagnoseLookPackSvgDiff } from "../look-svg.js";
 import {
   NEEDS_PROTOCOL_020_REASON,
   type ProtocolRouteDescriptor,
@@ -625,7 +626,10 @@ function checkS6(
       if (!sanitized.success) {
         errors.push(`SVG ${asset.file} rejected by sanitizeLookPackSvg: ${sanitized.detail}`);
       } else if (!Buffer.from(sanitized.bytes).equals(asset.rawBytes)) {
-        errors.push(`SVG ${asset.file} is not canonically sanitized (sanitizeLookPackSvg output differs from input)`);
+        const diff = diagnoseLookPackSvgDiff(asset.rawBytes, sanitized.bytes);
+        errors.push(
+          `SVG ${asset.file} is not canonically sanitized (${diff}). Run \`atum-app look sanitize\` to rewrite it canonically.`,
+        );
       }
     }
   }

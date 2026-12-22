@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- **v0.2.0 Unified Foundation** (`@anka-ventures/expert-{runtime,commerce,console,consent,memory,react,workflows}@0.2.0`, `@anka-ventures/expert-atum@0.4.0`, `@anka-ventures/expert-atum-devkit@0.4.0`; deprecated `telegram`/`zalo` remain `0.1.0`):
+  - **Consolidated referrals, console, OpenRouter & UI modules**:
+    - Added `@anka-ventures/expert-console` (`computePnlReport`, `authorizeConsoleRequest`, `hasConsoleCapability`, `createSharedSnapshotCache`, formatters).
+    - Added OpenRouter cost accounting (`parseOpenRouterAccounting`, `buildOpenRouterChatRequest`, `usdToIntegerVnd`) and app-navigation self-guidance (`defineAppNavigationMap`, `renderAppNavigationPrompt`) to `@anka-ventures/expert-runtime`.
+    - Added referral attribution (`claimReferral`, `deriveReferralCode`, `buildReferralSummary`) and sales opportunity engine (`evaluateSalesOpportunity`, `renderSalesOpportunityPrompt`) to `@anka-ventures/expert-commerce`.
+    - Added `ExpertMissionControl`, `ExpertNudgeBar`, `ExpertInlineActions`, and `ExpertVisualWalkthrough` to `@anka-ventures/expert-react` alongside `ExpertAppShell` and `ExpertSidebar`.
+  - **Turnkey Atum v2 wire & panel subpaths in `@anka-ventures/expert-atum`** (zero npm deps; `./bot-api` remains browser-safe without Node built-ins):
+    - `./bot-webhook`: authenticated bounded private text webhook (`createAtumTextWebhook`) isolated from browser imports.
+    - `./launch`: Ed25519 key-ring loaders (`loadEd25519KeyRing`, `loadEd25519KeyRingFromEnv`, `assertDisjointKeyRings`), strict preserved-JSON frame parser (`parsePreservedJsonFrame`), `verifyAppLaunchV1Envelope`, `verifyPanelLaunchEnvelope`, `redeemAndAuthorizePanelLaunch` (with `binding_revision === 0` compatibility and `authorizeLaunch` rollback), and `buildLaunchFailureHtml`.
+    - `./lifecycle`: `verifyLifecycleV2Envelope` (`claim.redeemed`, `link.unlinked`, strict `priorUnlinkVersions` enforcement for `link.unlinked` only), `evaluateLinkEpochFence`, `authenticateLifecycleBearer`, and `createAtumLifecycleHandler`.
+    - `./claims`: `issueAccountClaim` (`atum.claims/1` and `atum.claims/2`), `validateRedemptionUriOrigin`, and `hashExternalAccountRef`.
+    - `./panel-html`: `html` tagged-template escaper, SHA-256 `<style>` `buildPanelCsp`, `panelDataAttributes`, `renderPanelDocument`, and `assertNoCommerceWords`.
+  - **Unified React shell, mobile viewport, and completion-only chat controller (`@anka-ventures/expert-react`)**:
+    - Extended `ExpertAppShell` and `ExpertSidebar` with `embedded` and `commerceFree` modes plus `detectEmbeddedSurface`.
+    - Exported `useMobileChatViewport`, `computeChatViewportHeight`, `computeKeyboardOpen`, and reference-counted `lockBodyScroll`.
+    - Extended `createExpertChatController` with live `status` progress events (`statusStage` / `statusPills`) and `completionOnly` mode.
+  - **PayOS & reverse-proxy helpers**:
+    - Added `@anka-ventures/expert-commerce/payos`: zero-dep `computePayosWebhookSignature`, `verifyPayosWebhookSignature` (`timingSafeEqual`), `computePayosReceiptSha256`, `matchPayosAmountAndCurrency`, and `classifyPayosReconciliation`.
+    - Added `@anka-ventures/expert-runtime/proxy`: `exactHttpsOrigin`, `exactOrigin`, `requestIsSameOrigin`, `resolveClientIp` (`cf-connecting-ip`), `buildSessionCookieHeader`, and `createDualSessionResolver`.
+  - **Devkit S6 SVG ergonomics (`@anka-ventures/expert-atum-devkit`)**:
+    - Added `atum-app look sanitize [files...] [--dir <app-dir>] [--check] [--json]`, `sanitizeLookPackSvg`, `diagnoseLookPackSvgDiff`, and actionable S6 diff diagnostics.
+
 - Add **opt-in stale-chip refresh (Bot API 1.6)** (`@atum-platform/app-protocol@0.4.0`,
   `@anka-ventures/expert-atum@0.4.0`, `@anka-ventures/expert-atum-devkit@0.4.0`):
   - Import reviewed `@atum-platform/app-protocol@0.4.0` from platform commit

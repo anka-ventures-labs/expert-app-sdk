@@ -1,6 +1,6 @@
 {
   "name": "@anka-ventures/expert-runtime",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Provider-agnostic streaming text runtime for expert AI applications",
   "license": "Apache-2.0",
   "publishConfig": {
@@ -31,6 +31,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./proxy": {
+      "types": "./dist/proxy.d.ts",
+      "import": "./dist/proxy.js"
     }
   },
   "files": [

@@ -1,6 +1,6 @@
 {
   "name": "@anka-ventures/expert-workflows",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Durable artifact workflow coordination with host-owned checkpointing and replay",
   "license": "Apache-2.0",
   "publishConfig": {

@@ -379,6 +379,26 @@ export function ExpertChat({
               renderPart={partRenderer}
             />
           ))}
+          {busy && (state.statusStage || state.statusPills.length > 0) ? (
+            <div aria-live="polite" data-status-progress="" role="status">
+              {state.statusStage ? (
+                <span data-status-stage="">{state.statusStage}</span>
+              ) : null}
+              {state.statusPills.length > 0 ? (
+                <div data-status-pills="">
+                  {state.statusPills.map((pill) => (
+                    <span
+                      key={pill.id}
+                      data-status-pill={pill.id}
+                      data-tone={pill.tone ?? "neutral"}
+                    >
+                      {pill.label}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       </div>
       <form

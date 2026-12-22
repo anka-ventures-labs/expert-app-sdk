@@ -109,6 +109,7 @@ try {
   const consent = pack("packages/consent");
   const memory = pack("packages/memory");
   const commerce = pack("packages/commerce");
+  const consolePkg = pack("packages/console");
   const workflows = pack("packages/workflows");
   const telegram = pack("packages/telegram");
   const zalo = pack("packages/zalo");
@@ -134,7 +135,7 @@ try {
   run("node", [
     "--input-type=module",
     "-e",
-    "const m=await import('@anka-ventures/expert-runtime');if(typeof m.createExpertRuntime!=='function'||typeof m.defineSkill!=='function')process.exit(1)",
+    "const [m,p]=await Promise.all([import('@anka-ventures/expert-runtime'),import('@anka-ventures/expert-runtime/proxy')]);if(typeof m.createExpertRuntime!=='function'||typeof m.defineSkill!=='function'||typeof m.parseOpenRouterAccounting!=='function'||typeof p.exactHttpsOrigin!=='function'||typeof p.createDualSessionResolver!=='function')process.exit(1)",
   ], core);
 
   const appConsent = installConsumer("consent", {
@@ -172,7 +173,7 @@ try {
   run("node", [
     "--input-type=module",
     "-e",
-    "const m=await import('@anka-ventures/expert-react');if(typeof m.ExpertChat!=='function'||typeof m.createExpertChatController!=='function')process.exit(1)",
+    "const m=await import('@anka-ventures/expert-react');if(typeof m.ExpertChat!=='function'||typeof m.createExpertChatController!=='function'||typeof m.ExpertAppShell!=='function'||typeof m.detectEmbeddedSurface!=='function'||typeof m.useMobileChatViewport!=='function'||typeof m.lockBodyScroll!=='function'||typeof m.ExpertMissionControl!=='function')process.exit(1)",
   ], reactOnly);
 
   const devkitOnly = installConsumer("devkit-only", {
@@ -195,6 +196,7 @@ try {
       "@anka-ventures/expert-consent": `file:${consent.path}`,
       "@anka-ventures/expert-memory": `file:${memory.path}`,
       "@anka-ventures/expert-commerce": `file:${commerce.path}`,
+      "@anka-ventures/expert-console": `file:${consolePkg.path}`,
       "@anka-ventures/expert-workflows": `file:${workflows.path}`,
       "@anka-ventures/expert-telegram": `file:${telegram.path}`,
       "@anka-ventures/expert-zalo": `file:${zalo.path}`,
@@ -221,11 +223,40 @@ try {
   ], full);
   run("node", [
     "--input-type=module", "-e",
-    `const { createAtumBotClient, readAtumStartParam } = await import("@anka-ventures/expert-atum/bot-api");
+    // Client bundles must be able to resolve @anka-ventures/expert-atum/bot-api without Node built-ins.
+    `import { register, builtinModules } from "node:module";
+    const guard = "const builtins = new Set(" + JSON.stringify(builtinModules) + ");" +
+      "export function resolve(id, context, next) {" +
+      "if (id.startsWith('node:') || builtins.has(id)) throw Error('Node-only SDK import: ' + id);" +
+      "return next(id, context); }";
+    register("data:text/javascript," + encodeURIComponent(guard), import.meta.url);
+    const { createAtumBotClient, readAtumStartParam } = await import("@anka-ventures/expert-atum/bot-api");
     const client = createAtumBotClient({ token: "release_check_token" });
     if (typeof createAtumBotClient !== "function" || typeof client.redeemLaunch !== "function" ||
       typeof client.authorizeLaunch !== "function" || readAtumStartParam("#atum_start_param=sample") !== "sample")
       process.exit(1);`,
+  ], full);
+  run("node", [
+    "--input-type=module", "-e",
+    `const [wh, launch, lc, cl, ph, payos, con] = await Promise.all([
+      import("@anka-ventures/expert-atum/bot-webhook"),
+      import("@anka-ventures/expert-atum/launch"),
+      import("@anka-ventures/expert-atum/lifecycle"),
+      import("@anka-ventures/expert-atum/claims"),
+      import("@anka-ventures/expert-atum/panel-html"),
+      import("@anka-ventures/expert-commerce/payos"),
+      import("@anka-ventures/expert-console"),
+    ]);
+    if (
+      typeof wh.createAtumTextWebhook !== "function" ||
+      typeof launch.verifyPanelLaunchEnvelope !== "function" ||
+      typeof launch.redeemAndAuthorizePanelLaunch !== "function" ||
+      typeof lc.verifyLifecycleV2Envelope !== "function" ||
+      typeof cl.issueAccountClaim !== "function" ||
+      typeof ph.buildPanelCsp !== "function" ||
+      typeof payos.verifyPayosWebhookSignature !== "function" ||
+      typeof con.computePnlReport !== "function"
+    ) process.exit(1);`,
   ], full);
   const installedZod = JSON.parse(
     readFileSync(join(full, "node_modules", "zod", "package.json"), "utf8"),
@@ -239,7 +270,7 @@ try {
 
   if (releaseDirectory) {
     mkdirSync(releaseDirectory);
-    const checksums = [runtime, commerce, workflows, telegram, zalo, react, consent, memory, adapter, devkit]
+    const checksums = [runtime, commerce, consolePkg, workflows, telegram, zalo, react, consent, memory, adapter, devkit]
       .map(({ path, sha256 }) => {
         const filename = basename(path);
         copyFileSync(path, join(releaseDirectory, filename));
@@ -254,6 +285,7 @@ try {
     consent: { sha256: consent.sha256, files: consent.files.length },
     memory: { sha256: memory.sha256, files: memory.files.length },
     commerce: { sha256: commerce.sha256, files: commerce.files.length },
+    console: { sha256: consolePkg.sha256, files: consolePkg.files.length },
     workflows: { sha256: workflows.sha256, files: workflows.files.length },
     telegram: { sha256: telegram.sha256, files: telegram.files.length },
     zalo: { sha256: zalo.sha256, files: zalo.files.length },

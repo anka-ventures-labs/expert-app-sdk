@@ -1,6 +1,6 @@
 {
   "name": "@anka-ventures/expert-consent",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Versioned, purpose-based consent for expert apps",
   "license": "Apache-2.0",
   "publishConfig": {
@@ -45,6 +45,6 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@anka-ventures/expert-runtime": "^0.1.0"
+    "@anka-ventures/expert-runtime": "^0.1.0 || ^0.2.0"
   }
 }

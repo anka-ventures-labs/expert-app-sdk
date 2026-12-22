@@ -8,9 +8,9 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@anka-ventures/expert-runtime": "0.1.0",
+    "@anka-ventures/expert-runtime": "0.2.0",
     "@anka-ventures/expert-atum": "0.4.0",
-    "@anka-ventures/expert-consent": "0.1.0",
-    "@anka-ventures/expert-memory": "0.1.0"
+    "@anka-ventures/expert-consent": "0.2.0",
+    "@anka-ventures/expert-memory": "0.2.0"
   }
 }

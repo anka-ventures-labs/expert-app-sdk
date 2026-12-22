@@ -1,6 +1,6 @@
 {
   "name": "@anka-ventures/expert-memory",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Consent-fenced local memory and attributed Atum shared memory",
   "license": "Apache-2.0",
   "publishConfig": {
@@ -45,7 +45,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "peerDependencies": {
-    "@anka-ventures/expert-consent": "^0.1.0",
+    "@anka-ventures/expert-consent": "^0.1.0 || ^0.2.0",
     "@atum-platform/specialist-protocol": "^0.1.0"
   }
 }

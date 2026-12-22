@@ -7,6 +7,7 @@ export * from "./handoff.js";
 export * from "./init.js";
 export * from "./inputs.js";
 export * from "./intake.js";
+export * from "./look-svg.js";
 export * from "./mock-atum.js";
 export * from "./net/guarded-fetch.js";
 export * from "./protocol.js";
