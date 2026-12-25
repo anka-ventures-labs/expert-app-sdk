@@ -37,7 +37,7 @@ export function definePurposes<const P extends string>(
     throw new TypeError("At least one purpose must be required.");
   }
 
-  return Object.freeze(
+  const registry = Object.freeze(
     Object.fromEntries(
       Object.entries<ConsentPurpose>(purposes).map(([id, purpose]) => {
         if (!id.trim() || !validNotice(purpose.notice)) {
@@ -56,16 +56,22 @@ export function definePurposes<const P extends string>(
       }),
     ),
   ) as PurposeRegistry<P>;
+  REQUIRED_PURPOSES_CACHE.set(registry, Object.freeze(requiredPurposes(registry)));
+  return registry;
 }
 
+const UTF8_ENCODER = new TextEncoder();
+const HEX = Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, "0"));
+const NOTICE_DIGEST_RE = /^[a-f0-9]{64}$/;
+const REQUIRED_PURPOSES_CACHE = new WeakMap<object, readonly string[]>();
+
 export async function digestNotice(content: string): Promise<string> {
-  const bytes = await globalThis.crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(content),
+  const bytes = new Uint8Array(
+    await globalThis.crypto.subtle.digest("SHA-256", UTF8_ENCODER.encode(content)),
   );
-  return Array.from(new Uint8Array(bytes), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
+  let hex = "";
+  for (let i = 0; i < bytes.length; i += 1) hex += HEX[bytes[i]!];
+  return hex;
 }
 
 export interface ConsentEvidence {
@@ -115,9 +121,7 @@ export function decideConsent<P extends string>(
 }
 
 function validNotice(notice: NoticeVersion): boolean {
-  return (
-    notice.version.trim().length > 0 && /^[a-f0-9]{64}$/.test(notice.digest)
-  );
+  return notice.version.trim().length > 0 && NOTICE_DIGEST_RE.test(notice.digest);
 }
 
 function sameNotice(left: NoticeVersion, right: NoticeVersion): boolean {
@@ -133,7 +137,9 @@ function purposeDefinition<P extends string>(
   return registry[purpose];
 }
 
-function requiredPurposes<P extends string>(registry: PurposeRegistry<P>): P[] {
+function requiredPurposes<P extends string>(registry: PurposeRegistry<P>): readonly P[] {
+  const cached = REQUIRED_PURPOSES_CACHE.get(registry);
+  if (cached) return cached as readonly P[];
   return (Object.keys(registry) as P[]).filter(
     (purpose) => registry[purpose].kind === "required",
   );
@@ -263,7 +269,7 @@ export type ConsentCheckpoint<P extends string> = Readonly<{
 function purposeDependencies<P extends string>(
   registry: PurposeRegistry<P>,
   purpose: P,
-): P[] {
+): readonly P[] {
   return purposeDefinition(registry, purpose).kind === "optional"
     ? requiredPurposes(registry)
     : [];

@@ -13,19 +13,8 @@ export interface ActionInputSchema {
 }
 
 export type ActionInputProperty =
-  | {
-      readonly type: "string";
-      readonly description?: string;
-      readonly enum?: readonly string[];
-      readonly minLength?: number;
-      readonly maxLength?: number;
-    }
-  | {
-      readonly type: "integer" | "number";
-      readonly description?: string;
-      readonly minimum?: number;
-      readonly maximum?: number;
-    }
+  | { readonly type: "string"; readonly description?: string; readonly enum?: readonly string[]; readonly minLength?: number; readonly maxLength?: number }
+  | { readonly type: "integer" | "number"; readonly description?: string; readonly minimum?: number; readonly maximum?: number }
   | { readonly type: "boolean"; readonly description?: string };
 
 export type ActionInputValidation =
@@ -36,6 +25,8 @@ const MAX_RAW_JSON_LENGTH = 32_768;
 const MAX_STRING_LENGTH = 8_000;
 const MAX_ENUM_VALUES = 200;
 const PROPERTY_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const NUL_OR_SURROGATE = /[\u0000\ud800-\udfff]/;
+const CAMEL_BOUNDARY = /([a-z0-9])([A-Z])/g;
 
 const PROPERTY_KEYWORDS: Readonly<Record<string, ReadonlySet<string>>> = {
   string: new Set(["type", "description", "enum", "minLength", "maxLength"]),
@@ -46,29 +37,21 @@ const PROPERTY_KEYWORDS: Readonly<Record<string, ReadonlySet<string>>> = {
 const SCHEMA_KEYWORDS = new Set(["type", "properties", "required", "additionalProperties"]);
 
 /** Identity and authority. The server derives these; a model never supplies them. */
-const IDENTITY_NAME =
-  /^(?:user|account|actor|owner|tenant|entity|taxpayer|customer|profile|member|sender)_?(?:ids?|uuid|key|ref)$/;
-const AUTHORITY_NAME =
-  /^(?:(?:role|scope|is_?admin|permission|entitlement)s?|(?:app|conversation|chat|turn|idempotency|confirmation)_?(?:id|key|code)|(?:session|binding|channel|policy)(?:_?(?:id|key|revision|token|name|type))?|policies|channels|sessions)$/;
-const PRICE_NAME =
-  /^(?:price|amount|total|discount|currency|fee|credits?)(?:_?(?:vnd|usd))?$/;
-const CREDENTIAL_NAME =
-  /^(?:(?:[a-z0-9]+_)*(?:token|password|passwd|passcode|secret|credentials?|otp|jwt|cookie|signature)|(?:access|refresh|id|session|auth|bearer|csrf)token|authorization|auth|api_?key|private_?key|bearer)$/;
-
-function snakeCase(name: string): string {
-  return name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").replace(/-/g, "_").toLowerCase();
-}
+const FORBIDDEN_NAME_RULES: readonly (readonly ["identity" | "authority" | "price" | "credential", RegExp])[] = [
+  ["identity", /^(?:user|account|actor|owner|tenant|entity|taxpayer|customer|profile|member|sender)_?(?:ids?|uuid|key|ref)$/],
+  ["authority", /^(?:(?:role|scope|is_?admin|permission|entitlement)s?|(?:app|conversation|chat|turn|idempotency|confirmation)_?(?:id|key|code)|(?:session|binding|channel|policy)(?:_?(?:id|key|revision|token|name|type))?|policies|channels|sessions)$/],
+  ["price", /^(?:price|amount|total|discount|currency|fee|credits?)(?:_?(?:vnd|usd))?$/],
+  ["credential", /^(?:(?:[a-z0-9]+_)*(?:token|password|passwd|passcode|secret|credentials?|otp|jwt|cookie|signature)|(?:access|refresh|id|session|auth|bearer|csrf)token|authorization|auth|api_?key|private_?key|bearer)$/],
+];
+const ENUM_SETS = new WeakMap<readonly string[], ReadonlySet<string>>();
 
 /** Why a model must not be allowed to set a field with this name, or null. */
-export function forbiddenInputNameReason(
-  name: string,
-): "identity" | "authority" | "price" | "credential" | null {
-  const normalized = snakeCase(name).replace(/_+/g, "_");
+export function forbiddenInputNameReason(name: string): "identity" | "authority" | "price" | "credential" | null {
+  const normalized = name.replace(CAMEL_BOUNDARY, "$1_$2").replace(/-/g, "_").toLowerCase().replace(/_+/g, "_");
   const compact = normalized.replace(/_/g, "");
-  if (IDENTITY_NAME.test(normalized) || IDENTITY_NAME.test(compact)) return "identity";
-  if (AUTHORITY_NAME.test(normalized) || AUTHORITY_NAME.test(compact)) return "authority";
-  if (PRICE_NAME.test(normalized) || PRICE_NAME.test(compact)) return "price";
-  if (CREDENTIAL_NAME.test(normalized) || CREDENTIAL_NAME.test(compact)) return "credential";
+  for (const [reason, pattern] of FORBIDDEN_NAME_RULES) {
+    if (pattern.test(normalized) || pattern.test(compact)) return reason;
+  }
   return null;
 }
 
@@ -84,13 +67,13 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
 
 /** Lone surrogates and NUL break JSON stores and hashing. */
 export function isWellFormedText(value: string): boolean {
+  if (!NUL_OR_SURROGATE.test(value)) return true;
   if (value.includes("\u0000")) return false;
-  for (let index = 0; index < value.length; index += 1) {
-    const unit = value.charCodeAt(index);
+  for (let i = 0; i < value.length; i += 1) {
+    const unit = value.charCodeAt(i);
     if (unit >= 0xd800 && unit <= 0xdbff) {
-      const next = value.charCodeAt(index + 1);
+      const next = value.charCodeAt(++i);
       if (!(next >= 0xdc00 && next <= 0xdfff)) return false;
-      index += 1;
     } else if (unit >= 0xdc00 && unit <= 0xdfff) {
       return false;
     }
@@ -98,89 +81,80 @@ export function isWellFormedText(value: string): boolean {
   return true;
 }
 
-/** Deterministic JSON: keys sorted at every level. Input must already be JSON. */
-export function canonicalJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  if (typeof value === "object" && value !== null) {
-    const record = value as Record<string, unknown>;
-    return `{${Object.keys(record)
-      .filter((key) => record[key] !== undefined)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`)
-      .join(",")}}`;
+function codePointLength(value: string): number {
+  if (!NUL_OR_SURROGATE.test(value)) return value.length;
+  let count = value.length;
+  for (let i = 0; i < value.length; i += 1) {
+    const u = value.charCodeAt(i);
+    if (u >= 0xd800 && u <= 0xdbff) { count -= 1; i += 1; }
   }
-  return JSON.stringify(value);
+  return count;
 }
 
-function assertBound(
-  value: unknown,
-  where: string,
-  accept: (candidate: number) => boolean,
-): void {
-  if (value === undefined) return;
-  if (typeof value !== "number" || !accept(value)) {
+/** Deterministic JSON: keys sorted at every level. Input must already be JSON. */
+export function canonicalJson(value: unknown): string {
+  if (typeof value !== "object" || value === null) return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record).sort();
+  let out = "{";
+  for (const key of keys) {
+    const entry = record[key];
+    if (entry === undefined) continue;
+    if (out.length > 1) out += ",";
+    out += `${JSON.stringify(key)}:${canonicalJson(entry)}`;
+  }
+  return `${out}}`;
+}
+
+function assertBound(value: unknown, where: string, accept: (candidate: number) => boolean): void {
+  if (value !== undefined && (typeof value !== "number" || !accept(value))) {
     throw new TypeError(`${where} is not a valid bound`);
   }
 }
 
-function copyProperty(raw: unknown, where: string): ActionInputProperty {
-  if (!isPlainObject(raw)) throw new TypeError(`${where} must be an object`);
+function copyProperty(source: unknown, where: string): ActionInputProperty {
+  if (!isPlainObject(source)) throw new TypeError(`${where} must be an object`);
+  const raw = { ...source };
   const type = raw.type;
-  const allowed =
-    typeof type === "string" && Object.hasOwn(PROPERTY_KEYWORDS, type)
-      ? PROPERTY_KEYWORDS[type]
-      : undefined;
+  const allowed = typeof type === "string" && Object.hasOwn(PROPERTY_KEYWORDS, type) ? PROPERTY_KEYWORDS[type] : undefined;
   if (!allowed) throw new TypeError(`${where}.type is not supported`);
   for (const keyword of Object.keys(raw)) {
-    if (!allowed.has(keyword)) {
-      throw new TypeError(`${where} uses unsupported schema keyword "${keyword}" for ${String(type)}`);
-    }
+    if (!allowed.has(keyword)) throw new TypeError(`${where} uses unsupported schema keyword "${keyword}" for ${String(type)}`);
   }
   if (raw.description !== undefined && typeof raw.description !== "string") {
     throw new TypeError(`${where}.description must be a string`);
   }
   if (type === "string") {
     const values = raw.enum;
+    let frozenEnum: readonly string[] | undefined;
     if (values !== undefined) {
-      if (
-        !Array.isArray(values) ||
-        values.length === 0 ||
-        values.length > MAX_ENUM_VALUES ||
-        values.some((entry) => typeof entry !== "string" || !isWellFormedText(entry)) ||
-        new Set(values).size !== values.length
-      ) {
+      if (!Array.isArray(values) || values.length === 0 || values.length > MAX_ENUM_VALUES) {
         throw new TypeError(`${where}.enum must be a non-empty list of unique strings`);
       }
+      frozenEnum = Object.freeze([...(values as string[])]);
+      const set = new Set(frozenEnum);
+      if (set.size !== frozenEnum.length || frozenEnum.some((entry) => typeof entry !== "string" || !isWellFormedText(entry))) {
+        throw new TypeError(`${where}.enum must be a non-empty list of unique strings`);
+      }
+      ENUM_SETS.set(frozenEnum, set);
     }
-    const isLength = (candidate: number) =>
-      Number.isInteger(candidate) && candidate >= 0 && candidate <= MAX_STRING_LENGTH;
+    const isLength = (n: number) => Number.isInteger(n) && n >= 0 && n <= MAX_STRING_LENGTH;
     assertBound(raw.minLength, `${where}.minLength`, isLength);
-    assertBound(raw.maxLength, `${where}.maxLength`, (value) => isLength(value) && value > 0);
-    if (values === undefined && raw.maxLength === undefined) {
+    assertBound(raw.maxLength, `${where}.maxLength`, (v) => isLength(v) && v > 0);
+    if (frozenEnum === undefined && raw.maxLength === undefined) {
       throw new TypeError(`${where} is an unbounded string: set maxLength or enum`);
     }
-    if (
-      typeof raw.minLength === "number" &&
-      typeof raw.maxLength === "number" &&
-      raw.minLength > raw.maxLength
-    ) {
+    if (typeof raw.minLength === "number" && typeof raw.maxLength === "number" && raw.minLength > raw.maxLength) {
       throw new TypeError(`${where} has minLength above maxLength`);
     }
-    return Object.freeze({
-      ...raw,
-      ...(values === undefined ? {} : { enum: Object.freeze([...(values as string[])]) }),
-    }) as unknown as ActionInputProperty;
+    return Object.freeze({ ...raw, ...(frozenEnum === undefined ? {} : { enum: frozenEnum }) }) as unknown as ActionInputProperty;
   }
   if (type === "integer" || type === "number") {
-    const isValue = (candidate: number) =>
-      type === "integer" ? Number.isSafeInteger(candidate) : Number.isFinite(candidate);
+    const isValue = (n: number) => (type === "integer" ? Number.isSafeInteger(n) : Number.isFinite(n));
     assertBound(raw.minimum, `${where}.minimum`, isValue);
     assertBound(raw.maximum, `${where}.maximum`, isValue);
-    if (
-      typeof raw.minimum === "number" &&
-      typeof raw.maximum === "number" &&
-      raw.minimum > raw.maximum
-    ) {
+    if (typeof raw.minimum === "number" && typeof raw.maximum === "number" && raw.minimum > raw.maximum) {
       throw new TypeError(`${where} has minimum above maximum`);
     }
   }
@@ -191,14 +165,10 @@ function copyProperty(raw: unknown, where: string): ActionInputProperty {
 export function defineActionInputSchema(raw: unknown, where = "input"): ActionInputSchema {
   if (!isPlainObject(raw)) throw new TypeError(`${where} must be an object schema`);
   for (const keyword of Object.keys(raw)) {
-    if (!SCHEMA_KEYWORDS.has(keyword)) {
-      throw new TypeError(`${where} uses unsupported schema keyword "${keyword}"`);
-    }
+    if (!SCHEMA_KEYWORDS.has(keyword)) throw new TypeError(`${where} uses unsupported schema keyword "${keyword}"`);
   }
   if (raw.type !== "object") throw new TypeError(`${where}.type must be "object"`);
-  if (raw.additionalProperties !== false) {
-    throw new TypeError(`${where}.additionalProperties must be false`);
-  }
+  if (raw.additionalProperties !== false) throw new TypeError(`${where}.additionalProperties must be false`);
   if (!isPlainObject(raw.properties)) throw new TypeError(`${where}.properties must be an object`);
   const properties: Record<string, ActionInputProperty> = {};
   for (const name of Object.keys(raw.properties)) {
@@ -206,20 +176,12 @@ export function defineActionInputSchema(raw: unknown, where = "input"): ActionIn
       throw new TypeError(`${where} has an invalid or reserved field name "${name}"`);
     }
     const reason = forbiddenInputNameReason(name);
-    if (reason) {
-      throw new TypeError(
-        `${where} field "${name}" is a server-owned ${reason} field; never accept it from the model`,
-      );
-    }
+    if (reason) throw new TypeError(`${where} field "${name}" is a server-owned ${reason} field; never accept it from the model`);
     properties[name] = copyProperty(raw.properties[name], `${where}.${name}`);
   }
   const required = raw.required;
   if (required !== undefined) {
-    if (
-      !Array.isArray(required) ||
-      new Set(required).size !== required.length ||
-      required.some((name) => typeof name !== "string" || !Object.hasOwn(properties, name))
-    ) {
+    if (!Array.isArray(required) || new Set(required).size !== required.length || required.some((n) => typeof n !== "string" || !Object.hasOwn(properties, n))) {
       throw new TypeError(`${where}.required names an unknown or repeated field`);
     }
   }
@@ -236,19 +198,20 @@ function propertyError(property: ActionInputProperty, value: unknown): string | 
     case "string": {
       if (typeof value !== "string") return "type";
       if (!isWellFormedText(value)) return "malformed_text";
-      if (property.enum && !property.enum.includes(value)) return "enum";
-      const length = value.length > MAX_STRING_LENGTH * 2 ? Infinity : [...value].length;
+      if (property.enum) {
+        const set = ENUM_SETS.get(property.enum);
+        if (set ? !set.has(value) : !property.enum.includes(value)) return "enum";
+      }
+      const length = value.length > MAX_STRING_LENGTH * 2 ? Infinity : codePointLength(value);
       if (property.minLength !== undefined && length < property.minLength) return "min_length";
-      if (length > (property.maxLength ?? MAX_STRING_LENGTH)) return "max_length";
-      return null;
+      return length > (property.maxLength ?? MAX_STRING_LENGTH) ? "max_length" : null;
     }
     case "integer":
     case "number": {
       if (typeof value !== "number" || !Number.isFinite(value)) return "type";
       if (property.type === "integer" && !Number.isSafeInteger(value)) return "type";
       if (property.minimum !== undefined && value < property.minimum) return "minimum";
-      if (property.maximum !== undefined && value > property.maximum) return "maximum";
-      return null;
+      return property.maximum !== undefined && value > property.maximum ? "maximum" : null;
     }
     case "boolean":
       return typeof value === "boolean" ? null : "type";
@@ -260,47 +223,46 @@ function propertyError(property: ActionInputProperty, value: unknown): string | 
  * the raw JSON arguments of a provider tool call and must parse. Errors are
  * stable `field:code` pairs and never repeat a value or an unknown field name.
  */
-export function validateActionInput(
-  schema: ActionInputSchema,
-  raw: unknown,
-): ActionInputValidation {
+export function validateActionInput(schema: ActionInputSchema, raw: unknown): ActionInputValidation {
   let candidate = raw;
   if (typeof raw === "string") {
     if (raw.length > MAX_RAW_JSON_LENGTH) return { ok: false, errors: ["input:too_large"] };
-    try {
-      candidate = JSON.parse(raw) as unknown;
-    } catch {
-      return { ok: false, errors: ["input:malformed_json"] };
-    }
+    try { candidate = JSON.parse(raw) as unknown; } catch { return { ok: false, errors: ["input:malformed_json"] }; }
   }
   if (!isPlainObject(candidate)) return { ok: false, errors: ["input:type"] };
 
   const errors: string[] = [];
   const value: Record<string, string | number | boolean> = {};
-  const seen = new Set<string>();
+  const { properties, required } = schema;
+  const seen = required?.length ? new Set<string>() : null;
+  let unexpected = false;
+  let bound = 2;
+
   for (const key of Reflect.ownKeys(candidate)) {
-    if (typeof key !== "string" || !Object.hasOwn(schema.properties, key)) {
-      if (!errors.includes("input:unexpected_field")) errors.push("input:unexpected_field");
+    if (typeof key !== "string" || !Object.hasOwn(properties, key)) {
+      if (!unexpected) { unexpected = true; errors.push("input:unexpected_field"); }
       continue;
     }
-    seen.add(key);
+    seen?.add(key);
     const descriptor = Object.getOwnPropertyDescriptor(candidate, key);
     if (!descriptor || !("value" in descriptor) || !descriptor.enumerable) {
       errors.push(`${key}:type`);
       continue;
     }
     const entry: unknown = descriptor.value;
-    const error = propertyError(schema.properties[key] as ActionInputProperty, entry);
+    const error = propertyError(properties[key]!, entry);
     if (error) errors.push(`${key}:${error}`);
-    else value[key] = Object.is(entry, -0) ? 0 : (entry as string | number | boolean);
+    else {
+      const clean = Object.is(entry, -0) ? 0 : (entry as string | number | boolean);
+      value[key] = clean;
+      bound += key.length + 4 + (typeof clean === "string" ? clean.length * 6 + 2 : 25);
+    }
   }
-  for (const name of schema.required ?? []) {
-    if (!seen.has(name)) errors.push(`${name}:required`);
+  if (required && seen) {
+    for (const name of required) if (!seen.has(name)) errors.push(`${name}:required`);
   }
-  if (errors.length === 0 && JSON.stringify(value).length > MAX_RAW_JSON_LENGTH) {
+  if (errors.length === 0 && bound > MAX_RAW_JSON_LENGTH && JSON.stringify(value).length > MAX_RAW_JSON_LENGTH) {
     return { ok: false, errors: ["input:too_large"] };
   }
-  return errors.length > 0
-    ? { ok: false, errors: Object.freeze(errors) }
-    : { ok: true, value: Object.freeze(value) };
+  return errors.length > 0 ? { ok: false, errors: Object.freeze(errors) } : { ok: true, value: Object.freeze(value) };
 }

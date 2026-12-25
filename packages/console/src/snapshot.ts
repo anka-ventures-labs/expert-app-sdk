@@ -18,12 +18,12 @@ export function createSharedSnapshotCache(ttlMs: number = 60_000): SharedSnapsho
       if (existing && existing.expiresAt > now) {
         return existing.value as Promise<T>;
       }
-      const value = load();
-      entries.set(key, { expiresAt: now + ttlMs, value });
+      const entry = { expiresAt: now + ttlMs, value: load() };
+      entries.set(key, entry);
       try {
-        return await value;
+        return await (entry.value as Promise<T>);
       } catch (error) {
-        entries.delete(key);
+        if (entries.get(key) === entry) entries.delete(key);
         throw error;
       }
     },

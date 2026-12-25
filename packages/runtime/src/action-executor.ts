@@ -1,11 +1,13 @@
 import { canonicalJson, isPlainObject, isWellFormedText, validateActionInput } from "./action-schema.js";
-import { toAppToolDefinitions, type AppToolDefinition } from "./action-tools.js";
+import { getToolLookupMap, toAppToolDefinitions, type AppToolDefinition } from "./action-tools.js";
 import {
   AppLinkError,
   buildAppLink,
   confirmationTtlSeconds,
   defineAppCapabilities,
   localize,
+  lookupViewAction,
+  lookupViewScreen,
   resolveCapabilityView,
   type ActionConfirmationSummary,
   type ActionExecutionContext,
@@ -187,6 +189,9 @@ const CONFIRMATION_ID = /^[A-Za-z0-9_-]{22}$/;
 const CONFIRMATION_CODE = /^[0-9A-HJKMNP-TV-Z]{16}$/;
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const BASE64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+const TEXT_ENCODER = new TextEncoder();
+const HEX = Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, "0"));
+const CONTRACT_HASH_CACHE = new WeakMap<object, Promise<string>>();
 
 type Copy = { readonly vi: string; readonly en: string };
 const COPY = {
@@ -210,14 +215,8 @@ const COPY = {
   },
   needsInput: { vi: "Cần thêm thông tin cho thao tác này.", en: "This action needs more details." },
   refused: { vi: "Không thể thực hiện thao tác này.", en: "This action could not be done." },
-  proposed: {
-    vi: "Chưa thực hiện. Đang chờ bạn xác nhận.",
-    en: "Not done yet. Waiting for your confirmation.",
-  },
-  settled: {
-    vi: "Yêu cầu này đã được xử lý trước đó.",
-    en: "This request was already handled.",
-  },
+  proposed: { vi: "Chưa thực hiện. Đang chờ bạn xác nhận.", en: "Not done yet. Waiting for your confirmation." },
+  settled: { vi: "Yêu cầu này đã được xử lý trước đó.", en: "This request was already handled." },
   cancelled: { vi: "Đã hủy. Chưa có gì thay đổi.", en: "Cancelled. Nothing was changed." },
   expired: {
     vi: "Yêu cầu này không còn hiệu lực. Hãy yêu cầu lại nếu vẫn cần.",
@@ -250,45 +249,38 @@ const INSTRUCTIONS: Readonly<Record<ActionToolResult["status"], string>> = {
 
 const BOT_CHANNELS: ReadonlySet<AppChannel> = new Set(["atum_bot", "telegram", "zalo"]);
 
-function randomBytes(length: number): Uint8Array {
-  return globalThis.crypto.getRandomValues(new Uint8Array(length));
-}
-
 function randomId(): string {
-  const bytes = randomBytes(16);
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
   let output = "";
-  for (let index = 0; index < 16; index += 3) {
-    const chunk =
-      ((bytes[index] as number) << 16) | ((bytes[index + 1] ?? 0) << 8) | (bytes[index + 2] ?? 0);
-    const characters = index + 2 < 16 ? 4 : 2;
-    for (let position = 0; position < characters; position += 1) {
-      output += BASE64URL[(chunk >> (18 - position * 6)) & 63];
-    }
+  for (let i = 0; i < 16; i += 3) {
+    const chunk = ((bytes[i]!) << 16) | ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0);
+    const chars = i + 2 < 16 ? 4 : 2;
+    for (let p = 0; p < chars; p += 1) output += BASE64URL[(chunk >> (18 - p * 6)) & 63];
   }
   return output;
 }
 
 /** 80 random bits. 256 is a multiple of 32, so the low five bits are unbiased. */
 function randomCode(): string {
-  return Array.from(randomBytes(16), (byte) => CROCKFORD[byte & 31]).join("");
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  let out = "";
+  for (let i = 0; i < 16; i += 1) out += CROCKFORD[bytes[i]! & 31];
+  return out;
 }
 
 async function sha256Hex(text: string): Promise<string> {
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-
-function isLocalized(value: unknown): value is Localized {
-  return (
-    typeof value === "string" ||
-    (isPlainObject(value) && typeof value.vi === "string" && typeof value.en === "string")
-  );
+  const bytes = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", TEXT_ENCODER.encode(text)));
+  let hex = "";
+  for (let i = 0; i < bytes.length; i += 1) hex += HEX[bytes[i]!];
+  return hex;
 }
 
 /** Server-authored text, or null when it is not fit to store and show. */
 function displayText(value: unknown, locale: AppLocale): string | null {
-  if (!isLocalized(value)) return null;
-  const text = localize(value, locale).trim();
+  if (typeof value !== "string" && !(isPlainObject(value) && typeof value.vi === "string" && typeof value.en === "string")) {
+    return null;
+  }
+  const text = localize(value as Localized, locale).trim();
   return text !== "" && text.length <= MAX_SUMMARY_LENGTH && isWellFormedText(text) ? text : null;
 }
 
@@ -297,50 +289,64 @@ function isJson(value: unknown, depth = 0): boolean {
   if (typeof value === "number") return Number.isFinite(value);
   if (depth >= MAX_DATA_DEPTH) return false;
   if (Array.isArray(value)) return value.every((entry) => isJson(entry, depth + 1));
-  return (
-    isPlainObject(value) &&
-    Object.values(value).every((entry) => entry === undefined || isJson(entry, depth + 1))
-  );
+  return isPlainObject(value) && Object.values(value).every((entry) => entry === undefined || isJson(entry, depth + 1));
 }
 
-/** A plain JSON copy, or null when the value is not bounded, plain JSON. */
-function jsonCopy(value: unknown): JsonObject | null {
+/** A plain JSON copy and its serialized text, or null when not bounded plain JSON. */
+function jsonCopy(value: unknown): { readonly value: JsonObject; readonly text: string } | null {
   try {
     if (!isPlainObject(value) || !isJson(value)) return null;
     const text = JSON.stringify(value);
-    return text.length > MAX_DATA_LENGTH ? null : (JSON.parse(text) as JsonObject);
+    return text.length > MAX_DATA_LENGTH ? null : { value: JSON.parse(text) as JsonObject, text };
   } catch {
     return null;
   }
 }
 
-function freezeReceipt(receipt: ActionExecutionReceipt): ActionExecutionReceipt {
-  return Object.freeze(receipt);
-}
-
 function isMutation(action: AppActionDefinition<never>): boolean {
-  return (
-    action.policy === "confirm_first" || (action.policy === "execute_now" && action.effect !== "read")
-  );
+  return action.policy === "confirm_first" || (action.policy === "execute_now" && action.effect !== "read");
 }
 
 function checkedTurn<THost>(turn: ActionTurn<THost>): ActionTurn<THost> {
   const { scope } = turn;
-  const opaque = [turn.turnId, turn.bindingRevision, scope?.appId, scope?.accountId, scope?.conversationId];
-  if (scope?.kind !== "ordinary-private" || opaque.some((value) => typeof value !== "string" || value === "")) {
+  if (
+    scope?.kind !== "ordinary-private" ||
+    !turn.turnId ||
+    typeof turn.turnId !== "string" ||
+    !turn.bindingRevision ||
+    typeof turn.bindingRevision !== "string" ||
+    !scope.appId ||
+    typeof scope.appId !== "string" ||
+    !scope.accountId ||
+    typeof scope.accountId !== "string" ||
+    !scope.conversationId ||
+    typeof scope.conversationId !== "string"
+  ) {
     throw new TypeError("An action turn needs a complete private scope, bindingRevision and turnId");
   }
   if (typeof turn.authorize !== "function") throw new TypeError("An action turn needs authorize");
-  if (typeof turn.commerceFree !== "boolean" || typeof turn.shared !== "boolean" ||
-      !turn.channel || !turn.locale) throw new TypeError("A turn needs explicit surface policy");
+  if (typeof turn.commerceFree !== "boolean" || typeof turn.shared !== "boolean" || !turn.channel || !turn.locale) {
+    throw new TypeError("A turn needs explicit surface policy");
+  }
   return Object.freeze({ ...turn, scope: Object.freeze({ ...scope }) });
 }
 
 function contractHash<T>(action: ConfirmFirstAction<T>): Promise<string> {
-  return sha256Hex(canonicalJson([
-    action.id, action.policy, action.effect, action.commerce ?? false, action.screen ?? null,
-    action.input, action.publicData ?? null,
-  ]));
+  const cached = CONTRACT_HASH_CACHE.get(action);
+  if (cached) return cached;
+  const promise = sha256Hex(
+    canonicalJson([
+      action.id,
+      action.policy,
+      action.effect,
+      action.commerce ?? false,
+      action.screen ?? null,
+      action.input,
+      action.publicData ?? null,
+    ]),
+  );
+  if (Object.isFrozen(action)) CONTRACT_HASH_CACHE.set(action, promise);
+  return promise;
 }
 
 export function createAppActionExecutor<THost>(
@@ -348,17 +354,13 @@ export function createAppActionExecutor<THost>(
 ): AppActionExecutor<THost> {
   const capabilities = defineAppCapabilities(options.capabilities);
   const origin = exactHttpsOrigin(options.origin);
-  if (origin === null || origin !== options.origin) {
-    throw new TypeError("origin must be a canonical https origin");
-  }
+  if (origin === null || origin !== options.origin) throw new TypeError("origin must be a canonical https origin");
   const { pendingStore } = options;
   if (!pendingStore && capabilities.actions.some((action) => action.policy === "confirm_first")) {
     throw new TypeError("A registry with confirm_first actions needs a pendingStore");
   }
   const maxCalls = options.maxCallsPerTurn ?? 8;
-  if (!Number.isInteger(maxCalls) || maxCalls < 1) {
-    throw new TypeError("maxCallsPerTurn must be a positive integer");
-  }
+  if (!Number.isInteger(maxCalls) || maxCalls < 1) throw new TypeError("maxCallsPerTurn must be a positive integer");
   const navigateToolName = resolveCapabilityView(capabilities).navigateToolName;
   const ownNames = new Set([navigateToolName, ...capabilities.actions.map((action) => action.id)]);
   for (const name of options.reservedToolNames ?? []) {
@@ -423,7 +425,6 @@ export function createAppActionExecutor<THost>(
     host: turn.host,
   });
 
-  /** A link that cannot be built is dropped: it never changes what happened. */
   const tryLink = (
     view: CapabilityView<THost>,
     screenId: string | undefined,
@@ -455,30 +456,27 @@ export function createAppActionExecutor<THost>(
     outcome: ActionOutcome,
     secrets: readonly string[],
   ): Projection => {
+    const containsSecret = (text: string) => secrets.some((secret) => text.includes(secret));
     const safeText = (value: unknown, fallback: Copy) => {
       const text = displayText(value, locale);
       if (text === null) return { text: fallback[locale], leaked: false };
-      const leaked = findCredentialLeak(text) !== null || secrets.some((secret) => text.includes(secret));
+      const leaked = findCredentialLeak(text) !== null || containsSecret(text);
       return { text: leaked ? fallback[locale] : text, leaked };
     };
-    const raw: unknown = outcome;
-    const status = isPlainObject(raw) ? raw.status : undefined;
+    const status = isPlainObject(outcome) ? outcome.status : undefined;
     switch (status) {
       case "ok": {
         const ok = outcome as Extract<ActionOutcome, { status: "ok" }>;
         const summary = safeText(ok.summary, COPY.executedGeneric);
-        const data = ok.data === undefined ? null : jsonCopy(ok.data);
-        const dataText = data === null ? "" : JSON.stringify(data);
+        const copied = ok.data === undefined ? null : jsonCopy(ok.data);
         const dataLeaked =
-          data !== null &&
-          (findCredentialLeak(data) !== null || secrets.some((secret) => dataText.includes(secret)));
-        const publicData = data && action.publicData ? validateActionInput(action.publicData, data) : null;
+          copied !== null && (findCredentialLeak(copied.value) !== null || containsSecret(copied.text));
+        const publicData = copied && action.publicData ? validateActionInput(action.publicData, copied.value) : null;
         const link =
           ok.screen === undefined
             ? tryLink(view, action.screen)
             : tryLink(view, ok.screen?.id, ok.screen?.params);
-        const leaked = summary.leaked || dataLeaked ||
-          (link !== undefined && secrets.some((secret) => link.url.includes(secret)));
+        const leaked = summary.leaked || dataLeaked || (link !== undefined && containsSecret(link.url));
         return {
           status: "executed",
           summary: leaked ? COPY.executedGeneric[locale] : summary.text,
@@ -489,10 +487,7 @@ export function createAppActionExecutor<THost>(
         };
       }
       case "needs_input": {
-        const summary = safeText(
-          (outcome as Extract<ActionOutcome, { status: "needs_input" }>).message,
-          COPY.needsInput,
-        );
+        const summary = safeText((outcome as Extract<ActionOutcome, { status: "needs_input" }>).message, COPY.needsInput);
         return { status: "needs_input", summary: summary.text, event: "refused", reason: "needs_input", leaked: summary.leaked };
       }
       case "refused": {
@@ -510,21 +505,20 @@ export function createAppActionExecutor<THost>(
       }
       case "failed":
         return { status: "failed", summary: COPY.failed[locale], event: "failed", reason: "handler_failed", leaked: false };
-      default:
-        // `uncertain`, or something this package does not understand after code ran.
-        return action.effect === "read"
-          ? { status: "failed", summary: COPY.failed[locale], event: "failed", reason: "read_unresolved", leaked: false }
-          : {
-              status: "uncertain",
-              summary: COPY.uncertain[locale],
-              ...(() => {
-                const link = tryLink(view, action.screen);
-                return link === undefined ? {} : { link };
-              })(),
-              event: "uncertain",
-              reason: status === "uncertain" ? "handler_uncertain" : "handler_unresolved",
-              leaked: false,
-            };
+      default: {
+        if (action.effect === "read") {
+          return { status: "failed", summary: COPY.failed[locale], event: "failed", reason: "read_unresolved", leaked: false };
+        }
+        const link = tryLink(view, action.screen);
+        return {
+          status: "uncertain",
+          summary: COPY.uncertain[locale],
+          ...(link === undefined ? {} : { link }),
+          event: "uncertain",
+          reason: status === "uncertain" ? "handler_uncertain" : "handler_unresolved",
+          leaked: false,
+        };
+      }
     }
   };
 
@@ -580,10 +574,9 @@ export function createAppActionExecutor<THost>(
     const view = resolveCapabilityView(capabilities, turn);
     const { locale } = view.options;
     const tools = toAppToolDefinitions(view);
-    const byName = new Map(tools.map((tool) => [tool.name, tool]));
+    const byName = getToolLookupMap(tools);
     const receipts: ActionExecutionReceipt[] = [];
     const calls = new Map<string, Promise<ActionToolResult>>();
-    /** The one mutation or proposal this turn admitted. */
     let mutation: string | null = null;
     let callCount = 0;
 
@@ -599,8 +592,11 @@ export function createAppActionExecutor<THost>(
         ...(errors === undefined ? {} : { errors }),
       });
 
-    const record = (receipt: Omit<ActionExecutionReceipt, "receiptId" | "issuedAt" | "replayed">, replayed = false) => {
-      const complete = freezeReceipt({
+    const record = (
+      receipt: Omit<ActionExecutionReceipt, "receiptId" | "issuedAt" | "replayed">,
+      replayed = false,
+    ) => {
+      const complete = Object.freeze({
         receiptId: randomId(),
         ...receipt,
         issuedAt: now().toISOString(),
@@ -610,7 +606,18 @@ export function createAppActionExecutor<THost>(
       return toToolResult(complete);
     };
 
-    const navigate = async (args: JsonObject, key: string, at: Trace): Promise<ActionToolResult> => {
+    const failReceipt = (
+      at: Trace,
+      status: "refused" | "failed",
+      copy: Copy,
+      reason: string,
+      key: string,
+    ) => {
+      emit(at, status, reason);
+      return record({ actionId: at.actionId, policy: at.policy, status, summary: copy[locale], idempotencyKey: key });
+    };
+
+    const navigate = (args: JsonObject, key: string, at: Trace): ActionToolResult => {
       const { screen, ...params } = args as Readonly<Record<string, string>>;
       let link: VerifiedAppLink;
       try {
@@ -619,7 +626,7 @@ export function createAppActionExecutor<THost>(
         const detail = error instanceof AppLinkError ? `${error.field}:${error.code}` : "input:invalid";
         return bare("invalid_input", COPY.invalidInput, Object.freeze([detail]));
       }
-      const guideId = view.screens.find((candidate) => candidate.id === link.screenId)?.guideId;
+      const guideId = lookupViewScreen(view, link.screenId)?.guideId;
       emit(at, "executed");
       return record({
         actionId: navigateToolName,
@@ -632,21 +639,6 @@ export function createAppActionExecutor<THost>(
       });
     };
 
-    const finish = (action: AppActionDefinition<THost>, projection: Projection, key: string, at: Trace) => {
-      if (projection.leaked) emit(at, "leak_blocked");
-      emit(at, projection.event, projection.reason);
-      const { status, summary, data, link } = projection;
-      return record({
-        actionId: action.id,
-        policy: action.policy,
-        status,
-        summary,
-        ...(data === undefined ? {} : { data }),
-        ...(link === undefined ? {} : { link }),
-        idempotencyKey: key,
-      });
-    };
-
     const propose = async (
       action: ConfirmFirstAction<THost>,
       args: JsonObject,
@@ -654,27 +646,12 @@ export function createAppActionExecutor<THost>(
       key: string,
       at: Trace,
     ): Promise<ActionToolResult> => {
-      const stop = (
-        status: "refused" | "failed",
-        copy: Copy,
-        reason: string,
-        event: "refused" | "failed" = status,
-      ) => {
-        emit(at, event, reason);
-        return record({
-          actionId: action.id,
-          policy: action.policy,
-          status,
-          summary: copy[locale],
-          idempotencyKey: key,
-        });
-      };
       const snapshot = await prepared(action, args, contextOf(turn, locale, key));
       if (snapshot === "leaked") {
         emit(at, "leak_blocked");
-        return stop("failed", COPY.failed, "prepare_leak");
+        return failReceipt(at, "failed", COPY.failed, "prepare_leak", key);
       }
-      if (snapshot === "failed") return stop("failed", COPY.failed, "prepare_failed");
+      if (snapshot === "failed") return failReceipt(at, "failed", COPY.failed, "prepare_failed", key);
 
       const contract = await contractHash(action);
       const createdAt = now();
@@ -700,28 +677,25 @@ export function createAppActionExecutor<THost>(
             state: "pending",
             summary: snapshot.summary,
             createdAt: createdAt.toISOString(),
-            expiresAt: new Date(
-              createdAt.getTime() + confirmationTtlSeconds(action) * 1_000,
-            ).toISOString(),
+            expiresAt: new Date(createdAt.getTime() + confirmationTtlSeconds(action) * 1_000).toISOString(),
           });
         } catch {
           row = null;
         }
       }
       if (row === null || bindingKey(row) !== bindingKey(turn)) {
-        return stop("failed", COPY.failed, "store_failed");
+        return failReceipt(at, "failed", COPY.failed, "store_failed", key);
       }
-      if (row.turnId !== turn.turnId) return stop("refused", COPY.unresolved, "unresolved_predecessor");
+      if (row.turnId !== turn.turnId) return failReceipt(at, "refused", COPY.unresolved, "unresolved_predecessor", key);
       if (row.actionId !== action.id || row.inputHash !== inputHash || row.contractHash !== contract) {
-        return stop("refused", COPY.oneAtATime, "changed_retry");
+        return failReceipt(at, "refused", COPY.oneAtATime, "changed_retry", key);
       }
       if (row.state !== "pending" || !(Date.parse(row.expiresAt) > now().getTime())) {
-        const settled =
-          row.state === "executing" || row.state === "uncertain" ? COPY.uncertain : COPY.settled;
-        return stop("refused", settled, "already_settled");
+        const settled = row.state === "executing" || row.state === "uncertain" ? COPY.uncertain : COPY.settled;
+        return failReceipt(at, "refused", settled, "already_settled", key);
       }
       if (snapshot.fingerprint !== row.fingerprint || canonicalJson(snapshot.summary) !== canonicalJson(row.summary)) {
-        return stop("refused", COPY.stale, "stale_retry");
+        return failReceipt(at, "refused", COPY.stale, "stale_retry", key);
       }
       emit(at, "proposed");
       return record({
@@ -743,8 +717,12 @@ export function createAppActionExecutor<THost>(
       });
     };
 
-    const dispatch = async (name: string, args: JsonObject, canonical: string): Promise<ActionToolResult> => {
-      const action = view.actions.find((candidate) => candidate.id === name);
+    const dispatch = async (
+      name: string,
+      action: AppActionDefinition<THost> | undefined,
+      args: JsonObject,
+      canonical: string,
+    ): Promise<ActionToolResult> => {
       const at = trace(turn, name, action?.policy ?? "execute_now");
       const inputHash = await sha256Hex(canonical);
       const key = `act_${await sha256Hex(
@@ -760,33 +738,26 @@ export function createAppActionExecutor<THost>(
         ]),
       )}`;
       if (!(await allowed(turn, name, args, "dispatch"))) {
-        emit(at, "refused", "not_authorized");
-        return record({
-          actionId: name,
-          policy: at.policy,
-          status: "refused",
-          summary: COPY.notAuthorized[locale],
-          idempotencyKey: key,
-        });
+        return failReceipt(at, "refused", COPY.notAuthorized, "not_authorized", key);
       }
       if (!action) return navigate(args, key, at);
-      if (turn.signal?.aborted) {
-        emit(at, "failed", "aborted");
-        return record({
-          actionId: name,
-          policy: at.policy,
-          status: "failed",
-          summary: COPY.failed[locale],
-          idempotencyKey: key,
-        });
-      }
+      if (turn.signal?.aborted) return failReceipt(at, "failed", COPY.failed, "aborted", key);
       switch (action.policy) {
         case "execute_now": {
           const outcome = await runHandler(() => action.handler(args, contextOf(turn, locale, key)));
           const projection = project(view, action, locale, outcome, [key]);
-          // Nothing was written, so a corrected call may still use this turn's one change.
           if (projection.status === "needs_input" && action.effect !== "read") mutation = null;
-          return finish(action, projection, key, at);
+          if (projection.leaked) emit(at, "leak_blocked");
+          emit(at, projection.event, projection.reason);
+          return record({
+            actionId: action.id,
+            policy: action.policy,
+            status: projection.status,
+            summary: projection.summary,
+            ...(projection.data === undefined ? {} : { data: projection.data }),
+            ...(projection.link === undefined ? {} : { link: projection.link }),
+            idempotencyKey: key,
+          });
         }
         case "confirm_first":
           return propose(action, args, inputHash, key, at);
@@ -795,14 +766,7 @@ export function createAppActionExecutor<THost>(
           try {
             link = buildAppLink(view, origin, action.handoff.screen, action.handoff.params?.(args));
           } catch {
-            emit(at, "failed", "handoff_link");
-            return record({
-              actionId: name,
-              policy: action.policy,
-              status: "failed",
-              summary: COPY.failed[locale],
-              idempotencyKey: key,
-            });
+            return failReceipt(at, "failed", COPY.failed, "handoff_link", key);
           }
           emit(at, "handoff");
           return record({
@@ -835,12 +799,12 @@ export function createAppActionExecutor<THost>(
       const callKey = JSON.stringify([tool.name, canonical]);
       const running = calls.get(callKey);
       if (running) return running;
-      const action = view.actions.find((candidate) => candidate.id === tool.name);
+      const action = lookupViewAction(view, tool.name);
       if (action && isMutation(action as AppActionDefinition<never>)) {
         if (mutation !== null) return bare("refused", COPY.oneAtATime);
         mutation = callKey;
       }
-      const call = dispatch(tool.name, validated.value, canonical);
+      const call = dispatch(tool.name, action, validated.value, canonical);
       calls.set(callKey, call);
       return call;
     };
@@ -877,19 +841,18 @@ export function createAppActionExecutor<THost>(
       decisionTurnId: turn.turnId,
     };
     const decided = await pendingStore.decide(binding, ref, decision);
-    // The store compares the binding too. This is the second lock.
     if (!decided || bindingKey(decided.row) !== bindingKey(binding)) return expired;
     const { row, won } = decided;
     if ("id" in ref ? ref.id !== row.id : ref.code !== row.code) return expired;
     if (won && row.state !== (decision === "confirm" ? "executing" : "cancelled")) return expired;
     const at = trace(turn, row.actionId, "confirm_first");
-    const secrets = [row.id, ...(row.code === undefined ? [] : [row.code])];
+    const secrets = row.code === undefined ? [row.id] : [row.id, row.code];
 
     const receiptOf = (
       projection: Pick<Projection, "status" | "summary" | "data" | "link">,
-      extra: { readonly reasonCode?: "stale" } = {},
+      extra?: { readonly reasonCode: "stale" },
     ): ActionExecutionReceipt =>
-      freezeReceipt({
+      Object.freeze({
         receiptId: randomId(),
         actionId: row.actionId,
         policy: "confirm_first",
@@ -903,10 +866,11 @@ export function createAppActionExecutor<THost>(
         replayed: false,
       });
 
-    /** The action as it exists now, only if it still means what was proposed. */
     const currentAction = async (): Promise<ConfirmFirstAction<THost> | null> => {
-      const action = view.actions.find((candidate) => candidate.id === row.actionId);
-      if (!action || action.policy !== "confirm_first" || await contractHash(action) !== row.contractHash) return null;
+      const action = lookupViewAction(view, row.actionId);
+      if (!action || action.policy !== "confirm_first" || (await contractHash(action)) !== row.contractHash) {
+        return null;
+      }
       const validated = validateActionInput(action.input, row.input);
       if (!validated.ok) return null;
       return (await sha256Hex(canonicalJson(validated.value))) === row.inputHash ? action : null;
@@ -931,14 +895,9 @@ export function createAppActionExecutor<THost>(
           ? receiptOf({ status: "cancelled", summary: COPY.cancelled[replyLocale] })
           : generic("uncertain", COPY.uncertain);
       }
-      if (row.receipt.status === "expired") return expired;
-      return replayReceipt(row.receipt, view, origin);
+      return row.receipt.status === "expired" ? expired : replayReceipt(row.receipt, view, origin);
     }
 
-    /**
-     * Record a terminal result. When that fails after a possible write, nobody
-     * can prove the state later, so the answer now is `uncertain` too.
-     */
     const settle = async (
       state: "executed" | "failed" | "uncertain" | "cancelled",
       receipt: ActionExecutionReceipt,
@@ -956,18 +915,18 @@ export function createAppActionExecutor<THost>(
       emit(at, "refused", reason);
       return settle("cancelled", receiptOf({ status: "refused", summary: copy[replyLocale] }, extra), false);
     };
-
-    const action = await currentAction();
-    if (!action) return refuse(COPY.notAuthorized, "action_changed");
     const expireClaim = async () => {
       await settle("cancelled", receiptOf({ status: "expired", summary: COPY.expired[replyLocale] }), false);
       return expired;
     };
-    if (!(Date.parse(row.expiresAt) > now().getTime())) return expireClaim();
+
+    const action = await currentAction();
+    if (!action) return refuse(COPY.notAuthorized, "action_changed");
+    const expiresMs = Date.parse(row.expiresAt);
+    if (!(expiresMs > now().getTime())) return expireClaim();
     if (turn.signal?.aborted || !(await allowed(turn, row.actionId, row.input, "confirm"))) {
       return refuse(COPY.notAuthorized, "not_authorized");
     }
-    // The user approved the text in the locale it was shown in.
     const context = contextOf(turn, row.locale, row.id);
     const snapshot = await prepared(action, row.input, context);
     if (typeof snapshot === "string") {
@@ -975,15 +934,11 @@ export function createAppActionExecutor<THost>(
       emit(at, "failed", "prepare_failed");
       return settle("failed", receiptOf({ status: "failed", summary: COPY.failed[replyLocale] }), false);
     }
-    if (
-      snapshot.fingerprint !== row.fingerprint ||
-      canonicalJson(snapshot.summary) !== canonicalJson(row.summary)
-    ) {
+    if (snapshot.fingerprint !== row.fingerprint || canonicalJson(snapshot.summary) !== canonicalJson(row.summary)) {
       return refuse(COPY.stale, "stale", { reasonCode: "stale" });
     }
-
     if (turn.signal?.aborted) return refuse(COPY.notAuthorized, "aborted");
-    if (!(Date.parse(row.expiresAt) > now().getTime())) return expireClaim();
+    if (!(expiresMs > now().getTime())) return expireClaim();
     emit(at, "confirmed");
     const outcome = await runHandler(() =>
       action.handler(row.input, { ...context, expectedFingerprint: row.fingerprint }),
@@ -992,16 +947,11 @@ export function createAppActionExecutor<THost>(
     if (projection.leaked) emit(at, "leak_blocked");
     emit(at, projection.event, projection.reason);
     const receipt = receiptOf(projection);
-    switch (projection.status) {
-      case "executed":
-        return settle("executed", receipt, true);
-      case "uncertain":
-        return settle("uncertain", receipt, true);
-      case "failed":
-        return settle("failed", receipt, false);
-      default:
-        return settle("cancelled", receipt, false);
-    }
+    const terminalState =
+      projection.status === "executed" || projection.status === "uncertain" || projection.status === "failed"
+        ? projection.status
+        : "cancelled";
+    return settle(terminalState, receipt, projection.status === "executed" || projection.status === "uncertain");
   };
 
   return Object.freeze({
@@ -1019,9 +969,7 @@ function cleanRef(ref: unknown, channel: AppChannel): ActionRef | null {
       ? { code: ref.code }
       : null;
   }
-  return typeof ref.id === "string" && CONFIRMATION_ID.test(ref.id) && !("code" in ref)
-    ? { id: ref.id }
-    : null;
+  return typeof ref.id === "string" && CONFIRMATION_ID.test(ref.id) && !("code" in ref) ? { id: ref.id } : null;
 }
 
 /** A stored receipt, with its link kept only if that screen is still visible here. */
@@ -1035,8 +983,8 @@ function replayReceipt<THost>(
     link !== undefined &&
     !(view.options.commerceFree && link.commerce) &&
     link.url === `${origin}${link.path}` &&
-    view.screens.some((screen) => screen.id === link.screenId);
-  return freezeReceipt({ ...rest, ...(visible ? { link } : {}), replayed: true });
+    lookupViewScreen(view, link.screenId) !== undefined;
+  return Object.freeze({ ...rest, ...(visible ? { link } : {}), replayed: true });
 }
 
 /** Explicit allowlist: no ids, codes, keys or confirmation text reach the model. */
@@ -1045,9 +993,7 @@ function toToolResult(receipt: ActionExecutionReceipt): ActionToolResult {
     status: receipt.status,
     summary: receipt.summary,
     ...(receipt.data === undefined ? {} : { data: receipt.data }),
-    ...(receipt.link === undefined
-      ? {}
-      : { link: Object.freeze({ label: receipt.link.label, url: receipt.link.url }) }),
+    ...(receipt.link === undefined ? {} : { link: Object.freeze({ label: receipt.link.label, url: receipt.link.url }) }),
     instruction: INSTRUCTIONS[receipt.status],
   });
 }
@@ -1058,6 +1004,7 @@ function toChips<THost>(
   now: Date,
 ): readonly AppActionChip[] {
   const { locale } = view.options;
+  const nowMs = now.getTime();
   const chips: AppActionChip[] = [];
   const links = new Set<string>();
   const add = (chip: Omit<AppActionChip, "id">) => {
@@ -1065,15 +1012,11 @@ function toChips<THost>(
   };
   for (const receipt of receipts) {
     const { actionId, link, confirmation } = receipt;
-    const commerce =
-      link?.commerce === true ||
-      view.actions.some((action) => action.id === actionId && action.commerce === true);
+    const commerce = link?.commerce === true || lookupViewAction(view, actionId)?.commerce === true;
     if (confirmation) {
-      if (Date.parse(confirmation.expiresAt) <= now.getTime()) continue;
+      if (Date.parse(confirmation.expiresAt) <= nowMs) continue;
       const reference =
-        confirmation.code === undefined
-          ? { confirmationId: confirmation.confirmationId }
-          : { code: confirmation.code };
+        confirmation.code === undefined ? { confirmationId: confirmation.confirmationId } : { code: confirmation.code };
       add({ kind: "confirm", label: confirmation.confirmLabel, actionId, ...reference, tone: "primary", commerce });
       add({ kind: "cancel", label: confirmation.cancelLabel, actionId, ...reference, tone: "secondary", commerce });
     } else if (link && !links.has(link.url)) {

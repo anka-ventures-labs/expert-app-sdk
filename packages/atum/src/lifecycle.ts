@@ -15,6 +15,7 @@ import {
   loadEd25519KeyRingFromEnv,
   PAIRWISE_SUBJECT_PATTERN,
   parsePreservedJsonFrame,
+  parsePreservedJsonFrameWithText,
   verifyEd25519Signature,
   type Ed25519KeyRing,
   type Ed25519KeyRingEntry,
@@ -53,8 +54,21 @@ export const LIFECYCLE_UNLINK_REASONS = Object.freeze([
 
 export type LifecycleUnlinkReason = (typeof LIFECYCLE_UNLINK_REASONS)[number];
 
+const LIFECYCLE_V2_DOMAIN_BYTES = Buffer.from(APP_LIFECYCLE_V2_SIGNING_DOMAIN, "ascii");
 const UNLINK_REASON_SET = new Set<string>(LIFECYCLE_UNLINK_REASONS);
 const MAX_LINK_EPOCH = 2_147_483_647;
+const BEARER_RE = /^Bearer\s+(.+)$/iu;
+const WIRE_KEYS = ["profile", "event_id", "key_id", "signature", "payload_base64url"] as const;
+const PAYLOAD_KEYS = [
+  "profile", "issuer", "audience", "purpose", "operation", "app_id", "app_version_id",
+  "protocol_version", "key_id", "issued_at", "expires_at", "event",
+] as const;
+const EVENT_KEYS = ["profile", "event_id", "type", "occurred_at", "app_id", "app_version_id", "data"] as const;
+const REDEEMED_DATA_KEYS = ["claim_id", "installation_id", "pairwise_subject", "external_account_ref_hash", "link_epoch"] as const;
+const UNLINKED_DATA_KEYS = [
+  "installation_id", "pairwise_subject", "external_account_ref_hash", "link_epoch",
+  "reason", "assertions_revoked_at", "data_disposition",
+] as const;
 
 export type LifecycleVerificationErrorCode =
   | "lifecycle_bearer_invalid"
@@ -66,9 +80,7 @@ export type LifecycleVerificationErrorCode =
   | "lifecycle_expired"
   | "lifecycle_unconfigured";
 
-export const LIFECYCLE_ERROR_STATUS: Readonly<
-  Record<LifecycleVerificationErrorCode, number>
-> = Object.freeze({
+export const LIFECYCLE_ERROR_STATUS: Readonly<Record<LifecycleVerificationErrorCode, number>> = Object.freeze({
   lifecycle_bearer_invalid: 401,
   lifecycle_payload_too_large: 413,
   lifecycle_invalid_envelope: 400,
@@ -186,18 +198,22 @@ export interface LifecycleV2Expectations {
 }
 
 export function lifecycleV2SigningInput(payloadBytes: Uint8Array | string): Uint8Array {
-  const domain = Buffer.from(APP_LIFECYCLE_V2_SIGNING_DOMAIN, "ascii");
-  const payload =
-    typeof payloadBytes === "string"
-      ? Buffer.from(payloadBytes, "utf8")
-      : Buffer.from(payloadBytes);
-  return Buffer.concat([domain, payload]);
+  const payload = typeof payloadBytes === "string" ? Buffer.from(payloadBytes, "utf8") : payloadBytes;
+  const out = Buffer.allocUnsafe(LIFECYCLE_V2_DOMAIN_BYTES.byteLength + payload.byteLength);
+  LIFECYCLE_V2_DOMAIN_BYTES.copy(out, 0);
+  out.set(payload, LIFECYCLE_V2_DOMAIN_BYTES.byteLength);
+  return out;
 }
 
-function digestEqual(a: string, b: string): boolean {
-  const hashA = createHash("sha256").update(a, "utf8").digest();
-  const hashB = createHash("sha256").update(b, "utf8").digest();
-  return timingSafeEqual(hashA, hashB);
+function sha256Buf(text: string): Buffer {
+  return createHash("sha256").update(text, "utf8").digest();
+}
+
+function extractBearerDigest(request: Pick<Request, "headers">): Buffer | null {
+  const auth = request.headers.get("authorization");
+  const match = auth ? BEARER_RE.exec(auth) : null;
+  const supplied = match?.[1]?.trim();
+  return supplied ? sha256Buf(supplied) : null;
 }
 
 /**
@@ -206,26 +222,16 @@ function digestEqual(a: string, b: string): boolean {
  */
 export function authenticateLifecycleBearer(
   request: Pick<Request, "headers">,
-  credentials: {
-    readonly current?: string | undefined;
-    readonly previous?: readonly string[] | undefined;
-  },
+  credentials: { readonly current?: string | undefined; readonly previous?: readonly string[] | undefined },
 ): "current" | "previous" | null {
-  const auth = request.headers.get("authorization");
-  const match = auth ? /^Bearer\s+(.+)$/iu.exec(auth) : null;
-  const supplied = match?.[1]?.trim();
-  if (!supplied) return null;
-
+  const suppliedHash = extractBearerDigest(request);
+  if (!suppliedHash) return null;
   const current = credentials.current?.trim();
-  if (current && digestEqual(supplied, current)) {
-    return "current";
-  }
+  if (current && timingSafeEqual(suppliedHash, sha256Buf(current))) return "current";
   if (credentials.previous) {
     for (const candidate of credentials.previous) {
       const normalized = candidate.trim();
-      if (normalized && digestEqual(supplied, normalized)) {
-        return "previous";
-      }
+      if (normalized && timingSafeEqual(suppliedHash, sha256Buf(normalized))) return "previous";
     }
   }
   return null;
@@ -243,10 +249,7 @@ export function evaluateLinkEpochFence(
   if (!Number.isInteger(incomingEpoch) || incomingEpoch < 1 || incomingEpoch > MAX_LINK_EPOCH) {
     return "discard_stale";
   }
-  if (currentAppliedEpoch === null || currentAppliedEpoch === undefined) {
-    return "apply";
-  }
-  return incomingEpoch > currentAppliedEpoch ? "apply" : "discard_stale";
+  return currentAppliedEpoch == null || incomingEpoch > currentAppliedEpoch ? "apply" : "discard_stale";
 }
 
 /**
@@ -269,28 +272,10 @@ export function verifyLifecycleV2Envelope(
       "Lifecycle expectations require canonical HTTPS origins and UUID identifiers",
     );
   }
-
-  if (
-    !hasExactKeys(input, [
-      "profile",
-      "event_id",
-      "key_id",
-      "signature",
-      "payload_base64url",
-    ])
-  ) {
-    throw new LifecycleVerificationError(
-      "lifecycle_invalid_envelope",
-      "Malformed lifecycle v2 wire envelope",
-    );
+  if (!hasExactKeys(input, WIRE_KEYS)) {
+    throw new LifecycleVerificationError("lifecycle_invalid_envelope", "Malformed lifecycle v2 wire envelope");
   }
-
-  const profile = input.profile;
-  const eventId = input.event_id;
-  const keyId = input.key_id;
-  const signature = input.signature;
-  const payloadBase64url = input.payload_base64url;
-
+  const { profile, event_id: eventId, key_id: keyId, signature, payload_base64url: payloadBase64url } = input;
   if (
     profile !== APP_LIFECYCLE_V2_PROFILE ||
     !isUuid(eventId) ||
@@ -300,77 +285,31 @@ export function verifyLifecycleV2Envelope(
     !ED25519_SIGNATURE_PATTERN.test(signature) ||
     typeof payloadBase64url !== "string"
   ) {
-    throw new LifecycleVerificationError(
-      "lifecycle_invalid_envelope",
-      "Invalid lifecycle v2 wire routing fields",
-    );
+    throw new LifecycleVerificationError("lifecycle_invalid_envelope", "Invalid lifecycle v2 wire routing fields");
   }
 
   let payloadBytes: Uint8Array;
   try {
-    payloadBytes = decodeCanonicalBase64url(
-      payloadBase64url,
-      MAX_LIFECYCLE_PAYLOAD_BYTES,
-    );
+    payloadBytes = decodeCanonicalBase64url(payloadBase64url, MAX_LIFECYCLE_PAYLOAD_BYTES);
   } catch {
-    throw new LifecycleVerificationError(
-      "lifecycle_invalid_envelope",
-      "Invalid lifecycle payload base64url",
-    );
+    throw new LifecycleVerificationError("lifecycle_invalid_envelope", "Invalid lifecycle payload base64url");
   }
 
   // Invariant LD-2: verify Ed25519 over domain + frozen bytes BEFORE scanning/parsing JSON.
-  if (
-    !verifyEd25519Signature(
-      lifecycleV2SigningInput(payloadBytes),
-      signature,
-      keyId,
-      expectations.publicKeys,
-      expectations.now,
-    )
-  ) {
-    throw new LifecycleVerificationError(
-      "lifecycle_signature_invalid",
-      "Lifecycle v2 Ed25519 signature verification failed",
-    );
+  if (!verifyEd25519Signature(lifecycleV2SigningInput(payloadBytes), signature, keyId, expectations.publicKeys, expectations.now)) {
+    throw new LifecycleVerificationError("lifecycle_signature_invalid", "Lifecycle v2 Ed25519 signature verification failed");
   }
 
-  let parsedPayload: unknown;
+  let parsed: { readonly text: string; readonly value: unknown };
   try {
-    parsedPayload = parsePreservedJsonFrame(
-      payloadBytes,
-      MAX_LIFECYCLE_PAYLOAD_BYTES,
-    );
+    parsed = parsePreservedJsonFrameWithText(payloadBytes, MAX_LIFECYCLE_PAYLOAD_BYTES);
   } catch {
-    throw new LifecycleVerificationError(
-      "lifecycle_invalid_envelope",
-      "Invalid preserved JSON lifecycle payload",
-    );
+    throw new LifecycleVerificationError("lifecycle_invalid_envelope", "Invalid preserved JSON lifecycle payload");
   }
-
-  if (
-    !hasExactKeys(parsedPayload, [
-      "profile",
-      "issuer",
-      "audience",
-      "purpose",
-      "operation",
-      "app_id",
-      "app_version_id",
-      "protocol_version",
-      "key_id",
-      "issued_at",
-      "expires_at",
-      "event",
-    ])
-  ) {
-    throw new LifecycleVerificationError(
-      "lifecycle_invalid_envelope",
-      "Unexpected lifecycle v2 payload fields",
-    );
+  const p = parsed.value;
+  if (!hasExactKeys(p, PAYLOAD_KEYS)) {
+    throw new LifecycleVerificationError("lifecycle_invalid_envelope", "Unexpected lifecycle v2 payload fields");
   }
-
-  const p = parsedPayload;
   if (
     p.profile !== APP_LIFECYCLE_V2_PROFILE ||
     p.purpose !== "app_lifecycle" ||
@@ -383,21 +322,10 @@ export function verifyLifecycleV2Envelope(
     !isUtcMillisTimestamp(p.issued_at) ||
     !isUtcMillisTimestamp(p.expires_at)
   ) {
-    throw new LifecycleVerificationError(
-      "lifecycle_invalid_envelope",
-      "Invalid lifecycle v2 envelope metadata",
-    );
+    throw new LifecycleVerificationError("lifecycle_invalid_envelope", "Invalid lifecycle v2 envelope metadata");
   }
-
-  if (
-    p.issuer !== expectations.issuer ||
-    p.audience !== expectations.audience ||
-    p.app_id !== expectations.appId
-  ) {
-    throw new LifecycleVerificationError(
-      "lifecycle_binding_failed",
-      "Lifecycle issuer, audience, or app_id mismatch",
-    );
+  if (p.issuer !== expectations.issuer || p.audience !== expectations.audience || p.app_id !== expectations.appId) {
+    throw new LifecycleVerificationError("lifecycle_binding_failed", "Lifecycle issuer, audience, or app_id mismatch");
   }
 
   const nowMs = (expectations.now ?? new Date()).getTime();
@@ -410,59 +338,33 @@ export function verifyLifecycleV2Envelope(
     expiresMs <= issuedMs ||
     expiresMs - issuedMs > LIFECYCLE_MAX_TTL_MS
   ) {
-    throw new LifecycleVerificationError(
-      "lifecycle_expired",
-      "Lifecycle v2 envelope clock window invalid",
-    );
+    throw new LifecycleVerificationError("lifecycle_expired", "Lifecycle v2 envelope clock window invalid");
   }
 
   const rawEvent = p.event;
   if (
-    !hasExactKeys(rawEvent, [
-      "profile",
-      "event_id",
-      "type",
-      "occurred_at",
-      "app_id",
-      "app_version_id",
-      "data",
-    ]) ||
+    !hasExactKeys(rawEvent, EVENT_KEYS) ||
     rawEvent.event_id !== eventId ||
     rawEvent.app_id !== p.app_id ||
     rawEvent.app_version_id !== p.app_version_id ||
     !isUtcMillisTimestamp(rawEvent.occurred_at) ||
     !isPlainObject(rawEvent.data)
   ) {
-    throw new LifecycleVerificationError(
-      "lifecycle_invalid_envelope",
-      "Lifecycle event routing fields disagree with signed envelope",
-    );
+    throw new LifecycleVerificationError("lifecycle_invalid_envelope", "Lifecycle event routing fields disagree with signed envelope");
   }
 
   const operation = p.operation;
   if (operation !== "claim.redeemed" && operation !== "link.unlinked") {
-    throw new LifecycleVerificationError(
-      "lifecycle_invalid_envelope",
-      "Unsupported lifecycle v2 operation",
-    );
+    throw new LifecycleVerificationError("lifecycle_invalid_envelope", "Unsupported lifecycle v2 operation");
   }
   if (rawEvent.type !== operation) {
-    throw new LifecycleVerificationError(
-      "lifecycle_invalid_envelope",
-      "Lifecycle event.type disagrees with payload.operation",
-    );
+    throw new LifecycleVerificationError("lifecycle_invalid_envelope", "Lifecycle event.type disagrees with payload.operation");
   }
 
   // Strict priorUnlinkVersions enforcement: ONLY allowed for link.unlinked.
-  const priorSet = expectations.priorUnlinkVersions
-    ? expectations.priorUnlinkVersions instanceof Set
-      ? expectations.priorUnlinkVersions
-      : new Set(expectations.priorUnlinkVersions)
-    : null;
-  const versionAllowed =
-    p.app_version_id === expectations.appVersionId ||
-    (operation === "link.unlinked" && (priorSet?.has(p.app_version_id) ?? false));
-  if (!versionAllowed) {
+  const prior = expectations.priorUnlinkVersions;
+  const inPrior = prior && ("has" in prior ? prior.has(p.app_version_id) : prior.includes(p.app_version_id));
+  if (p.app_version_id !== expectations.appVersionId && !(operation === "link.unlinked" && inPrior)) {
     throw new LifecycleVerificationError(
       "lifecycle_version_not_allowed",
       `App version "${p.app_version_id}" is not allowed for operation "${operation}"`,
@@ -470,54 +372,47 @@ export function verifyLifecycleV2Envelope(
   }
 
   const d = rawEvent.data;
-  const baseValid =
-    isUuid(d.installation_id) &&
-    typeof d.pairwise_subject === "string" &&
-    PAIRWISE_SUBJECT_PATTERN.test(d.pairwise_subject) &&
-    typeof d.external_account_ref_hash === "string" &&
-    EXTERNAL_REF_HASH_PATTERN.test(d.external_account_ref_hash) &&
-    typeof d.link_epoch === "number" &&
-    Number.isInteger(d.link_epoch) &&
-    d.link_epoch >= 1 &&
-    d.link_epoch <= MAX_LINK_EPOCH;
-
-  if (!baseValid) {
-    throw new LifecycleVerificationError(
-      "lifecycle_invalid_envelope",
-      "Invalid lifecycle event subject/epoch fields",
-    );
+  if (
+    !isUuid(d.installation_id) ||
+    typeof d.pairwise_subject !== "string" ||
+    !PAIRWISE_SUBJECT_PATTERN.test(d.pairwise_subject) ||
+    typeof d.external_account_ref_hash !== "string" ||
+    !EXTERNAL_REF_HASH_PATTERN.test(d.external_account_ref_hash) ||
+    typeof d.link_epoch !== "number" ||
+    !Number.isInteger(d.link_epoch) ||
+    d.link_epoch < 1 ||
+    d.link_epoch > MAX_LINK_EPOCH
+  ) {
+    throw new LifecycleVerificationError("lifecycle_invalid_envelope", "Invalid lifecycle event subject/epoch fields");
   }
+
+  const baseEnvelope = {
+    profile: APP_LIFECYCLE_V2_PROFILE,
+    issuer: p.issuer,
+    audience: p.audience,
+    purpose: "app_lifecycle" as const,
+    app_id: p.app_id,
+    app_version_id: p.app_version_id,
+    protocol_version: 0 as const,
+    key_id: keyId,
+    issued_at: p.issued_at,
+    expires_at: p.expires_at,
+  };
+  const baseData = {
+    installation_id: d.installation_id,
+    pairwise_subject: d.pairwise_subject,
+    external_account_ref_hash: d.external_account_ref_hash,
+    link_epoch: d.link_epoch,
+  };
 
   let payload: LifecycleEnvelopeV2Payload;
   if (operation === "claim.redeemed") {
-    if (
-      rawEvent.profile !== "atum.claims/1" ||
-      !hasExactKeys(d, [
-        "claim_id",
-        "installation_id",
-        "pairwise_subject",
-        "external_account_ref_hash",
-        "link_epoch",
-      ]) ||
-      !isUuid(d.claim_id)
-    ) {
-      throw new LifecycleVerificationError(
-        "lifecycle_invalid_envelope",
-        "Invalid claim.redeemed event payload",
-      );
+    if (rawEvent.profile !== "atum.claims/1" || !hasExactKeys(d, REDEEMED_DATA_KEYS) || !isUuid(d.claim_id)) {
+      throw new LifecycleVerificationError("lifecycle_invalid_envelope", "Invalid claim.redeemed event payload");
     }
     payload = {
-      profile: APP_LIFECYCLE_V2_PROFILE,
-      issuer: p.issuer,
-      audience: p.audience,
-      purpose: "app_lifecycle",
+      ...baseEnvelope,
       operation: "claim.redeemed",
-      app_id: p.app_id,
-      app_version_id: p.app_version_id,
-      protocol_version: 0,
-      key_id: keyId,
-      issued_at: p.issued_at,
-      expires_at: p.expires_at,
       event: {
         profile: "atum.claims/1",
         event_id: eventId,
@@ -525,49 +420,23 @@ export function verifyLifecycleV2Envelope(
         occurred_at: rawEvent.occurred_at,
         app_id: p.app_id,
         app_version_id: p.app_version_id,
-        data: {
-          claim_id: d.claim_id,
-          installation_id: d.installation_id as string,
-          pairwise_subject: d.pairwise_subject as string,
-          external_account_ref_hash: d.external_account_ref_hash as string,
-          link_epoch: d.link_epoch as number,
-        },
+        data: { claim_id: d.claim_id, ...baseData },
       },
     };
   } else {
     if (
       rawEvent.profile !== "atum.link/1" ||
-      !hasExactKeys(d, [
-        "installation_id",
-        "pairwise_subject",
-        "external_account_ref_hash",
-        "link_epoch",
-        "reason",
-        "assertions_revoked_at",
-        "data_disposition",
-      ]) ||
+      !hasExactKeys(d, UNLINKED_DATA_KEYS) ||
       typeof d.reason !== "string" ||
       !UNLINK_REASON_SET.has(d.reason) ||
       !isUtcMillisTimestamp(d.assertions_revoked_at) ||
       d.data_disposition !== "app_retains"
     ) {
-      throw new LifecycleVerificationError(
-        "lifecycle_invalid_envelope",
-        "Invalid link.unlinked event payload",
-      );
+      throw new LifecycleVerificationError("lifecycle_invalid_envelope", "Invalid link.unlinked event payload");
     }
     payload = {
-      profile: APP_LIFECYCLE_V2_PROFILE,
-      issuer: p.issuer,
-      audience: p.audience,
-      purpose: "app_lifecycle",
+      ...baseEnvelope,
       operation: "link.unlinked",
-      app_id: p.app_id,
-      app_version_id: p.app_version_id,
-      protocol_version: 0,
-      key_id: keyId,
-      issued_at: p.issued_at,
-      expires_at: p.expires_at,
       event: {
         profile: "atum.link/1",
         event_id: eventId,
@@ -576,10 +445,7 @@ export function verifyLifecycleV2Envelope(
         app_id: p.app_id,
         app_version_id: p.app_version_id,
         data: {
-          installation_id: d.installation_id as string,
-          pairwise_subject: d.pairwise_subject as string,
-          external_account_ref_hash: d.external_account_ref_hash as string,
-          link_epoch: d.link_epoch as number,
+          ...baseData,
           reason: d.reason as LifecycleUnlinkReason,
           assertions_revoked_at: d.assertions_revoked_at,
           data_disposition: "app_retains",
@@ -589,15 +455,9 @@ export function verifyLifecycleV2Envelope(
   }
 
   return {
-    wire: {
-      profile: APP_LIFECYCLE_V2_PROFILE,
-      event_id: eventId,
-      key_id: keyId,
-      signature,
-      payload_base64url: payloadBase64url,
-    },
+    wire: { profile: APP_LIFECYCLE_V2_PROFILE, event_id: eventId, key_id: keyId, signature, payload_base64url: payloadBase64url },
     payload,
-    payloadUtf8: new TextDecoder("utf-8", { fatal: true }).decode(payloadBytes),
+    payloadUtf8: parsed.text,
     payloadSha256: createHash("sha256").update(payloadBytes).digest("hex"),
     keyId,
   };
@@ -614,18 +474,13 @@ export interface CreateAtumLifecycleHandlerOptions {
   readonly publicKeys: Ed25519KeyRing;
   readonly now?: (() => Date) | undefined;
   /** Apply the verified event idempotently and return `"applied"` or `"replayed"`. */
-  readonly apply: (
-    verified: VerifiedLifecycleV2Envelope,
-  ) => Promise<"applied" | "replayed">;
+  readonly apply: (verified: VerifiedLifecycleV2Envelope) => Promise<"applied" | "replayed">;
 }
 
 function jsonReply(status: number, body: Record<string, unknown>): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: {
-      "content-type": "application/json; charset=utf-8",
-      "cache-control": "no-store",
-    },
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
   });
 }
 
@@ -638,22 +493,28 @@ function jsonReply(status: number, body: Record<string, unknown>): Response {
 export function createAtumLifecycleHandler(
   options: CreateAtumLifecycleHandlerOptions,
 ): (request: Request) => Promise<Response> {
+  const currentHash = options.bearerToken.trim() ? sha256Buf(options.bearerToken.trim()) : null;
+  const previousHashes = (options.priorBearerTokens ?? [])
+    .map((token) => token.trim())
+    .filter(Boolean)
+    .map(sha256Buf);
+  const priorUnlinkSet = options.priorUnlinkVersions
+    ? options.priorUnlinkVersions instanceof Set
+      ? options.priorUnlinkVersions
+      : new Set(options.priorUnlinkVersions)
+    : undefined;
+
   return async (request: Request): Promise<Response> => {
-    if (request.method !== "POST") {
-      return new Response(null, { status: 405, headers: { Allow: "POST" } });
-    }
-    const auth = authenticateLifecycleBearer(request, {
-      current: options.bearerToken,
-      previous: options.priorBearerTokens,
-    });
-    if (!auth) {
-      return jsonReply(401, { error: "lifecycle_bearer_invalid" });
-    }
+    if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
+    const suppliedHash = extractBearerDigest(request);
+    const authed =
+      suppliedHash !== null &&
+      ((currentHash !== null && timingSafeEqual(suppliedHash, currentHash)) ||
+        previousHashes.some((h) => timingSafeEqual(suppliedHash, h)));
+    if (!authed) return jsonReply(401, { error: "lifecycle_bearer_invalid" });
 
     const body = await readBoundedBody(request, MAX_LIFECYCLE_BODY_BYTES);
-    if (!body) {
-      return jsonReply(413, { error: "lifecycle_payload_too_large" });
-    }
+    if (!body) return jsonReply(413, { error: "lifecycle_payload_too_large" });
 
     let raw: unknown;
     try {
@@ -669,23 +530,18 @@ export function createAtumLifecycleHandler(
         audience: options.audience,
         appId: options.appId,
         appVersionId: options.appVersionId,
-        priorUnlinkVersions: options.priorUnlinkVersions,
+        priorUnlinkVersions: priorUnlinkSet,
         publicKeys: options.publicKeys,
         now: options.now ? options.now() : new Date(),
       });
     } catch (error) {
-      if (error instanceof LifecycleVerificationError) {
-        return jsonReply(error.status, { error: error.code });
-      }
+      if (error instanceof LifecycleVerificationError) return jsonReply(error.status, { error: error.code });
       return jsonReply(400, { error: "lifecycle_invalid_envelope" });
     }
 
     try {
       const outcome = await options.apply(verified);
-      return jsonReply(200, {
-        event_id: verified.payload.event.event_id,
-        outcome,
-      });
+      return jsonReply(200, { event_id: verified.payload.event.event_id, outcome });
     } catch {
       return jsonReply(503, { error: "lifecycle_apply_failed" });
     }

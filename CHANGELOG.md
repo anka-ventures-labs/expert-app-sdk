@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Keep navigation tools immutable across turns and cache only SDK-owned
+  capability and consent snapshots. Host-defined registries still reflect
+  changes to nested data. Reply checks preserve sentence boundaries for
+  custom patterns and advance over Unicode characters on empty matches.
+  Launch, lifecycle and nudge filters continue to accept sets from other
+  JavaScript realms. Regression coverage runs in the runtime, consent,
+  Atum and React test suites.
+
 - **v0.3.0 App Capabilities, Actions & Side-Panel Context** (`@anka-ventures/expert-{runtime,commerce,console,consent,memory,react,workflows}@0.3.0`, `@anka-ventures/expert-atum@0.5.0`, `@anka-ventures/expert-atum-devkit@0.5.0`; `@atum-platform/app-protocol` stays at `0.4.0`, deprecated `telegram`/`zalo` at `0.1.0`). Follow [App capabilities and actions](docs/app-capabilities.md).
   - `@anka-ventures/expert-runtime`:
     - `./actions`: `defineAppCapabilities` describes screens and actions once. `renderAppCapabilitiesPrompt`, `toOpenAiTools` and the chips come from it, filtered per turn by channel, locale, commerce and shared rooms.

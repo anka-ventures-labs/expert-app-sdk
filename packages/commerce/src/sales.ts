@@ -51,52 +51,35 @@ export interface SalesOpportunityDecision {
     | "reference_existing_purchase";
 }
 
-function normalizeText(input: string): string {
-  return (input || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/đ/g, "d")
-    .replace(/Đ/g, "D")
-    .toLowerCase();
-}
-
+const NON_ASCII = /[^\x00-\x7f]/;
+const DIACRITICS = /[\u0300-\u036f]/g;
 const EXPLICIT_BUY_RE =
   /\b(muon mua|mua goi|dat mua|thanh toan|tao bao cao|tao ho so|lap ho so|chuyen khoan|xem gia|bao nhieu tien|mua ban|lam tron goi)\b/i;
 
-function hasRecentSkuOffer(
-  history: readonly SalesHistoryMessage[],
-  sku: string | null,
-  window: number,
-  allProducts: readonly SalesProductRule[],
-): boolean {
-  const assistantRows = history
-    .filter((m) => m.role === "assistant")
-    .slice(-Math.max(1, window));
-  for (const row of assistantRows) {
-    if (row.offeredSku) {
-      if (sku === null || row.offeredSku === sku) return true;
-    }
-    const text = normalizeText(row.content);
-    if (sku) {
-      const rule = allProducts.find((p) => p.sku === sku);
-      if (
-        rule &&
-        (text.includes(normalizeText(rule.detailHref)) ||
-          text.includes(normalizeText(rule.label)))
-      ) {
-        return true;
-      }
-    } else if (
-      allProducts.some(
-        (p) =>
-          text.includes(normalizeText(p.detailHref)) ||
-          text.includes(normalizeText(p.label)),
-      )
-    ) {
-      return true;
-    }
-  }
-  return false;
+function normalizeText(input: string): string {
+  if (!input) return "";
+  if (!NON_ASCII.test(input)) return input.toLowerCase();
+  return input.normalize("NFD").replace(DIACRITICS, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
+}
+
+function buildDecision(
+  product: SalesProductRule,
+  intentStrength: SalesIntentStrength,
+  reason: string,
+  recommendedAction: SalesOpportunityDecision["recommendedAction"],
+): SalesOpportunityDecision {
+  return {
+    sku: product.sku,
+    label: product.label,
+    priceVnd: product.priceVnd,
+    detailHref: product.detailHref,
+    ...(product.sampleHref ? { sampleHref: product.sampleHref } : {}),
+    ctaLabel: product.ctaLabel ?? `Xem ${product.label}`,
+    intentStrength,
+    alreadyPurchased: Boolean(product.alreadyPurchased),
+    reason,
+    recommendedAction,
+  };
 }
 
 /**
@@ -110,77 +93,83 @@ export function evaluateSalesOpportunity(
   input: EvaluateSalesOpportunityInput,
 ): SalesOpportunityDecision | null {
   if (input.commerceFree || input.products.length === 0) return null;
-
   const text = normalizeText(input.latestUserText);
   if (!text.trim()) return null;
 
-  const sameDedup = input.sameProductDedupWindow ?? 7;
-  const proactiveDedup = input.proactiveDedupWindow ?? 10;
-  const minTurns = input.minProactiveUserTurns ?? 5;
-  const userTurnCount =
-    input.history.filter((m) => m.role === "user").length + 1;
-
   const explicitBuy = EXPLICIT_BUY_RE.test(text);
+  let firstContextual: SalesProductRule | null = null;
 
-  // 1. Explicit product match
+  // 1. Explicit product match (also records first contextual match to avoid re-running regexes).
   for (const product of input.products) {
     const matchedExplicit = product.explicitPatterns.some((re) => re.test(text));
-    const matchedContextual = product.contextualPatterns.some((re) => re.test(text));
+    const matchedContextual = matchedExplicit ? false : product.contextualPatterns.some((re) => re.test(text));
     if (matchedExplicit || (explicitBuy && matchedContextual)) {
-      return {
-        sku: product.sku,
-        label: product.label,
-        priceVnd: product.priceVnd,
-        detailHref: product.detailHref,
-        ...(product.sampleHref ? { sampleHref: product.sampleHref } : {}),
-        ctaLabel: product.ctaLabel ?? `Xem ${product.label}`,
-        intentStrength: "explicit_request",
-        alreadyPurchased: Boolean(product.alreadyPurchased),
-        reason: "User explicitly asked about this product or requested creating the deliverable.",
-        recommendedAction: product.alreadyPurchased
-          ? "reference_existing_purchase"
-          : "answer_and_offer_product",
-      };
+      return buildDecision(
+        product,
+        "explicit_request",
+        "User explicitly asked about this product or requested creating the deliverable.",
+        product.alreadyPurchased ? "reference_existing_purchase" : "answer_and_offer_product",
+      );
+    }
+    if (matchedContextual && !product.alreadyPurchased && firstContextual === null) {
+      firstContextual = product;
     }
   }
+  if (!firstContextual) return null;
 
-  // 2. Contextual deep-dive match (deduped so assistant never nags)
-  if (hasRecentSkuOffer(input.history, null, proactiveDedup, input.products)) {
-    return null;
-  }
+  // 2. Single-pass history check for proactive dedup + user turn count.
+  const proactiveWindow = Math.max(1, input.proactiveDedupWindow ?? 10);
+  const sameWindow = Math.max(1, input.sameProductDedupWindow ?? 7);
+  const maxWindow = Math.max(proactiveWindow, sameWindow);
+  const minTurns = input.minProactiveUserTurns ?? 5;
 
-  for (const product of input.products) {
-    if (product.alreadyPurchased) continue;
-    if (product.contextualPatterns.some((re) => re.test(text))) {
-      if (hasRecentSkuOffer(input.history, product.sku, sameDedup, input.products)) {
-        continue;
+  const productNeedles = input.products.map((p) => ({
+    sku: p.sku,
+    href: normalizeText(p.detailHref),
+    label: normalizeText(p.label),
+  }));
+
+  let userTurns = 1;
+  let assistantSeen = 0;
+  let sameProductBlocked = false;
+  for (let i = input.history.length - 1; i >= 0; i -= 1) {
+    const row = input.history[i]!;
+    if (row.role === "user") {
+      userTurns += 1;
+      continue;
+    }
+    if (row.role !== "assistant" || assistantSeen >= maxWindow) continue;
+    assistantSeen += 1;
+    const inProactive = assistantSeen <= proactiveWindow;
+    const inSame = assistantSeen <= sameWindow;
+    if (row.offeredSku) {
+      if (inProactive) return null;
+      if (inSame && row.offeredSku === firstContextual.sku) sameProductBlocked = true;
+    }
+    const content = normalizeText(row.content);
+    for (let j = 0; j < productNeedles.length; j += 1) {
+      const needle = productNeedles[j]!;
+      if (content.includes(needle.href) || content.includes(needle.label)) {
+        if (inProactive) return null;
+        if (inSame && needle.sku === firstContextual.sku) sameProductBlocked = true;
       }
-      return {
-        sku: product.sku,
-        label: product.label,
-        priceVnd: product.priceVnd,
-        detailHref: product.detailHref,
-        ...(product.sampleHref ? { sampleHref: product.sampleHref } : {}),
-        ctaLabel: product.ctaLabel ?? `Xem ${product.label}`,
-        intentStrength:
-          userTurnCount >= minTurns ? "threshold_nudge" : "contextual_deep_dive",
-        alreadyPurchased: false,
-        reason: "User's question maps naturally to a deeper structured deliverable.",
-        recommendedAction: "answer_first_soft_mention",
-      };
     }
   }
+  if (sameProductBlocked) return null;
 
-  return null;
+  return buildDecision(
+    firstContextual,
+    userTurns >= minTurns ? "threshold_nudge" : "contextual_deep_dive",
+    "User's question maps naturally to a deeper structured deliverable.",
+    "answer_first_soft_mention",
+  );
 }
 
 /**
  * Renders a concise, Moon-style turn-local sales guidance block for the LLM system/turn prompt.
  * Never pushy: always answer the user's question thoroughly FIRST, then add at most one warm CTA.
  */
-export function renderSalesOpportunityPrompt(
-  opportunity: SalesOpportunityDecision | null,
-): string | null {
+export function renderSalesOpportunityPrompt(opportunity: SalesOpportunityDecision | null): string | null {
   if (!opportunity) return null;
   return [
     "## Sales Opportunity — Turn Local (Soft Guidance)",

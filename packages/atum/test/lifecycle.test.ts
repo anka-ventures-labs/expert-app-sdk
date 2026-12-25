@@ -1,6 +1,7 @@
 import { generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { runInNewContext } from "node:vm";
 import { describe, expect, it, vi } from "vitest";
 import {
   APP_LIFECYCLE_V2_PROFILE,
@@ -89,7 +90,10 @@ describe("verifyLifecycleV2Envelope (frozen app-protocol vectors)", () => {
     }
   });
 
-  it("enforces priorUnlinkVersions ONLY for link.unlinked and rejects claim.redeemed on prior version", () => {
+  it.each([
+    ["array", ["66666666-6666-4666-8666-666666666666"]],
+    ["cross-realm set", runInNewContext('new Set(["66666666-6666-4666-8666-666666666666"])') as ReadonlySet<string>],
+  ] as const)("enforces priorUnlinkVersions ONLY for link.unlinked (%s)", (_name, priorUnlinkVersions) => {
     const newerVersionId = "99999999-9999-4999-8999-999999999999";
     const claimFx = lifecycleVector.fixtures[0]!;
     const unlinkFx = lifecycleVector.fixtures[1]!;
@@ -97,7 +101,7 @@ describe("verifyLifecycleV2Envelope (frozen app-protocol vectors)", () => {
     const expectations = {
       ...baseExpectations,
       appVersionId: newerVersionId,
-      priorUnlinkVersions: ["66666666-6666-4666-8666-666666666666"],
+      priorUnlinkVersions,
     };
 
     // link.unlinked on prior version succeeds

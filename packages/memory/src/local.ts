@@ -128,8 +128,12 @@ export type ExtractionAdmission<P extends string> =
     }
   | { readonly kind: "denied" | "inadmissible" };
 
+const UTF8_ENCODER = new TextEncoder();
+const EVIDENCE_CHAR_RE = /[\p{L}\p{N}]/gu;
+const MULTI_WS_RE = /\s+/gu;
+
 function normalize(text: string): string {
-  return text.normalize("NFC").trim().replace(/\s+/gu, " ");
+  return text.normalize("NFC").trim().replace(MULTI_WS_RE, " ");
 }
 
 function eligibleMessages(
@@ -164,14 +168,13 @@ export function selectMemory(
   ) {
     throw new RangeError("Expected nonnegative integer memory budgets.");
   }
-  const encoder = new TextEncoder();
   const selected: LocalMemoryNote[] = [];
   let remaining = budget.maxContentBytes;
   const slots = new Set<string>();
   for (const note of notes) {
     if (selected.length === budget.maxNotes) break;
     if (note.invalidation || slots.has(note.slot)) continue;
-    const bytes = encoder.encode(note.content).byteLength;
+    const bytes = UTF8_ENCODER.encode(note.content).byteLength;
     if (bytes > remaining) continue;
     selected.push(note);
     slots.add(note.slot);
@@ -256,8 +259,7 @@ export function createLocalMemory<P extends string>(
         if (
           !exchange ||
           !message ||
-          (quote.match(/[\p{L}\p{N}]/gu)?.length ?? 0) <
-            minEvidenceQuoteLength ||
+          (quote.match(EVIDENCE_CHAR_RE)?.length ?? 0) < minEvidenceQuoteLength ||
           !content ||
           !proposal.id.trim() ||
           !proposal.slot.trim() ||

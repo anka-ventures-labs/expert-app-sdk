@@ -60,19 +60,13 @@ const DEFAULT_LABELS: Required<ExpertNudgeLabels> = {
   readinessChipLabel: (done, total) => `Hồ sơ đạt ${done}/${total} chứng từ bắt buộc`,
   readinessChipAction: "Bổ sung",
   dismissLabel: "Ẩn gợi ý",
-  deliverableActionLabel: (status) => {
-    if (status === "ready") return "Mở hồ sơ";
-    if (status === "held") return "Bổ sung & tiếp tục";
-    if (status === "failed") return "Kiểm tra";
-    return "Xem tiến độ";
-  },
+  deliverableActionLabel: (status) =>
+    status === "ready" ? "Mở hồ sơ" : status === "held" ? "Bổ sung & tiếp tục" : status === "failed" ? "Kiểm tra" : "Xem tiến độ",
 };
 
-function toDismissedSet(
-  input?: ReadonlySet<string> | readonly string[],
-): Set<string> {
-  if (!input) return new Set();
-  return input instanceof Set ? new Set(input) : new Set(input);
+function isDismissed(dismissed: ReadonlySet<string> | readonly string[] | undefined, id: string): boolean {
+  if (!dismissed) return false;
+  return "has" in dismissed ? dismissed.has(id) : dismissed.includes(id);
 }
 
 /**
@@ -86,23 +80,17 @@ export function selectActiveNudges(
   maxChips: number = 2,
 ): readonly ExpertNudgeItem[] {
   const L = { ...DEFAULT_LABELS, ...labels };
-  const dismissed = toDismissedSet(signals.dismissedIds);
   const items: ExpertNudgeItem[] = [];
 
   if (signals.deliverableResume) {
     const d = signals.deliverableResume;
     const id = `deliverable_resume:${d.id}:${d.status}`;
-    if (!dismissed.has(id)) {
+    if (!isDismissed(signals.dismissedIds, id)) {
       items.push({
         id,
         kind: "deliverable_resume",
         slot: "banner",
-        tone:
-          d.status === "ready"
-            ? "success"
-            : d.status === "failed" || d.status === "held"
-              ? "warning"
-              : "info",
+        tone: d.status === "ready" ? "success" : d.status === "failed" || d.status === "held" ? "warning" : "info",
         label: d.title,
         ...(d.detail !== undefined ? { detail: d.detail } : {}),
         actionLabel: d.actionLabel ?? L.deliverableActionLabel(d.status),
@@ -112,14 +100,17 @@ export function selectActiveNudges(
     }
   }
 
-  const chips: ExpertNudgeItem[] = [];
+  const limit = Math.max(0, maxChips);
+  let chipCount = 0;
+  const pushChip = (chip: ExpertNudgeItem) => {
+    if (chipCount < limit && !isDismissed(signals.dismissedIds, chip.id)) {
+      items.push(chip);
+      chipCount += 1;
+    }
+  };
 
-  if (
-    !signals.memoryConsentGranted &&
-    signals.userTurns >= 1 &&
-    !dismissed.has("memory_consent")
-  ) {
-    chips.push({
+  if (!signals.memoryConsentGranted && signals.userTurns >= 1) {
+    pushChip({
       id: "memory_consent",
       kind: "memory_consent",
       slot: "chip",
@@ -128,15 +119,13 @@ export function selectActiveNudges(
       actionLabel: L.memoryChipAction,
     });
   }
-
   if (
     typeof signals.requiredTotal === "number" &&
     signals.requiredTotal > 0 &&
     typeof signals.requiredDone === "number" &&
-    signals.requiredDone < signals.requiredTotal &&
-    !dismissed.has("readiness_gap")
+    signals.requiredDone < signals.requiredTotal
   ) {
-    chips.push({
+    pushChip({
       id: "readiness_gap",
       kind: "readiness_gap",
       slot: "chip",
@@ -145,14 +134,8 @@ export function selectActiveNudges(
       actionLabel: L.readinessChipAction,
     });
   }
-
-  if (
-    signals.alertsSupported &&
-    signals.alertsConsentGranted === false &&
-    signals.userTurns >= 2 &&
-    !dismissed.has("alerts_consent")
-  ) {
-    chips.push({
+  if (signals.alertsSupported && signals.alertsConsentGranted === false && signals.userTurns >= 2) {
+    pushChip({
       id: "alerts_consent",
       kind: "alerts_consent",
       slot: "chip",
@@ -161,8 +144,7 @@ export function selectActiveNudges(
       actionLabel: L.alertsChipAction,
     });
   }
-
-  return [...items, ...chips.slice(0, Math.max(0, maxChips))];
+  return items;
 }
 
 export interface ExpertNudgeBarProps {
@@ -174,16 +156,82 @@ export interface ExpertNudgeBarProps {
   readonly onDismiss?: (id: string) => void;
 }
 
-const barStyle: CSSProperties = {
+const barStyle: CSSProperties = { display: "flex", flexDirection: "column", gap: 8 };
+const chipsWrapStyle: CSSProperties = { display: "flex", flexWrap: "wrap", gap: 6 };
+const bannerRowStyle: CSSProperties = {
   display: "flex",
-  flexDirection: "column",
-  gap: 8,
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: 10,
+  padding: "10px 12px",
+  borderRadius: 14,
+  border: "1px solid var(--expert-nudge-border, rgba(16, 33, 61, 0.14))",
+  background: "var(--expert-nudge-bg, rgba(255, 255, 255, 0.92))",
+  color: "var(--expert-nudge-fg, #10213D)",
+  fontSize: 13,
 };
-
-const chipsWrapStyle: CSSProperties = {
-  display: "flex",
-  flexWrap: "wrap",
-  gap: 6,
+const bannerBodyStyle: CSSProperties = { minWidth: 0, flex: 1 };
+const bannerTitleStyle: CSSProperties = { fontWeight: 600, lineHeight: 1.3 };
+const bannerDetailStyle: CSSProperties = { fontSize: 12, opacity: 0.78, marginTop: 2, lineHeight: 1.35 };
+const bannerActionsStyle: CSSProperties = { display: "flex", alignItems: "center", gap: 6, flexShrink: 0 };
+const bannerCtaStyle: CSSProperties = {
+  border: "none",
+  borderRadius: 999,
+  padding: "6px 12px",
+  fontSize: 12.5,
+  fontWeight: 600,
+  cursor: "pointer",
+  whiteSpace: "nowrap",
+  background: "var(--expert-nudge-cta-bg, #10213D)",
+  color: "var(--expert-nudge-cta-fg, #FFFFFF)",
+};
+const bannerCtaBusyStyle: CSSProperties = { ...bannerCtaStyle, cursor: "wait" };
+const bannerDismissStyle: CSSProperties = {
+  border: "none",
+  background: "transparent",
+  color: "inherit",
+  opacity: 0.6,
+  cursor: "pointer",
+  fontSize: 15,
+  lineHeight: 1,
+  padding: "4px 6px",
+};
+const chipPillStyle: CSSProperties = {
+  display: "inline-flex",
+  alignItems: "center",
+  gap: 8,
+  padding: "6px 10px 6px 12px",
+  borderRadius: 999,
+  border: "1px solid var(--expert-chip-border, rgba(16, 33, 61, 0.16))",
+  background: "var(--expert-chip-bg, rgba(255, 255, 255, 0.9))",
+  color: "var(--expert-chip-fg, #10213D)",
+  fontSize: 12.5,
+  maxWidth: "100%",
+};
+const chipLabelStyle: CSSProperties = { overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+const chipCtaStyle: CSSProperties = {
+  border: "none",
+  borderRadius: 999,
+  padding: "4px 10px",
+  fontSize: 12,
+  fontWeight: 600,
+  cursor: "pointer",
+  whiteSpace: "nowrap",
+  flexShrink: 0,
+  background: "var(--expert-chip-cta-bg, #F2B705)",
+  color: "var(--expert-chip-cta-fg, #10213D)",
+};
+const chipCtaBusyStyle: CSSProperties = { ...chipCtaStyle, cursor: "wait" };
+const chipDismissStyle: CSSProperties = {
+  border: "none",
+  background: "transparent",
+  color: "inherit",
+  opacity: 0.55,
+  cursor: "pointer",
+  fontSize: 14,
+  lineHeight: 1,
+  padding: "0 2px",
+  flexShrink: 0,
 };
 
 export function ExpertNudgeBar({
@@ -195,87 +243,25 @@ export function ExpertNudgeBar({
   onDismiss,
 }: ExpertNudgeBarProps) {
   if (items.length === 0) return null;
-
   const banners = items.filter((item) => item.slot === "banner");
   const chips = items.filter((item) => item.slot === "chip");
 
   return (
-    <div
-      className={className}
-      style={barStyle}
-      role="region"
-      aria-label="Contextual suggestions"
-    >
+    <div className={className} style={barStyle} role="region" aria-label="Contextual suggestions">
       {banners.map((banner) => {
         const busy = busyId === banner.id;
         return (
-          <div
-            key={banner.id}
-            data-nudge-kind={banner.kind}
-            data-nudge-tone={banner.tone}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 10,
-              padding: "10px 12px",
-              borderRadius: 14,
-              border: "1px solid var(--expert-nudge-border, rgba(16, 33, 61, 0.14))",
-              background: "var(--expert-nudge-bg, rgba(255, 255, 255, 0.92))",
-              color: "var(--expert-nudge-fg, #10213D)",
-              fontSize: 13,
-            }}
-          >
-            <div style={{ minWidth: 0, flex: 1 }}>
-              <div style={{ fontWeight: 600, lineHeight: 1.3 }}>{banner.label}</div>
-              {banner.detail ? (
-                <div
-                  style={{
-                    fontSize: 12,
-                    opacity: 0.78,
-                    marginTop: 2,
-                    lineHeight: 1.35,
-                  }}
-                >
-                  {banner.detail}
-                </div>
-              ) : null}
+          <div key={banner.id} data-nudge-kind={banner.kind} data-nudge-tone={banner.tone} style={bannerRowStyle}>
+            <div style={bannerBodyStyle}>
+              <div style={bannerTitleStyle}>{banner.label}</div>
+              {banner.detail ? <div style={bannerDetailStyle}>{banner.detail}</div> : null}
             </div>
-            <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => onAction(banner)}
-                style={{
-                  border: "none",
-                  borderRadius: 999,
-                  padding: "6px 12px",
-                  fontSize: 12.5,
-                  fontWeight: 600,
-                  cursor: busy ? "wait" : "pointer",
-                  whiteSpace: "nowrap",
-                  background: "var(--expert-nudge-cta-bg, #10213D)",
-                  color: "var(--expert-nudge-cta-fg, #FFFFFF)",
-                }}
-              >
+            <div style={bannerActionsStyle}>
+              <button type="button" disabled={busy} onClick={() => onAction(banner)} style={busy ? bannerCtaBusyStyle : bannerCtaStyle}>
                 {busy ? "…" : banner.actionLabel}
               </button>
               {onDismiss ? (
-                <button
-                  type="button"
-                  aria-label={dismissLabel}
-                  onClick={() => onDismiss(banner.id)}
-                  style={{
-                    border: "none",
-                    background: "transparent",
-                    color: "inherit",
-                    opacity: 0.6,
-                    cursor: "pointer",
-                    fontSize: 15,
-                    lineHeight: 1,
-                    padding: "4px 6px",
-                  }}
-                >
+                <button type="button" aria-label={dismissLabel} onClick={() => onDismiss(banner.id)} style={bannerDismissStyle}>
                   ×
                 </button>
               ) : null}
@@ -289,68 +275,13 @@ export function ExpertNudgeBar({
           {chips.map((chip) => {
             const busy = busyId === chip.id;
             return (
-              <div
-                key={chip.id}
-                data-nudge-kind={chip.kind}
-                data-nudge-tone={chip.tone}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: 8,
-                  padding: "6px 10px 6px 12px",
-                  borderRadius: 999,
-                  border: "1px solid var(--expert-chip-border, rgba(16, 33, 61, 0.16))",
-                  background: "var(--expert-chip-bg, rgba(255, 255, 255, 0.9))",
-                  color: "var(--expert-chip-fg, #10213D)",
-                  fontSize: 12.5,
-                  maxWidth: "100%",
-                }}
-              >
-                <span
-                  style={{
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                  }}
-                >
-                  {chip.label}
-                </span>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => onAction(chip)}
-                  style={{
-                    border: "none",
-                    borderRadius: 999,
-                    padding: "4px 10px",
-                    fontSize: 12,
-                    fontWeight: 600,
-                    cursor: busy ? "wait" : "pointer",
-                    whiteSpace: "nowrap",
-                    flexShrink: 0,
-                    background: "var(--expert-chip-cta-bg, #F2B705)",
-                    color: "var(--expert-chip-cta-fg, #10213D)",
-                  }}
-                >
+              <div key={chip.id} data-nudge-kind={chip.kind} data-nudge-tone={chip.tone} style={chipPillStyle}>
+                <span style={chipLabelStyle}>{chip.label}</span>
+                <button type="button" disabled={busy} onClick={() => onAction(chip)} style={busy ? chipCtaBusyStyle : chipCtaStyle}>
                   {busy ? "…" : chip.actionLabel}
                 </button>
                 {onDismiss ? (
-                  <button
-                    type="button"
-                    aria-label={dismissLabel}
-                    onClick={() => onDismiss(chip.id)}
-                    style={{
-                      border: "none",
-                      background: "transparent",
-                      color: "inherit",
-                      opacity: 0.55,
-                      cursor: "pointer",
-                      fontSize: 14,
-                      lineHeight: 1,
-                      padding: "0 2px",
-                      flexShrink: 0,
-                    }}
-                  >
+                  <button type="button" aria-label={dismissLabel} onClick={() => onDismiss(chip.id)} style={chipDismissStyle}>
                     ×
                   </button>
                 ) : null}

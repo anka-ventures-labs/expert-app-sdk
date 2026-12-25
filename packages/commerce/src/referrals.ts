@@ -94,6 +94,9 @@ export function normalizeReferralCode(raw: string): string {
  * Deterministically derives a human-shareable referral code (`<PREFIX>-<HEX>`)
  * using Web Crypto SHA-256 so it works identically in Node, Edge, and Browser.
  */
+const UTF8_ENCODER = new TextEncoder();
+const HEX_UPPER = Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, "0").toUpperCase());
+
 export async function deriveReferralCode(
   accountId: string,
   options: DeriveReferralCodeOptions = {},
@@ -101,14 +104,12 @@ export async function deriveReferralCode(
   const prefix = (options.prefix ?? "REF").trim().toUpperCase().replace(/[^A-Z0-9]/g, "") || "REF";
   const salt = options.salt ?? "expert-sdk-ref-v1";
   const length = Math.max(4, Math.min(16, Math.trunc(options.length ?? 6)));
-  const payload = new TextEncoder().encode(`${salt}:${accountId}`);
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", payload);
-  const hex = Array.from(new Uint8Array(digest))
-    .map((byte) => byte.toString(16).padStart(2, "0"))
-    .join("")
-    .slice(0, length)
-    .toUpperCase();
-  return `${prefix}-${hex}`;
+  const digest = new Uint8Array(
+    await globalThis.crypto.subtle.digest("SHA-256", UTF8_ENCODER.encode(`${salt}:${accountId}`)),
+  );
+  let hex = "";
+  for (let i = 0; hex.length < length && i < digest.length; i += 1) hex += HEX_UPPER[digest[i]!];
+  return `${prefix}-${hex.slice(0, length)}`;
 }
 
 export function buildReferralInviteLink(

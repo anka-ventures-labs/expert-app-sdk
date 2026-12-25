@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   buildAppLink,
   defineAppCapabilities,
@@ -46,6 +46,15 @@ const define = (parts: { routes?: unknown[]; actions?: unknown[] } & Loose) =>
   defineAppCapabilities({ appName: "App", routes: [screen()], actions: [], ...parts } as unknown as AppCapabilities);
 
 describe("defineAppCapabilities", () => {
+  it("snapshots a host action once before validating and reusing it", () => {
+    const policy = vi.fn(() => "execute_now");
+    const source = { ...action(), get policy() { return policy(); } };
+    const caps = define({ actions: [source] });
+    expect(defineAppCapabilities(caps)).toBe(caps);
+    expect(policy).toHaveBeenCalledOnce();
+    expect(caps.actions[0]?.policy).toBe("execute_now");
+  });
+
   it("accepts the valid building blocks used below", () => {
     expect(() => define({ actions: [action()] })).not.toThrow();
     expect(() => define({ actions: [confirm()] })).not.toThrow();
@@ -152,6 +161,19 @@ describe("defineAppCapabilities", () => {
 });
 
 describe("resolveCapabilityView", () => {
+  it("only reuses compiled screens and views from a registered snapshot", () => {
+    const tabs = ["summary"];
+    const route = Object.freeze({ ...registry().routes[0]!, query: Object.freeze({ tab: tabs }) });
+    const raw = { appName: "App", routes: [route], actions: [] };
+    const view = resolveCapabilityView(raw);
+    const registered = defineAppCapabilities(raw);
+    expect(defineAppCapabilities(registered)).toBe(registered);
+    expect(buildAppLink(view, ORIGIN, route.id, { tab: "summary" }).path).toContain("summary");
+    tabs[0] = "detail";
+    expect(buildAppLink(view, ORIGIN, route.id, { tab: "detail" }).path).toContain("detail");
+    expect(buildAppLink(resolveCapabilityView(registered), ORIGIN, route.id, { tab: "summary" }).path).toContain("summary");
+  });
+
   const ids = (options: Parameters<typeof resolveCapabilityView>[1]) => {
     const view = resolveCapabilityView(registry(), options);
     return { screens: view.screens.map(({ id }) => id), actions: view.actions.map(({ id }) => id) };
