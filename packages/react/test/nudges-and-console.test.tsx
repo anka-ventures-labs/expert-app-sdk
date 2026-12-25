@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
+import { runInNewContext } from "node:vm";
 import {
   ExpertMissionControl,
   ExpertNudgeBar,
@@ -8,6 +9,11 @@ import {
 } from "../src/index.js";
 
 describe("@anka-ventures/expert-react nudges & mission control", () => {
+  it("supports dismissed IDs from another realm", () => {
+    const dismissedIds: ReadonlySet<string> = runInNewContext('new Set(["memory_consent"])');
+    expect(selectActiveNudges({ userTurns: 5, memoryConsentGranted: false, dismissedIds })).toEqual([]);
+  });
+
   it("selects non-overlapping nudges prioritizing deliverable resume + memory consent + readiness", () => {
     const items = selectActiveNudges({
       userTurns: 3,

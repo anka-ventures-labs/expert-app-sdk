@@ -2,6 +2,7 @@ import type { InlineActionChip } from "./app-navigation.js";
 import type { ActionExecutionReceipt, ActionReceiptStatus, AppActionChip } from "./action-executor.js";
 import type { ActionInputProperty, ActionInputSchema } from "./action-schema.js";
 import {
+  isRegisteredView,
   requiredScreenParams,
   type ActionPolicy,
   type AppScreenDefinition,
@@ -68,7 +69,13 @@ function navigationSchema(screens: readonly AppScreenDefinition[]): ActionInputS
         ? { type: "string", description, minLength: 1, maxLength: MAX_LINK_VALUE_LENGTH }
         : { type: "string", description, enum: [...allowed] };
   }
-  return { type: "object", properties, required: ["screen"], additionalProperties: false };
+  for (const property of Object.values(properties)) {
+    if (property.type === "string" && property.enum) Object.freeze(property.enum);
+    Object.freeze(property);
+  }
+  return Object.freeze({
+    type: "object", properties: Object.freeze(properties), required: Object.freeze(["screen"]), additionalProperties: false,
+  });
 }
 
 /** The tools of one view. A shared room gets none. */
@@ -98,7 +105,7 @@ export function toAppToolDefinitions<THost>(
     );
   }
   const frozen = Object.freeze(tools);
-  if (Object.isFrozen(view)) VIEW_TOOLS_CACHE.set(view, frozen);
+  if (isRegisteredView(view)) VIEW_TOOLS_CACHE.set(view, frozen);
   return frozen;
 }
 

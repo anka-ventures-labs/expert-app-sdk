@@ -1,6 +1,7 @@
 import { generateKeyPairSync, sign } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { runInNewContext } from "node:vm";
 import { describe, expect, it, vi } from "vitest";
 import {
   APP_LAUNCH_V1_PROFILE,
@@ -334,6 +335,8 @@ describe("verifyPanelLaunchEnvelope & redeemAndAuthorizePanelLaunch", () => {
     const verified = verifyPanelLaunchEnvelope(wire, expectations);
     expect(verified.payload.subject.binding_revision).toBe(0);
     expect(verified.payload.launch.route_id).toBe("library");
+    const allowedRoutes: ReadonlySet<string> = runInNewContext('new Set(["library"])');
+    expect(verifyPanelLaunchEnvelope(wire, { ...expectations, allowedRoutes }).payload.launch.route_id).toBe("library");
 
     // Wrong signing domain (v1 or lifecycle) must fail.
     const wrongDomainWire = signLaunchV2(JSON.stringify(VALID_V2_PAYLOAD), pair.privateKey, {

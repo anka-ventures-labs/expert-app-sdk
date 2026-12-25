@@ -270,30 +270,19 @@ function compileScreen(screen: AppScreenDefinition, labelSafe: boolean): Compile
 }
 
 function getCompiledScreen(screen: AppScreenDefinition): CompiledScreen {
-  const cached = COMPILED_SCREENS.get(screen);
-  if (cached) return cached;
-  const compiled = compileScreen(screen, false);
-  if (
-    Object.isFrozen(screen) &&
-    (!screen.params || Object.isFrozen(screen.params)) &&
-    (!screen.query || Object.isFrozen(screen.query))
-  ) {
-    COMPILED_SCREENS.set(screen, compiled);
-  }
-  return compiled;
+  return COMPILED_SCREENS.get(screen) ?? compileScreen(screen, false);
 }
+
+// A frozen host view can still reference mutable screens and action schemas.
+export const isRegisteredView = (view: object) => COMPILED_VIEWS.has(view);
 
 function getCompiledView<THost>(view: CapabilityView<THost>): CompiledView<THost> {
   const cached = COMPILED_VIEWS.get(view);
   if (cached) return cached as CompiledView<THost>;
-  const compiled: CompiledView<THost> = {
+  return {
     screenById: new Map(view.screens.map((s) => [s.id, s])),
     actionById: new Map(view.actions.map((a) => [a.id, a])),
   };
-  if (Object.isFrozen(view) && Object.isFrozen(view.screens) && Object.isFrozen(view.actions)) {
-    COMPILED_VIEWS.set(view, compiled as CompiledView<unknown>);
-  }
-  return compiled;
 }
 
 export const lookupViewScreen = <THost>(view: CapabilityView<THost>, screenId: string) =>
@@ -310,6 +299,7 @@ function checkLinkName(name: string, where: string): void {
 
 function copyScreen(raw: AppScreenDefinition, index: number): AppScreenDefinition {
   if (!isPlainObject(raw)) fail(`routes[${index}]`, "must be an object");
+  raw = { ...raw };
   const where = `screen "${String(raw.id)}"`;
   if (typeof raw.id !== "string" || !SCREEN_ID.test(raw.id) || isReservedKey(raw.id)) fail(where, "has an invalid or reserved id");
   requireText(raw.label, `${where} label`);
@@ -402,6 +392,8 @@ function copyAction<THost>(
   screens: ReadonlyMap<string, AppScreenDefinition>,
 ): AppActionDefinition<THost> {
   if (!isPlainObject(raw)) fail(`actions[${index}]`, "must be an object");
+  // Validate the exact values retained by the idempotent registry, including accessor-backed fields.
+  raw = { ...raw };
   const action = raw as unknown as Record<string, unknown>;
   const where = `action "${String(action.id)}"`;
   if (typeof action.id !== "string" || !ACTION_ID.test(action.id) || isReservedKey(action.id)) fail(where, "has an invalid or reserved id");
@@ -474,6 +466,7 @@ function copyAction<THost>(
 export function defineAppCapabilities<THost>(capabilities: AppCapabilities<THost>): AppCapabilities<THost> {
   if (typeof capabilities === "object" && capabilities !== null && COMPILED_CAPS.has(capabilities)) return capabilities;
   if (!isPlainObject(capabilities)) fail("registry", "must be an object");
+  capabilities = { ...capabilities };
   requireText(capabilities.appName, "appName");
   if (capabilities.supportPolicy !== undefined) requireText(capabilities.supportPolicy, "supportPolicy");
   const navigateToolName: unknown = capabilities.navigateToolName ?? DEFAULT_NAVIGATE_TOOL_NAME;
@@ -571,8 +564,10 @@ export function resolveCapabilityView<THost>(
     screens: Object.freeze(screens),
     actions: Object.freeze(actions),
   });
-  COMPILED_VIEWS.set(view, { screenById, actionById } as CompiledView<unknown>);
-  cache?.set(cacheKey, view as CapabilityView<unknown>);
+  if (cache) {
+    COMPILED_VIEWS.set(view, { screenById, actionById } as CompiledView<unknown>);
+    cache.set(cacheKey, view as CapabilityView<unknown>);
+  }
   return view;
 }
 

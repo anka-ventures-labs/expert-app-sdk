@@ -68,6 +68,18 @@ function fixture() {
 }
 
 describe("consent", () => {
+  it("reads current purpose kinds from a shallow-frozen host registry", async () => {
+    const { reader, storage } = fixture();
+    const reg = registry();
+    await recordConsent(storage, reg, scope, change("1", "core"));
+    await recordConsent(storage, reg, scope, change("2", "memory"));
+    const extra: { kind: "optional" | "required"; notice: typeof core } = { kind: "optional", notice: core };
+    const host = Object.freeze({ ...reg, extra });
+    expect(decideConsent(host, "memory", reader.latest()).state).toBe("current");
+    extra.kind = "required";
+    expect(decideConsent(host, "memory", reader.latest()).state).toBe("paused");
+  });
+
   it("rejects invalid consent changes through the promise without opening a transaction", async () => {
     const { storage } = fixture();
     const transact = vi.spyOn(storage, "transact");

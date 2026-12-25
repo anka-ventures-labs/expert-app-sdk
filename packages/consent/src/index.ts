@@ -37,7 +37,7 @@ export function definePurposes<const P extends string>(
     throw new TypeError("At least one purpose must be required.");
   }
 
-  return Object.freeze(
+  const registry = Object.freeze(
     Object.fromEntries(
       Object.entries<ConsentPurpose>(purposes).map(([id, purpose]) => {
         if (!id.trim() || !validNotice(purpose.notice)) {
@@ -56,6 +56,8 @@ export function definePurposes<const P extends string>(
       }),
     ),
   ) as PurposeRegistry<P>;
+  REQUIRED_PURPOSES_CACHE.set(registry, Object.freeze(requiredPurposes(registry)));
+  return registry;
 }
 
 const UTF8_ENCODER = new TextEncoder();
@@ -138,11 +140,9 @@ function purposeDefinition<P extends string>(
 function requiredPurposes<P extends string>(registry: PurposeRegistry<P>): readonly P[] {
   const cached = REQUIRED_PURPOSES_CACHE.get(registry);
   if (cached) return cached as readonly P[];
-  const list = (Object.keys(registry) as P[]).filter(
+  return (Object.keys(registry) as P[]).filter(
     (purpose) => registry[purpose].kind === "required",
   );
-  if (Object.isFrozen(registry)) REQUIRED_PURPOSES_CACHE.set(registry, Object.freeze(list));
-  return list;
 }
 
 function requiredCurrent<P extends string>(

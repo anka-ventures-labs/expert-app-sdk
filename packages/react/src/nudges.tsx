@@ -66,7 +66,7 @@ const DEFAULT_LABELS: Required<ExpertNudgeLabels> = {
 
 function isDismissed(dismissed: ReadonlySet<string> | readonly string[] | undefined, id: string): boolean {
   if (!dismissed) return false;
-  return dismissed instanceof Set ? dismissed.has(id) : (dismissed as readonly string[]).includes(id);
+  return "has" in dismissed ? dismissed.has(id) : dismissed.includes(id);
 }
 
 /**

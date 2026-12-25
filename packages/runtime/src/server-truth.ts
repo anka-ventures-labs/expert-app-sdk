@@ -77,6 +77,13 @@ const NEVER = "(?!)";
 
 const SENTENCE_BREAK = "(?<=[.!?…])\\s+|(?<=[\\p{L}₫%)][.!?])(?=\\p{Lu})";
 const SENTENCE_BREAK_RE = new RegExp(SENTENCE_BREAK, "u");
+// Custom lookarounds can depend on a sentence boundary even without ^ or $.
+// Questions may also shorten the text passed to the completion expression.
+function singleAssertion(text: string): string | undefined {
+  if (text.length > MAX_CLAUSE || text.includes("\n") || text.includes("?") || SENTENCE_BREAK_RE.test(text)) return;
+  const norm = normalise(text);
+  return norm.length <= MAX_CLAUSE ? norm : undefined;
+}
 const SENTENCE_SPLIT_RE = new RegExp(`(${SENTENCE_BREAK}|\\n+)`, "u");
 const CLAUSE_SPLIT_RE = /((?<!\d),(?!\d)|[;|]|(?<!\s)\s+(?:và|nhưng|còn)\s+)/iu;
 const FENCED_BLOCK_RE = /```[\s\S]*?```/g;
@@ -113,8 +120,12 @@ const nonGlobalCopy = (p: RegExp) => new RegExp(p.source, p.flags.replace(/[gy]/
 function eachMatch(pattern: RegExp, text: string, visit: (match: RegExpExecArray) => boolean | void): boolean {
   pattern.lastIndex = 0;
   for (let m: RegExpExecArray | null; (m = pattern.exec(text)) !== null; ) {
-    if (m[0].length === 0) { pattern.lastIndex += 1; continue; }
     if (visit(m) === true) return true;
+    if (m[0].length === 0) {
+      // Like matchAll, advance a full code point in Unicode mode.
+      const unicode = pattern.unicode || pattern.flags.includes("v");
+      pattern.lastIndex += unicode && (text.codePointAt(m.index) ?? 0) > 0xffff ? 2 : 1;
+    }
   }
   return false;
 }
@@ -254,7 +265,6 @@ interface CompiledLexicon {
   readonly auxiliary: RegExp;
   readonly completionWords: RegExp;
   readonly holdInside: RegExp;
-  readonly anchorFree: boolean;
 }
 
 function compileLexicon(lexicon: ClaimLexicon, forActions: boolean): CompiledLexicon {
@@ -268,7 +278,6 @@ function compileLexicon(lexicon: ClaimLexicon, forActions: boolean): CompiledLex
     auxiliary: new RegExp(auxiliary, "giu"),
     completionWords: new RegExp(completionWords, "iu"),
     holdInside: new RegExp(`${auxiliary}|${conditional}`, "giu"),
-    anchorFree: !/(?:^|[^\\[])[\^$]/.test(completion),
   };
 }
 
@@ -347,6 +356,7 @@ function findActionClaims(sentence: string, compiled: CompiledActionClaims, lexi
   for (const [actionId, patterns] of compiled) {
     for (const pattern of patterns) {
       eachMatch(pattern, asserted, (m) => {
+        if (!m[0].length) return;
         const start = m.index;
         const end = start + m[0].length;
         if (!negated(asserted, start, end) && !cancelled(asserted, start, lexicon) && !cancelledInside(m[0], lexicon)) {
@@ -373,12 +383,11 @@ function stripActionClaimsWith(
   executed: ReadonlySet<string>,
   matchesOutcome: ((actionId: string, sentence: string) => boolean) | undefined,
   suppressGenericCompletion: boolean,
-  wholeNorm?: string,
+  wholeNorm: string | undefined,
 ): ServerTruthGuardResult {
   if (text.length > MAX_REPLY) return layerResult("action", "", ["reply_too_long"], []);
-  if (!suppressGenericCompletion && text.length <= MAX_CLAUSE && lexicon.anchorFree) {
-    const norm = wholeNorm ?? normalise(text);
-    if (compiledClaims.length === 0 || !lexicon.completion.test(norm)) return layerResult("action", text, [], []);
+  if (!suppressGenericCompletion && wholeNorm !== undefined && (compiledClaims.length === 0 || !lexicon.completion.test(wholeNorm))) {
+    return layerResult("action", text, [], []);
   }
   const reasons = new Set<string>();
   const samples: string[] = [];
@@ -425,6 +434,7 @@ export function stripUnreceiptedActionClaims(text: string, options: ActionClaimO
     options.executed,
     options.matchesOutcome,
     Boolean(options.suppressGenericCompletion),
+    singleAssertion(text),
   );
 }
 
@@ -437,7 +447,6 @@ interface CompiledPurchase {
   readonly productActivated: RegExp;
   readonly appContext: RegExp;
   readonly orderCode: RegExp;
-  readonly orderCodeAnchorFree: boolean;
   readonly amount: RegExp;
   readonly creditedCounts: readonly RegExp[];
   readonly productNames: readonly (readonly [code: string, pattern: RegExp])[];
@@ -458,7 +467,6 @@ function compilePurchase(
     productActivated: new RegExp(p.productActivated, "iu"),
     appContext: new RegExp(p.appContext, "iu"),
     orderCode: new RegExp(p.orderCode, "giu"),
-    orderCodeAnchorFree: !/(?:^|[^\\[])[\^$]/.test(p.orderCode),
     amount: new RegExp(p.amount, "giu"),
     creditedCounts: p.creditedCounts.map((s) => new RegExp(s, "giu")),
     productNames: p.productNames.map(([c, s]) => [c, new RegExp(s, "iu")]),
@@ -515,7 +523,7 @@ function completedPurchase(input: string, c: CompiledPurchase, lexicon: Compiled
 
 function needsFactsWith(text: string, c: CompiledPurchase, lexicon: CompiledLexicon, wholeNorm?: string): boolean {
   if (!text || text.length > MAX_REPLY) return false;
-  if (wholeNorm !== undefined && text.length <= MAX_CLAUSE && lexicon.anchorFree && c.orderCodeAnchorFree) {
+  if (wholeNorm !== undefined) {
     c.orderCode.lastIndex = 0;
     if (!c.orderCode.test(wholeNorm) && !lexicon.completion.test(wholeNorm)) return false;
   }
@@ -543,13 +551,12 @@ function stripPurchaseClaimsWith(
   facts: PurchaseFacts | null,
   c: CompiledPurchase,
   lexicon: CompiledLexicon,
-  wholeNorm?: string,
+  wholeNorm: string | undefined,
 ): ServerTruthGuardResult {
   if (text.length > MAX_REPLY) return layerResult("purchase", "", ["reply_too_long"], []);
-  if (text.length <= MAX_CLAUSE && lexicon.anchorFree && c.orderCodeAnchorFree && c.serverOnly.length === 0) {
-    const norm = wholeNorm ?? normalise(text);
+  if (c.serverOnly.length === 0 && wholeNorm !== undefined) {
     c.orderCode.lastIndex = 0;
-    if (!c.orderCode.test(norm) && !lexicon.completion.test(norm)) {
+    if (!c.orderCode.test(wholeNorm) && !lexicon.completion.test(wholeNorm)) {
       return layerResult("purchase", collapse(text), [], []);
     }
   }
@@ -608,7 +615,7 @@ export function stripUnverifiedPurchaseClaims(
   facts: PurchaseFacts | null,
   options: PurchaseClaimPatterns & { readonly serverOnlySentences?: ServerTruthGuardOptions["serverOnlySentences"]; readonly lexicon?: ClaimLexicon },
 ): ServerTruthGuardResult {
-  return stripPurchaseClaimsWith(text, facts, compilePurchase(options, options.serverOnlySentences), getCompiledLexicon(options.lexicon, false));
+  return stripPurchaseClaimsWith(text, facts, compilePurchase(options, options.serverOnlySentences), getCompiledLexicon(options.lexicon, false), singleAssertion(text));
 }
 
 // --- The delivery boundary -------------------------------------------------
@@ -642,14 +649,14 @@ export function createServerTruthGuard(options: ServerTruthGuardOptions): {
         if (r.status === "executed") executed.add(r.actionId);
         else suppressGeneric = true;
       }
-      const norm = pseudo.text.length <= MAX_CLAUSE ? normalise(pseudo.text) : undefined;
+      const norm = singleAssertion(pseudo.text);
       const action = stripActionClaimsWith(
         pseudo.text, compiledActions, actionLex, executed, input.matchesOutcome, suppressGeneric, norm,
       );
       let result = action;
       let purchaseClaimStripped = false;
       if (compiledPurchase) {
-        const postNorm = action.stripped ? (action.text.length <= MAX_CLAUSE ? normalise(action.text) : undefined) : norm;
+        const postNorm = action.stripped ? singleAssertion(action.text) : norm;
         let facts: PurchaseFacts | null = null;
         if (hasPurchase && input.loadPurchaseFacts && needsFactsWith(action.text, compiledPurchase, purchaseLex, postNorm)) {
           try { facts = await input.loadPurchaseFacts(); } catch { /* verify nothing */ }

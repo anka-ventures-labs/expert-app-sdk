@@ -81,6 +81,37 @@ describe("pseudo-tool syntax", () => {
   });
 });
 
+describe("sentence boundaries", () => {
+  it("advances zero-width Unicode expressions past emoji", () => {
+    const result = stripUnreceiptedActionClaims("✅ 📄 Saved", {
+      actionClaims: { save: [/(?=.)|$/u, /Saved/u] },
+      executed: new Set(),
+    });
+    expect(result.reasons).toEqual(["unreceipted_action_claim:save"]);
+  });
+
+  it("evaluates contextual expressions against each sentence for both loading and stripping", async () => {
+    const loadPurchaseFacts = vi.fn(async () => unpaid);
+    const guard = createServerTruthGuard({
+      toolNames: [],
+      purchase: { ...purchase, orderCode: "Order (\\d+)(?!\\d|\\s+more)" },
+    });
+    const result = await guard.guard({ text: "Order 12345\nmore details", receipts: [], loadPurchaseFacts });
+    expect(loadPurchaseFacts).toHaveBeenCalledOnce();
+    expect(result.text).toBe("more details");
+    expect(result.reasons).toEqual(["unknown_order_code"]);
+  });
+
+  it("checks custom completion markers on the asserted part of a question", () => {
+    const result = stripUnreceiptedActionClaims("OK(1), continue?", {
+      lexicon: { ...DEFAULT_CLAIM_LEXICON, completion: "OK\\(1\\)(?!,)" },
+      actionClaims: { save: [/OK\(1\)/] },
+      executed: new Set(),
+    });
+    expect(result.reasons).toEqual(["unreceipted_action_claim:save"]);
+  });
+});
+
 describe("purchase claims", () => {
   const options = { ...purchase, serverOnlySentences };
   const strip = (text: string, facts: PurchaseFacts | null = paid) =>

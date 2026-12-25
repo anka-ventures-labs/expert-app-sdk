@@ -303,7 +303,7 @@ function isRouteAllowed(
 ): boolean {
   if (requiredRoute !== undefined && routeId !== requiredRoute) return false;
   if (!allowed) return true;
-  return allowed instanceof Set ? allowed.has(routeId) : (allowed as readonly string[]).includes(routeId);
+  return "has" in allowed ? allowed.has(routeId) : allowed.includes(routeId);
 }
 
 function verifyCommonWire(

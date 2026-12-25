@@ -363,10 +363,7 @@ export function verifyLifecycleV2Envelope(
 
   // Strict priorUnlinkVersions enforcement: ONLY allowed for link.unlinked.
   const prior = expectations.priorUnlinkVersions;
-  const inPrior =
-    prior instanceof Set
-      ? prior.has(p.app_version_id)
-      : Array.isArray(prior) && prior.includes(p.app_version_id);
+  const inPrior = prior && ("has" in prior ? prior.has(p.app_version_id) : prior.includes(p.app_version_id));
   if (p.app_version_id !== expectations.appVersionId && !(operation === "link.unlinked" && inPrior)) {
     throw new LifecycleVerificationError(
       "lifecycle_version_not_allowed",

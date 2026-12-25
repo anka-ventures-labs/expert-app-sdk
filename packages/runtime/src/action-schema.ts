@@ -113,8 +113,9 @@ function assertBound(value: unknown, where: string, accept: (candidate: number) 
   }
 }
 
-function copyProperty(raw: unknown, where: string): ActionInputProperty {
-  if (!isPlainObject(raw)) throw new TypeError(`${where} must be an object`);
+function copyProperty(source: unknown, where: string): ActionInputProperty {
+  if (!isPlainObject(source)) throw new TypeError(`${where} must be an object`);
+  const raw = { ...source };
   const type = raw.type;
   const allowed = typeof type === "string" && Object.hasOwn(PROPERTY_KEYWORDS, type) ? PROPERTY_KEYWORDS[type] : undefined;
   if (!allowed) throw new TypeError(`${where}.type is not supported`);
@@ -128,17 +129,14 @@ function copyProperty(raw: unknown, where: string): ActionInputProperty {
     const values = raw.enum;
     let frozenEnum: readonly string[] | undefined;
     if (values !== undefined) {
-      if (
-        !Array.isArray(values) ||
-        values.length === 0 ||
-        values.length > MAX_ENUM_VALUES ||
-        values.some((entry) => typeof entry !== "string" || !isWellFormedText(entry))
-      ) {
+      if (!Array.isArray(values) || values.length === 0 || values.length > MAX_ENUM_VALUES) {
         throw new TypeError(`${where}.enum must be a non-empty list of unique strings`);
       }
-      const set = new Set<string>(values as string[]);
-      if (set.size !== values.length) throw new TypeError(`${where}.enum must be a non-empty list of unique strings`);
       frozenEnum = Object.freeze([...(values as string[])]);
+      const set = new Set(frozenEnum);
+      if (set.size !== frozenEnum.length || frozenEnum.some((entry) => typeof entry !== "string" || !isWellFormedText(entry))) {
+        throw new TypeError(`${where}.enum must be a non-empty list of unique strings`);
+      }
       ENUM_SETS.set(frozenEnum, set);
     }
     const isLength = (n: number) => Number.isInteger(n) && n >= 0 && n <= MAX_STRING_LENGTH;
