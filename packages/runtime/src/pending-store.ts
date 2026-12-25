@@ -57,22 +57,12 @@ export type ActionRef = { readonly id: string } | { readonly code: string };
  * transaction that is serialized per binding.
  */
 export interface PendingActionStore {
-  /**
-   * Return this turn's row if it already has one. Otherwise return an
-   * `executing` or `uncertain` row of the binding if there is one: it must be
-   * resolved first. Otherwise supersede the pending row and insert.
-   */
   propose(record: PendingActionRecord): Promise<PendingActionRecord>;
-  /**
-   * Atomic transition of a live pending row, or a read of its current state.
-   * An unknown well-formed code is one miss; five misses cancel the live row.
-   */
   decide(
     binding: ActionBinding,
     ref: ActionRef,
     decision: "confirm" | "cancel",
   ): Promise<{ readonly row: PendingActionRecord; readonly won: boolean } | null>;
-  /** Compare-and-set from `executing` only. Reject when the row is in any other state. */
   settle(
     binding: ActionBinding,
     id: string,
@@ -106,35 +96,28 @@ export function createMemoryPendingActionStore(
   const now = options.now ?? (() => new Date());
   interface Entry {
     row: PendingActionRecord;
+    expiresMs: number;
     misses: number;
   }
   const bindings = new Map<string, Entry[]>();
   const missedUpdates = new Set<string>();
 
-  const entriesOf = (binding: ActionBinding): Entry[] => {
-    const key = bindingKey(binding);
-    const existing = bindings.get(key);
-    if (existing) return existing;
-    const created: Entry[] = [];
-    bindings.set(key, created);
-    return created;
-  };
   const move = (entry: Entry, patch: Partial<PendingActionRecord>) => {
     entry.row = Object.freeze({ ...entry.row, ...patch });
   };
   const expire = (entries: readonly Entry[]) => {
     const time = now().getTime();
     for (const entry of entries) {
-      if (entry.row.state === "pending" && Date.parse(entry.row.expiresAt) <= time) {
-        move(entry, { state: "expired" });
-      }
+      if (entry.row.state === "pending" && entry.expiresMs <= time) move(entry, { state: "expired" });
     }
   };
 
   // Each method body runs without an await, so it is atomic in one process.
   return {
     async propose(record) {
-      const entries = entriesOf(record);
+      const key = bindingKey(record);
+      let entries = bindings.get(key);
+      if (!entries) bindings.set(key, (entries = []));
       expire(entries);
       const sameTurn = entries.find((entry) => entry.row.turnId === record.turnId);
       if (sameTurn) return sameTurn.row;
@@ -144,9 +127,7 @@ export function createMemoryPendingActionStore(
       if (unresolved) return unresolved.row;
       if (
         entries.some(
-          (entry) =>
-            entry.row.id === record.id ||
-            (record.code !== undefined && entry.row.code === record.code),
+          (entry) => entry.row.id === record.id || (record.code !== undefined && entry.row.code === record.code),
         )
       ) {
         throw new Error("Pending action reference collision");
@@ -155,25 +136,25 @@ export function createMemoryPendingActionStore(
         if (entry.row.state === "pending") move(entry, { state: "superseded" });
       }
       const row = Object.freeze({ ...record, state: "pending" as const });
-      entries.push({ row, misses: 0 });
+      entries.push({ row, expiresMs: Date.parse(row.expiresAt), misses: 0 });
       return row;
     },
     async decide(binding, ref, decision) {
-      const entries = bindings.get(bindingKey(binding)) ?? [];
+      const key = bindingKey(binding);
+      const entries = bindings.get(key) ?? [];
       expire(entries);
       const entry = entries.find((candidate) =>
         "id" in ref ? candidate.row.id === ref.id : candidate.row.code === ref.code,
       );
       if (!entry) {
-        if ("code" in ref && binding.decisionTurnId !== undefined) {
-          const key = JSON.stringify([bindingKey(binding), binding.decisionTurnId]);
-          if (missedUpdates.has(key)) return null;
-          missedUpdates.add(key);
-        }
-        const live = entries.find((candidate) => candidate.row.state === "pending");
-        if (live && "code" in ref) {
-          live.misses += 1;
-          if (live.misses >= MAX_MISSES) move(live, { state: "cancelled" });
+        if ("code" in ref) {
+          if (binding.decisionTurnId !== undefined) {
+            const missKey = JSON.stringify([key, binding.decisionTurnId]);
+            if (missedUpdates.has(missKey)) return null;
+            missedUpdates.add(missKey);
+          }
+          const live = entries.find((candidate) => candidate.row.state === "pending");
+          if (live && (live.misses += 1) >= MAX_MISSES) move(live, { state: "cancelled" });
         }
         return null;
       }
@@ -182,12 +163,8 @@ export function createMemoryPendingActionStore(
       return { row: entry.row, won: true };
     },
     async settle(binding, id, state, receipt) {
-      const entry = (bindings.get(bindingKey(binding)) ?? []).find(
-        (candidate) => candidate.row.id === id,
-      );
-      if (!entry || entry.row.state !== "executing") {
-        throw new Error("Pending action is not executing");
-      }
+      const entry = (bindings.get(bindingKey(binding)) ?? []).find((candidate) => candidate.row.id === id);
+      if (!entry || entry.row.state !== "executing") throw new Error("Pending action is not executing");
       move(entry, { state, receipt });
     },
   };

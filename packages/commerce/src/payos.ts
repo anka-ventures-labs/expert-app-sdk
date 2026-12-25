@@ -4,21 +4,12 @@ const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/i;
 
 function sortObjectByKeys(value: Record<string, unknown>): Record<string, unknown> {
   const sorted: Record<string, unknown> = {};
-  for (const key of Object.keys(value).sort()) {
-    sorted[key] = value[key];
-  }
+  for (const key of Object.keys(value).sort()) sorted[key] = value[key];
   return sorted;
 }
 
 function serializePayosValue(value: unknown): string {
-  if (
-    value === null ||
-    value === undefined ||
-    value === "undefined" ||
-    value === "null"
-  ) {
-    return "";
-  }
+  if (value === null || value === undefined || value === "undefined" || value === "null") return "";
   if (Array.isArray(value)) {
     return JSON.stringify(
       value.map((item) =>
@@ -28,10 +19,7 @@ function serializePayosValue(value: unknown): string {
       ),
     );
   }
-  if (typeof value === "object") {
-    return JSON.stringify(sortObjectByKeys(value as Record<string, unknown>));
-  }
-  return String(value);
+  return typeof value === "object" ? JSON.stringify(sortObjectByKeys(value as Record<string, unknown>)) : String(value);
 }
 
 /**
@@ -39,29 +27,27 @@ function serializePayosValue(value: unknown): string {
  * with `&` (`key=value`, no URL encoding). `null`, `undefined`, `"null"`, and
  * `"undefined"` normalize to empty string `""`.
  */
-export function canonicalizePayosWebhookData(
-  data: Readonly<Record<string, unknown>>,
-): string {
-  return Object.keys(data)
-    .sort()
-    .filter((key) => data[key] !== undefined)
-    .map((key) => `${key}=${serializePayosValue(data[key])}`)
-    .join("&");
+export function canonicalizePayosWebhookData(data: Readonly<Record<string, unknown>>): string {
+  const keys = Object.keys(data).sort();
+  let out = "";
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i]!;
+    const val = data[key];
+    if (val === undefined) continue;
+    if (out.length > 0) out += "&";
+    out += `${key}=${serializePayosValue(val)}`;
+  }
+  return out;
 }
 
-/**
- * Compute HMAC-SHA256 hex signature for PayOS webhook `data`.
- */
+/** Compute HMAC-SHA256 hex signature for PayOS webhook `data`. */
 export function computePayosWebhookSignature(
   data: Readonly<Record<string, unknown>>,
   checksumKey: string,
 ): string {
   const key = checksumKey.trim();
-  if (!key) {
-    throw new TypeError("PayOS checksumKey must be a non-empty string");
-  }
-  const canonical = canonicalizePayosWebhookData(data);
-  return createHmac("sha256", key).update(canonical, "utf8").digest("hex");
+  if (!key) throw new TypeError("PayOS checksumKey must be a non-empty string");
+  return createHmac("sha256", key).update(canonicalizePayosWebhookData(data), "utf8").digest("hex");
 }
 
 /**
@@ -76,12 +62,9 @@ export function verifyPayosWebhookSignature(
   if (typeof checksumKey !== "string" || typeof providedSignature !== "string") return false;
   const key = checksumKey.trim();
   const supplied = providedSignature.trim();
-  if (!key || !supplied || !SHA256_HEX_PATTERN.test(supplied)) {
-    return false;
-  }
-  const expected = computePayosWebhookSignature(data, key);
-  const actualBuf = Buffer.from(supplied.toLowerCase(), "utf8");
-  const expectedBuf = Buffer.from(expected.toLowerCase(), "utf8");
+  if (!key || supplied.length !== 64 || !SHA256_HEX_PATTERN.test(supplied)) return false;
+  const expectedBuf = createHmac("sha256", key).update(canonicalizePayosWebhookData(data), "utf8").digest();
+  const actualBuf = Buffer.from(supplied, "hex");
   return actualBuf.length === expectedBuf.length && timingSafeEqual(actualBuf, expectedBuf);
 }
 
@@ -100,62 +83,31 @@ export function computePayosPaymentRequestSignature(
   checksumKey: string,
 ): string {
   const key = checksumKey.trim();
-  if (!key) {
-    throw new TypeError("PayOS checksumKey must be a non-empty string");
-  }
-  const canonical = [
-    `amount=${input.amount}`,
-    `cancelUrl=${input.cancelUrl}`,
-    `description=${input.description}`,
-    `orderCode=${input.orderCode}`,
-    `returnUrl=${input.returnUrl}`,
-  ].join("&");
+  if (!key) throw new TypeError("PayOS checksumKey must be a non-empty string");
+  const canonical = `amount=${input.amount}&cancelUrl=${input.cancelUrl}&description=${input.description}&orderCode=${input.orderCode}&returnUrl=${input.returnUrl}`;
   return createHmac("sha256", key).update(canonical, "utf8").digest("hex");
 }
 
-/**
- * Compute SHA-256 hex digest of a raw webhook or reconciliation receipt payload.
- */
-export function computePayosReceiptSha256(
-  rawPayload: string | Uint8Array,
-): string {
+/** Compute SHA-256 hex digest of a raw webhook or reconciliation receipt payload. */
+export function computePayosReceiptSha256(rawPayload: string | Uint8Array): string {
   return typeof rawPayload === "string"
     ? createHash("sha256").update(rawPayload, "utf8").digest("hex")
     : createHash("sha256").update(rawPayload).digest("hex");
 }
 
-export type NormalizedPayosStatus =
-  | "PAID"
-  | "PENDING"
-  | "CANCELLED"
-  | "EXPIRED"
-  | "UNKNOWN";
+export type NormalizedPayosStatus = "PAID" | "PENDING" | "CANCELLED" | "EXPIRED" | "UNKNOWN";
 
-export function normalizePayosStatus(
-  status: string | null | undefined,
-): NormalizedPayosStatus {
+export function normalizePayosStatus(status: string | null | undefined): NormalizedPayosStatus {
   const normalized = String(status ?? "").trim().toUpperCase();
   if (normalized === "PAID") return "PAID";
-  if (
-    normalized === "PENDING" ||
-    normalized === "PROCESSING" ||
-    normalized === "UNDERPAID"
-  ) {
-    return "PENDING";
-  }
-  if (normalized === "CANCELLED" || normalized === "CANCELED") {
-    return "CANCELLED";
-  }
+  if (normalized === "PENDING" || normalized === "PROCESSING" || normalized === "UNDERPAID") return "PENDING";
+  if (normalized === "CANCELLED" || normalized === "CANCELED") return "CANCELLED";
   if (normalized === "EXPIRED") return "EXPIRED";
   return "UNKNOWN";
 }
 
-export function isPayosRegistrationPing(
-  data: Readonly<Record<string, unknown>>,
-): boolean {
-  const orderCode = String(data.orderCode ?? "").trim();
-  const description = String(data.description ?? "").trim();
-  return orderCode === "123" && description === "VQRIO123";
+export function isPayosRegistrationPing(data: Readonly<Record<string, unknown>>): boolean {
+  return String(data.orderCode ?? "").trim() === "123" && String(data.description ?? "").trim() === "VQRIO123";
 }
 
 export type PayosAmountMatchKind =
@@ -175,9 +127,7 @@ export interface PayosAmountMatchResult {
   readonly receivedCurrency: string;
 }
 
-/**
- * Compare received PayOS amount and currency against the local expected order.
- */
+/** Compare received PayOS amount and currency against the local expected order. */
 export function matchPayosAmountAndCurrency(input: {
   readonly receivedAmount: number;
   readonly expectedAmount: number;
@@ -185,60 +135,35 @@ export function matchPayosAmountAndCurrency(input: {
   readonly expectedCurrency?: string | undefined;
 }): PayosAmountMatchResult {
   const expectedCurrency = (input.expectedCurrency ?? "VND").trim().toUpperCase();
-  const receivedCurrency = (
-    input.receivedCurrency?.trim() || expectedCurrency
-  ).toUpperCase();
+  const receivedCurrency = (input.receivedCurrency?.trim() || expectedCurrency).toUpperCase();
+  const { expectedAmount, receivedAmount } = input;
+  const rawDiff = receivedAmount - expectedAmount;
 
-  if (
-    !Number.isSafeInteger(input.expectedAmount) ||
-    input.expectedAmount <= 0 ||
-    !Number.isSafeInteger(input.receivedAmount) ||
-    input.receivedAmount <= 0
-  ) {
+  if (!Number.isSafeInteger(expectedAmount) || expectedAmount <= 0 || !Number.isSafeInteger(receivedAmount) || receivedAmount <= 0) {
     return {
       ok: false,
       kind: "invalid_amount",
-      expectedAmount: input.expectedAmount,
-      receivedAmount: input.receivedAmount,
-      difference: Number.isFinite(input.receivedAmount - input.expectedAmount)
-        ? input.receivedAmount - input.expectedAmount
-        : 0,
+      expectedAmount,
+      receivedAmount,
+      difference: Number.isFinite(rawDiff) ? rawDiff : 0,
       expectedCurrency,
       receivedCurrency,
     };
   }
-
-  const difference = input.receivedAmount - input.expectedAmount;
-  if (receivedCurrency !== expectedCurrency) {
-    return {
-      ok: false,
-      kind: "currency_mismatch",
-      expectedAmount: input.expectedAmount,
-      receivedAmount: input.receivedAmount,
-      difference,
-      expectedCurrency,
-      receivedCurrency,
-    };
-  }
-
-  if (difference === 0) {
-    return {
-      ok: true,
-      kind: "matched",
-      expectedAmount: input.expectedAmount,
-      receivedAmount: input.receivedAmount,
-      difference: 0,
-      expectedCurrency,
-      receivedCurrency,
-    };
-  }
-
+  const kind: PayosAmountMatchKind =
+    receivedCurrency !== expectedCurrency
+      ? "currency_mismatch"
+      : rawDiff === 0
+        ? "matched"
+        : rawDiff < 0
+          ? "underpaid"
+          : "overpaid";
   return {
-    ok: false,
-    kind: difference < 0 ? "underpaid" : "overpaid",
-    expectedAmount: input.expectedAmount,
-    receivedAmount: input.receivedAmount,
-    difference,
+    ok: kind === "matched",
+    kind,
+    expectedAmount,
+    receivedAmount,
+    difference: rawDiff,
     expectedCurrency,
     receivedCurrency,
   };
@@ -275,94 +200,58 @@ export interface PayosReconciliationDecision {
   readonly amountMatch?: PayosAmountMatchResult | undefined;
 }
 
-/**
- * Pure deterministic PayOS webhook / polling reconciliation state classifier.
- */
-export function classifyPayosReconciliation(
-  input: PayosReconciliationInput,
+function decision(
+  state: PayosReconciliationState,
+  shouldFulfill: boolean,
+  requiresIncidentLog: boolean,
+  amountMatch?: PayosAmountMatchResult,
 ): PayosReconciliationDecision {
-  if (input.signatureValid !== true) {
-    return {
-      state: "invalid_signature",
-      shouldFulfill: false,
-      requiresIncidentLog: true,
-    };
-  }
+  return amountMatch === undefined
+    ? { state, shouldFulfill, requiresIncidentLog }
+    : { state, shouldFulfill, requiresIncidentLog, amountMatch };
+}
 
-  if (isPayosRegistrationPing(input.data)) {
-    return {
-      state: "orphan_registration_ping",
-      shouldFulfill: false,
-      requiresIncidentLog: true,
-    };
-  }
+/** Pure deterministic PayOS webhook / polling reconciliation state classifier. */
+export function classifyPayosReconciliation(input: PayosReconciliationInput): PayosReconciliationDecision {
+  if (input.signatureValid !== true) return decision("invalid_signature", false, true);
+  if (isPayosRegistrationPing(input.data)) return decision("orphan_registration_ping", false, true);
+  if (!input.orderExists) return decision("orphan_unknown_order", false, true);
 
   const statusValue = input.providerStatus ?? input.data.status;
   const polling = statusValue != null;
   const paymentLinkId = input.data.paymentLinkId ?? (polling ? input.data.id : null);
-
-  if (!input.orderExists) {
-    return {
-      state: "orphan_unknown_order",
-      shouldFulfill: false,
-      requiresIncidentLog: true,
-    };
-  }
-
   if (
     input.expectedPaymentLinkId &&
-    (typeof paymentLinkId !== "string" || !paymentLinkId.trim() ||
-      paymentLinkId.trim() !== input.expectedPaymentLinkId.trim())
+    (typeof paymentLinkId !== "string" || !paymentLinkId.trim() || paymentLinkId.trim() !== input.expectedPaymentLinkId.trim())
   ) {
-    return {
-      state: "payment_link_mismatch",
-      shouldFulfill: false,
-      requiresIncidentLog: true,
-    };
+    return decision("payment_link_mismatch", false, true);
   }
-
-  // A valid signature also authenticates unsuccessful and pending responses.
   if ((!polling || input.data.code !== undefined) && input.data.code !== "00") {
-    return { state: "unknown", shouldFulfill: false, requiresIncidentLog: true };
+    return decision("unknown", false, true);
   }
   if (polling) {
     const status = normalizePayosStatus(typeof statusValue === "string" ? statusValue : null);
-    if (input.data.status !== undefined &&
-      (typeof input.data.status !== "string" || normalizePayosStatus(input.data.status) !== status)) {
-      return { state: "unknown", shouldFulfill: false, requiresIncidentLog: true };
+    if (
+      input.data.status !== undefined &&
+      (typeof input.data.status !== "string" || normalizePayosStatus(input.data.status) !== status)
+    ) {
+      return decision("unknown", false, true);
     }
-    if (status === "PENDING") {
-      return { state: "pending", shouldFulfill: false, requiresIncidentLog: false };
-    }
-    if (status === "CANCELLED") {
-      return { state: "cancelled", shouldFulfill: false, requiresIncidentLog: false };
-    }
-    if (status === "EXPIRED") {
-      return { state: "expired", shouldFulfill: false, requiresIncidentLog: false };
-    }
-    if (status === "UNKNOWN") {
-      return { state: "unknown", shouldFulfill: false, requiresIncidentLog: true };
-    }
+    if (status === "PENDING") return decision("pending", false, false);
+    if (status === "CANCELLED") return decision("cancelled", false, false);
+    if (status === "EXPIRED") return decision("expired", false, false);
+    if (status === "UNKNOWN") return decision("unknown", false, true);
   }
 
-  // Payment-link polling reports the requested amount separately from funds received.
-  const receivedAmount = polling && input.data.amountPaid !== undefined
-    ? input.data.amountPaid : input.data.amount;
+  const receivedAmount = polling && input.data.amountPaid !== undefined ? input.data.amountPaid : input.data.amount;
   if (typeof receivedAmount !== "number" || !Number.isSafeInteger(receivedAmount) || receivedAmount <= 0) {
-    return {
-      state: "no_payment",
-      shouldFulfill: false,
-      requiresIncidentLog: false,
-    };
+    return decision("no_payment", false, false);
   }
+  if (input.expectedAmount === undefined) return decision("unknown", false, true);
 
-  if (input.expectedAmount === undefined) {
-    return { state: "unknown", shouldFulfill: false, requiresIncidentLog: true };
-  }
-  // The payment-link lookup omits currency for VND. Webhooks include it.
   const receivedCurrency = polling && input.data.currency === undefined ? "VND" : input.data.currency;
   if (typeof receivedCurrency !== "string" || !receivedCurrency.trim()) {
-    return { state: "paid_currency_mismatch", shouldFulfill: false, requiresIncidentLog: true };
+    return decision("paid_currency_mismatch", false, true);
   }
 
   const amountMatch = matchPayosAmountAndCurrency({
@@ -371,28 +260,7 @@ export function classifyPayosReconciliation(
     receivedCurrency,
     expectedCurrency: input.expectedCurrency,
   });
-
-  if (amountMatch.kind === "matched") {
-    return {
-      state: "paid_exact",
-      shouldFulfill: true,
-      requiresIncidentLog: false,
-      amountMatch,
-    };
-  }
-  if (amountMatch.kind === "currency_mismatch") {
-    return {
-      state: "paid_currency_mismatch",
-      shouldFulfill: false,
-      requiresIncidentLog: true,
-      amountMatch,
-    };
-  }
-
-  return {
-    state: "paid_amount_mismatch",
-    shouldFulfill: false,
-    requiresIncidentLog: true,
-    amountMatch,
-  };
+  if (amountMatch.kind === "matched") return decision("paid_exact", true, false, amountMatch);
+  if (amountMatch.kind === "currency_mismatch") return decision("paid_currency_mismatch", false, true, amountMatch);
+  return decision("paid_amount_mismatch", false, true, amountMatch);
 }

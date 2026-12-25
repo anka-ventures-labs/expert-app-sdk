@@ -32,10 +32,15 @@ const MAX_CHIPS = 4;
 const MAX_ROWS = 8;
 const CODE = /^[0-9A-HJKMNP-TV-Z]{16}$/;
 const CHIP_ID = /^[A-Za-z0-9_:.~-]{1,64}$/;
+const CTRL_CHARS = /[\u0000-\u001f\u007f]+/g;
+const ACTION_REPLY_RE = /^([^\r\n]+?)[ \u00a0]+(\S{16})$/u;
+const NON_ASCII = /[^\x00-\x7f]/;
+const COMBINING_MARKS = /\p{M}/gu;
+const MULTI_SPACE = /\s+/g;
 
 /** Lengths on the wire are UTF-16 units. Never cut a character in half. */
 function shorten(text: string, limit: number): string {
-  const line = text.replace(/[\u0000-\u001f\u007f]+/g, " ").trim();
+  const line = text.replace(CTRL_CHARS, " ").trim();
   if (line.length <= limit) return line;
   let output = "";
   for (const character of line) {
@@ -59,6 +64,16 @@ function linkOf(chip: AtumActionChipInput): { url: string; atum_route?: { route_
   return { url, ...(atumRouteId === undefined ? {} : { atum_route: { route_id: atumRouteId } }) };
 }
 
+function fold(text: string): string {
+  const base = NON_ASCII.test(text)
+    ? text.normalize("NFD").replace(COMBINING_MARKS, "").replace(/đ/gu, "d").replace(/Đ/gu, "D")
+    : text;
+  return base.replace(MULTI_SPACE, " ").trim().toLowerCase();
+}
+
+const DEFAULT_FOLDED_CONFIRM = fold(DEFAULT_ATUM_ACTION_PHRASES.confirm);
+const DEFAULT_FOLDED_CANCEL = fold(DEFAULT_ATUM_ACTION_PHRASES.cancel);
+
 /**
  * Rows for `reply_markup.inline_keyboard`: confirm and cancel share a row, and
  * every link gets its own. Undefined when there is nothing to show.
@@ -69,8 +84,10 @@ export function toAtumReplyMarkup(
 ): { readonly inline_keyboard: readonly (readonly AtumButton[])[] } | undefined {
   assertSurface(chips, options.commerceFree);
   const phrases = options.phrases ?? DEFAULT_ATUM_ACTION_PHRASES;
-  if (!fold(phrases.confirm) || !fold(phrases.cancel) || fold(phrases.confirm) === fold(phrases.cancel)) {
-    throw new TypeError("Confirmation and cancellation need distinct phrases");
+  if (phrases !== DEFAULT_ATUM_ACTION_PHRASES) {
+    const fc = fold(phrases.confirm);
+    const fx = fold(phrases.cancel);
+    if (!fc || !fx || fc === fx) throw new TypeError("Confirmation and cancellation need distinct phrases");
   }
   const decisions = new Map<string, AtumButton[]>();
   const rows: AtumButton[][] = [];
@@ -134,17 +151,6 @@ export function toAtumChatChips(
   return output;
 }
 
-function fold(text: string): string {
-  return text
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .replace(/đ/gu, "d")
-    .replace(/Đ/gu, "D")
-    .replace(/\s+/gu, " ")
-    .trim()
-    .toLowerCase();
-}
-
 /**
  * Recognise the reply that a confirm or cancel button sends. The whole message
  * must be `<phrase> <16-character code>`; anything else is null. Call it on the
@@ -155,14 +161,16 @@ export function readAtumActionReply(
   phrases: AtumActionPhrases = DEFAULT_ATUM_ACTION_PHRASES,
 ): { readonly decision: "confirm" | "cancel"; readonly code: string } | null {
   if (typeof text !== "string" || text.length > 256) return null;
-  const match = /^([^\r\n]+?)[ \u00a0]+(\S{16})$/u.exec(text.trim());
+  const match = ACTION_REPLY_RE.exec(text.trim());
   if (!match) return null;
-  const code = (match[2] as string).toUpperCase();
+  const code = match[2]!.toUpperCase();
   if (!CODE.test(code)) return null;
-  const phrase = fold(match[1] as string);
-  if (!phrase || fold(phrases.confirm) === fold(phrases.cancel)) return null;
-  for (const decision of ["confirm", "cancel"] as const) {
-    if (phrase === fold(phrases[decision])) return { decision, code };
-  }
+  const phrase = fold(match[1]!);
+  if (!phrase) return null;
+  const confirmFold = phrases === DEFAULT_ATUM_ACTION_PHRASES ? DEFAULT_FOLDED_CONFIRM : fold(phrases.confirm);
+  const cancelFold = phrases === DEFAULT_ATUM_ACTION_PHRASES ? DEFAULT_FOLDED_CANCEL : fold(phrases.cancel);
+  if (confirmFold === cancelFold) return null;
+  if (phrase === confirmFold) return { decision: "confirm", code };
+  if (phrase === cancelFold) return { decision: "cancel", code };
   return null;
 }

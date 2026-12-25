@@ -15,6 +15,7 @@ import {
   loadEd25519KeyRingFromEnv,
   PAIRWISE_SUBJECT_PATTERN,
   parsePreservedJsonFrame,
+  parsePreservedJsonFrameWithText,
   ROUTE_ID_PATTERN,
   verifyEd25519Signature,
   type Ed25519KeyRing,
@@ -51,9 +52,21 @@ export const APP_LAUNCH_MAX_TTL_MS = 60_000;
 export const APP_LAUNCH_ISSUED_AT_SKEW_MS = 120_000;
 export const APP_LAUNCH_MAX_PAYLOAD_BYTES = 4_096;
 
+const LAUNCH_V1_DOMAIN_BYTES = Buffer.from(APP_LAUNCH_V1_SIGNING_DOMAIN, "ascii");
+const LAUNCH_V2_DOMAIN_BYTES = Buffer.from(APP_LAUNCH_V2_SIGNING_DOMAIN, "ascii");
 const LAUNCH_CODE_PATTERN = /^[A-Za-z0-9_-]{43,86}$/u;
 const MAX_LINK_EPOCH = 2_147_483_647;
 const MAX_BOT_USER_ID = 2 ** 52 - 1;
+const WIRE_KEYS = ["profile", "launch_id", "key_id", "signature", "payload_base64url"] as const;
+const LAUNCH_TARGET_KEYS = ["launch_id", "route_id"] as const;
+const V1_PAYLOAD_KEYS = [
+  "profile", "issuer", "audience", "purpose", "operation", "app_id", "app_version_id",
+  "protocol_version", "key_id", "issued_at", "expires_at", "launch", "subject",
+] as const;
+const V2_PAYLOAD_KEYS = [...V1_PAYLOAD_KEYS, "surface", "embed"] as const;
+const HTML_ESCAPE_MAP: Readonly<Record<string, string>> = {
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+};
 
 export type LaunchFailureClass =
   | "launch_disabled"
@@ -69,37 +82,34 @@ export type LaunchFailureClass =
   | "app_version_incompatible"
   | "temporarily_unavailable";
 
-export const LAUNCH_FAILURE_STATUS: Readonly<Record<LaunchFailureClass, number>> =
-  Object.freeze({
-    launch_disabled: 404,
-    launch_not_configured: 503,
-    launch_invalid: 400,
-    launch_replayed: 400,
-    launch_unsupported: 409,
-    launch_route_invalid: 403,
-    not_linked: 409,
-    unlinked: 409,
-    launch_not_authorized: 403,
-    app_credential_invalid: 503,
-    app_version_incompatible: 503,
-    temporarily_unavailable: 503,
-  });
+export const LAUNCH_FAILURE_STATUS: Readonly<Record<LaunchFailureClass, number>> = Object.freeze({
+  launch_disabled: 404,
+  launch_not_configured: 503,
+  launch_invalid: 400,
+  launch_replayed: 400,
+  launch_unsupported: 409,
+  launch_route_invalid: 403,
+  not_linked: 409,
+  unlinked: 409,
+  launch_not_authorized: 403,
+  app_credential_invalid: 503,
+  app_version_incompatible: 503,
+  temporarily_unavailable: 503,
+});
 
-export const LAUNCH_REDIRECT_SECURITY_HEADERS: Readonly<Record<string, string>> =
-  Object.freeze({
-    "cache-control": "no-store",
-    "referrer-policy": "no-referrer",
-    "x-content-type-options": "nosniff",
-    "x-robots-tag": "noindex, nofollow",
-  });
+export const LAUNCH_REDIRECT_SECURITY_HEADERS: Readonly<Record<string, string>> = Object.freeze({
+  "cache-control": "no-store",
+  "referrer-policy": "no-referrer",
+  "x-content-type-options": "nosniff",
+  "x-robots-tag": "noindex, nofollow",
+});
 
-export const LAUNCH_FAILURE_SECURITY_HEADERS: Readonly<Record<string, string>> =
-  Object.freeze({
-    ...LAUNCH_REDIRECT_SECURITY_HEADERS,
-    "x-frame-options": "DENY",
-    "content-security-policy":
-      "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
-  });
+export const LAUNCH_FAILURE_SECURITY_HEADERS: Readonly<Record<string, string>> = Object.freeze({
+  ...LAUNCH_REDIRECT_SECURITY_HEADERS,
+  "x-frame-options": "DENY",
+  "content-security-policy":
+    "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+});
 
 export class LaunchError extends Error {
   readonly failureClass: LaunchFailureClass;
@@ -124,17 +134,8 @@ export interface AppLaunchV1Wire {
 }
 
 export type AppLaunchV1Subject =
-  | {
-      readonly link_state: "linked";
-      readonly pairwise_subject: string;
-      readonly installation_id: string;
-      readonly link_epoch: number;
-    }
-  | {
-      readonly link_state: "shadow";
-      readonly pairwise_subject: string;
-      readonly installation_id: string;
-    };
+  | { readonly link_state: "linked"; readonly pairwise_subject: string; readonly installation_id: string; readonly link_epoch: number }
+  | { readonly link_state: "shadow"; readonly pairwise_subject: string; readonly installation_id: string };
 
 export interface AppLaunchV1Payload {
   readonly profile: typeof APP_LAUNCH_V1_PROFILE;
@@ -148,10 +149,7 @@ export interface AppLaunchV1Payload {
   readonly key_id: string;
   readonly issued_at: string;
   readonly expires_at: string;
-  readonly launch: {
-    readonly launch_id: string;
-    readonly route_id: string;
-  };
+  readonly launch: { readonly launch_id: string; readonly route_id: string };
   readonly subject: AppLaunchV1Subject;
 }
 
@@ -187,10 +185,7 @@ export interface PanelLaunchPayload {
   readonly key_id: string;
   readonly issued_at: string;
   readonly expires_at: string;
-  readonly launch: {
-    readonly launch_id: string;
-    readonly route_id: string;
-  };
+  readonly launch: { readonly launch_id: string; readonly route_id: string };
   readonly surface: "panel";
   readonly embed: PanelLaunchEmbed | null;
   readonly subject: PanelLaunchSubject;
@@ -230,22 +225,20 @@ export interface PanelLaunchExpectations {
   readonly now?: Date | undefined;
 }
 
+function concatSigningInput(domain: Buffer, payloadBytes: Uint8Array | string): Uint8Array {
+  const payload = typeof payloadBytes === "string" ? Buffer.from(payloadBytes, "utf8") : payloadBytes;
+  const out = Buffer.allocUnsafe(domain.byteLength + payload.byteLength);
+  domain.copy(out, 0);
+  out.set(payload, domain.byteLength);
+  return out;
+}
+
 export function appLaunchV1SigningInput(payloadBytes: Uint8Array | string): Uint8Array {
-  const domain = Buffer.from(APP_LAUNCH_V1_SIGNING_DOMAIN, "ascii");
-  const payload =
-    typeof payloadBytes === "string"
-      ? Buffer.from(payloadBytes, "utf8")
-      : Buffer.from(payloadBytes);
-  return Buffer.concat([domain, payload]);
+  return concatSigningInput(LAUNCH_V1_DOMAIN_BYTES, payloadBytes);
 }
 
 export function appLaunchV2SigningInput(payloadBytes: Uint8Array | string): Uint8Array {
-  const domain = Buffer.from(APP_LAUNCH_V2_SIGNING_DOMAIN, "ascii");
-  const payload =
-    typeof payloadBytes === "string"
-      ? Buffer.from(payloadBytes, "utf8")
-      : Buffer.from(payloadBytes);
-  return Buffer.concat([domain, payload]);
+  return concatSigningInput(LAUNCH_V2_DOMAIN_BYTES, payloadBytes);
 }
 
 /**
@@ -268,16 +261,17 @@ export function parseLaunchCode(
   options: { readonly allowRouteParam?: boolean | undefined } = {},
 ): string | null {
   const params = input instanceof URL ? input.searchParams : input;
-  const allowedKeys = options.allowRouteParam
-    ? new Set(["code", "route", "route_id"])
-    : new Set(["code"]);
-  for (const key of params.keys()) {
-    if (!allowedKeys.has(key)) return null;
+  const allowRoute = Boolean(options.allowRouteParam);
+  let code: string | null = null;
+  for (const [key, value] of params.entries()) {
+    if (key === "code") {
+      if (code !== null) return null;
+      code = value;
+    } else if (!allowRoute || (key !== "route" && key !== "route_id")) {
+      return null;
+    }
   }
-  const codes = params.getAll("code");
-  if (codes.length !== 1) return null;
-  const code = codes[0]!;
-  return LAUNCH_CODE_PATTERN.test(code) ? code : null;
+  return code !== null && LAUNCH_CODE_PATTERN.test(code) ? code : null;
 }
 
 /**
@@ -299,62 +293,30 @@ export function bindingRevisionMatches(
   ) {
     return false;
   }
-  if (localRevision === launchRevision) return true;
-  if ((options.allowZeroCompat ?? true) && launchRevision === 0) {
-    return true;
-  }
-  return false;
+  return localRevision === launchRevision || ((options.allowZeroCompat ?? true) && launchRevision === 0);
 }
 
-function normalizeAllowedRoutes(
-  single: string | undefined,
+function isRouteAllowed(
+  routeId: string,
+  requiredRoute: string | undefined,
   allowed: ReadonlySet<string> | readonly string[] | undefined,
-): ReadonlySet<string> | null {
-  if (allowed) {
-    return allowed instanceof Set ? allowed : new Set(allowed);
-  }
-  if (single !== undefined) {
-    return new Set([single]);
-  }
-  return null;
+): boolean {
+  if (requiredRoute !== undefined && routeId !== requiredRoute) return false;
+  if (!allowed) return true;
+  return allowed instanceof Set ? allowed.has(routeId) : (allowed as readonly string[]).includes(routeId);
 }
 
 function verifyCommonWire(
   input: unknown,
   expectedProfile: string,
-  signingDomainFn: (bytes: Uint8Array) => Uint8Array,
+  domain: Buffer,
   publicKeys: Ed25519KeyRing,
   now: Date | undefined,
-): {
-  readonly wire: {
-    readonly profile: string;
-    readonly launch_id: string;
-    readonly key_id: string;
-    readonly signature: string;
-    readonly payload_base64url: string;
-  };
-  readonly payloadBytes: Uint8Array;
-  readonly payloadUtf8: string;
-  readonly payloadSha256: string;
-  readonly rawPayload: Record<string, unknown>;
-} {
-  if (
-    !hasExactKeys(input, [
-      "profile",
-      "launch_id",
-      "key_id",
-      "signature",
-      "payload_base64url",
-    ])
-  ) {
+) {
+  if (!hasExactKeys(input, WIRE_KEYS)) {
     throw new LaunchError("launch_invalid", "Malformed launch wire envelope");
   }
-  const profile = input.profile;
-  const launchId = input.launch_id;
-  const keyId = input.key_id;
-  const signature = input.signature;
-  const payloadBase64url = input.payload_base64url;
-
+  const { profile, launch_id: launchId, key_id: keyId, signature, payload_base64url: payloadBase64url } = input;
   if (
     profile !== expectedProfile ||
     !isUuid(launchId) ||
@@ -369,53 +331,31 @@ function verifyCommonWire(
 
   let payloadBytes: Uint8Array;
   try {
-    payloadBytes = decodeCanonicalBase64url(
-      payloadBase64url,
-      APP_LAUNCH_MAX_PAYLOAD_BYTES,
-    );
+    payloadBytes = decodeCanonicalBase64url(payloadBase64url, APP_LAUNCH_MAX_PAYLOAD_BYTES);
   } catch {
     throw new LaunchError("launch_invalid", "Invalid launch payload base64url");
   }
 
   // Invariant LA-2: verify Ed25519 signature BEFORE scanning/parsing payload JSON.
-  if (
-    !verifyEd25519Signature(
-      signingDomainFn(payloadBytes),
-      signature,
-      keyId,
-      publicKeys,
-      now,
-    )
-  ) {
+  if (!verifyEd25519Signature(concatSigningInput(domain, payloadBytes), signature, keyId, publicKeys, now)) {
     throw new LaunchError("launch_invalid", "Launch Ed25519 signature verification failed");
   }
 
-  let rawPayload: unknown;
+  let parsed: { readonly text: string; readonly value: unknown };
   try {
-    rawPayload = parsePreservedJsonFrame(payloadBytes, APP_LAUNCH_MAX_PAYLOAD_BYTES);
+    parsed = parsePreservedJsonFrameWithText(payloadBytes, APP_LAUNCH_MAX_PAYLOAD_BYTES);
   } catch {
     throw new LaunchError("launch_invalid", "Invalid preserved JSON launch payload");
   }
-
-  if (!isPlainObject(rawPayload)) {
+  if (!isPlainObject(parsed.value)) {
     throw new LaunchError("launch_invalid", "Launch payload must be a JSON object");
   }
 
-  const payloadUtf8 = new TextDecoder("utf-8", { fatal: true }).decode(payloadBytes);
-  const payloadSha256 = createHash("sha256").update(payloadBytes).digest("hex");
-
   return {
-    wire: {
-      profile,
-      launch_id: launchId,
-      key_id: keyId,
-      signature,
-      payload_base64url: payloadBase64url,
-    },
-    payloadBytes,
-    payloadUtf8,
-    payloadSha256,
-    rawPayload,
+    wire: { profile, launch_id: launchId, key_id: keyId, signature, payload_base64url: payloadBase64url },
+    payloadUtf8: parsed.text,
+    payloadSha256: createHash("sha256").update(payloadBytes).digest("hex"),
+    rawPayload: parsed.value,
   };
 }
 
@@ -430,16 +370,11 @@ function validateLaunchClockAndBindings(
     readonly now: Date;
   },
 ): { readonly launch_id: string; readonly route_id: string } {
-  if (
-    !isCanonicalAtumOrigin(expected.issuer) ||
-    !isCanonicalAtumOrigin(expected.audience)
-  ) {
+  if (!isCanonicalAtumOrigin(expected.issuer) || !isCanonicalAtumOrigin(expected.audience)) {
     throw new LaunchError("launch_not_configured", "Expected canonical HTTPS origins");
   }
   const nowMs = expected.now.getTime();
-  if (!Number.isFinite(nowMs)) {
-    throw new LaunchError("launch_invalid", "Invalid verification clock");
-  }
+  if (!Number.isFinite(nowMs)) throw new LaunchError("launch_invalid", "Invalid verification clock");
 
   if (
     p.profile !== wire.profile ||
@@ -447,8 +382,6 @@ function validateLaunchClockAndBindings(
     p.purpose !== "app_launch" ||
     p.operation !== "session.create" ||
     p.protocol_version !== 0 ||
-    !isCanonicalAtumOrigin(p.issuer) ||
-    !isCanonicalAtumOrigin(p.audience) ||
     p.issuer !== expected.issuer ||
     p.audience !== expected.audience ||
     p.app_id !== expected.appId ||
@@ -472,7 +405,7 @@ function validateLaunchClockAndBindings(
 
   const launchObj = p.launch;
   if (
-    !hasExactKeys(launchObj, ["launch_id", "route_id"]) ||
+    !hasExactKeys(launchObj, LAUNCH_TARGET_KEYS) ||
     !isUuid(launchObj.launch_id) ||
     launchObj.launch_id !== wire.launch_id ||
     typeof launchObj.route_id !== "string" ||
@@ -480,13 +413,10 @@ function validateLaunchClockAndBindings(
   ) {
     throw new LaunchError("launch_invalid", "Invalid signed launch target");
   }
-
   return { launch_id: launchObj.launch_id, route_id: launchObj.route_id };
 }
 
-/**
- * Verify a signed `atum.app-launch/1` wire envelope (Ed25519 verify before JSON parse).
- */
+/** Verify a signed `atum.app-launch/1` wire envelope (Ed25519 verify before JSON parse). */
 export function verifyAppLaunchV1Envelope(
   input: unknown,
   expectations: AppLaunchV1Expectations,
@@ -494,32 +424,14 @@ export function verifyAppLaunchV1Envelope(
   const verified = verifyCommonWire(
     input,
     APP_LAUNCH_V1_PROFILE,
-    appLaunchV1SigningInput,
+    LAUNCH_V1_DOMAIN_BYTES,
     expectations.publicKeys,
     expectations.now,
   );
   const p = verified.rawPayload;
-
-  if (
-    !hasExactKeys(p, [
-      "profile",
-      "issuer",
-      "audience",
-      "purpose",
-      "operation",
-      "app_id",
-      "app_version_id",
-      "protocol_version",
-      "key_id",
-      "issued_at",
-      "expires_at",
-      "launch",
-      "subject",
-    ])
-  ) {
+  if (!hasExactKeys(p, V1_PAYLOAD_KEYS)) {
     throw new LaunchError("launch_invalid", "Unexpected app-launch/1 payload keys");
   }
-
   const launchTarget = validateLaunchClockAndBindings(p, verified.wire, {
     issuer: expectations.issuer,
     audience: expectations.audience,
@@ -527,33 +439,17 @@ export function verifyAppLaunchV1Envelope(
     appVersionId: expectations.appVersionId,
     now: expectations.now ?? new Date(),
   });
-
-  const allowedRoutes = normalizeAllowedRoutes(
-    expectations.routeId,
-    expectations.allowedRoutes,
-  );
-  if (
-    (expectations.routeId !== undefined &&
-      launchTarget.route_id !== expectations.routeId) ||
-    (allowedRoutes !== null && !allowedRoutes.has(launchTarget.route_id))
-  ) {
+  if (!isRouteAllowed(launchTarget.route_id, expectations.routeId, expectations.allowedRoutes)) {
     throw new LaunchError("launch_route_invalid", "Launch route is not allowed");
   }
 
   const rawSubject = p.subject;
-  if (!isPlainObject(rawSubject)) {
-    throw new LaunchError("launch_invalid", "Missing app-launch/1 subject");
-  }
+  if (!isPlainObject(rawSubject)) throw new LaunchError("launch_invalid", "Missing app-launch/1 subject");
 
   let subject: AppLaunchV1Subject;
   if (rawSubject.link_state === "linked") {
     if (
-      !hasExactKeys(rawSubject, [
-        "link_state",
-        "pairwise_subject",
-        "installation_id",
-        "link_epoch",
-      ]) ||
+      !hasExactKeys(rawSubject, ["link_state", "pairwise_subject", "installation_id", "link_epoch"]) ||
       typeof rawSubject.pairwise_subject !== "string" ||
       !PAIRWISE_SUBJECT_PATTERN.test(rawSubject.pairwise_subject) ||
       !isUuid(rawSubject.installation_id) ||
@@ -572,11 +468,7 @@ export function verifyAppLaunchV1Envelope(
     };
   } else if (rawSubject.link_state === "shadow") {
     if (
-      !hasExactKeys(rawSubject, [
-        "link_state",
-        "pairwise_subject",
-        "installation_id",
-      ]) ||
+      !hasExactKeys(rawSubject, ["link_state", "pairwise_subject", "installation_id"]) ||
       typeof rawSubject.pairwise_subject !== "string" ||
       !PAIRWISE_SUBJECT_PATTERN.test(rawSubject.pairwise_subject) ||
       !isUuid(rawSubject.installation_id)
@@ -592,34 +484,30 @@ export function verifyAppLaunchV1Envelope(
     throw new LaunchError("launch_invalid", "Unknown app-launch/1 link_state");
   }
 
-  const payload: AppLaunchV1Payload = {
-    profile: APP_LAUNCH_V1_PROFILE,
-    issuer: p.issuer as string,
-    audience: p.audience as string,
-    purpose: "app_launch",
-    operation: "session.create",
-    app_id: p.app_id as string,
-    app_version_id: p.app_version_id as string,
-    protocol_version: 0,
-    key_id: p.key_id as string,
-    issued_at: p.issued_at as string,
-    expires_at: p.expires_at as string,
-    launch: launchTarget,
-    subject,
-  };
-
   return {
     wire: verified.wire as AppLaunchV1Wire,
-    payload,
+    payload: {
+      profile: APP_LAUNCH_V1_PROFILE,
+      issuer: p.issuer as string,
+      audience: p.audience as string,
+      purpose: "app_launch",
+      operation: "session.create",
+      app_id: p.app_id as string,
+      app_version_id: p.app_version_id as string,
+      protocol_version: 0,
+      key_id: p.key_id as string,
+      issued_at: p.issued_at as string,
+      expires_at: p.expires_at as string,
+      launch: launchTarget,
+      subject,
+    },
     payloadUtf8: verified.payloadUtf8,
     payloadSha256: verified.payloadSha256,
     keyId: verified.wire.key_id,
   };
 }
 
-/**
- * Verify a signed `atum.app-launch/2` Panel Launch envelope (Ed25519 verify before JSON parse).
- */
+/** Verify a signed `atum.app-launch/2` Panel Launch envelope (Ed25519 verify before JSON parse). */
 export function verifyPanelLaunchEnvelope(
   input: unknown,
   expectations: PanelLaunchExpectations,
@@ -627,34 +515,14 @@ export function verifyPanelLaunchEnvelope(
   const verified = verifyCommonWire(
     input,
     APP_LAUNCH_V2_PROFILE,
-    appLaunchV2SigningInput,
+    LAUNCH_V2_DOMAIN_BYTES,
     expectations.publicKeys,
     expectations.now,
   );
   const p = verified.rawPayload;
-
-  if (
-    !hasExactKeys(p, [
-      "profile",
-      "issuer",
-      "audience",
-      "purpose",
-      "operation",
-      "app_id",
-      "app_version_id",
-      "protocol_version",
-      "key_id",
-      "issued_at",
-      "expires_at",
-      "launch",
-      "subject",
-      "surface",
-      "embed",
-    ])
-  ) {
+  if (!hasExactKeys(p, V2_PAYLOAD_KEYS)) {
     throw new LaunchError("launch_invalid", "Unexpected app-launch/2 payload keys");
   }
-
   const launchTarget = validateLaunchClockAndBindings(p, verified.wire, {
     issuer: expectations.issuer,
     audience: expectations.audience,
@@ -662,18 +530,11 @@ export function verifyPanelLaunchEnvelope(
     appVersionId: expectations.appVersionId,
     now: expectations.now ?? new Date(),
   });
-
-  if (p.surface !== "panel") {
-    throw new LaunchError("launch_invalid", "Expected panel surface");
-  }
+  if (p.surface !== "panel") throw new LaunchError("launch_invalid", "Expected panel surface");
 
   let embed: PanelLaunchEmbed | null = null;
   if (p.embed !== null) {
-    if (
-      !hasExactKeys(p.embed, ["profile", "chrome"]) ||
-      p.embed.profile !== "atum.panel/1" ||
-      p.embed.chrome !== "host"
-    ) {
+    if (!hasExactKeys(p.embed, ["profile", "chrome"]) || p.embed.profile !== "atum.panel/1" || p.embed.chrome !== "host") {
       throw new LaunchError("launch_invalid", "Invalid panel embed descriptor");
     }
     embed = { profile: "atum.panel/1", chrome: "host" };
@@ -695,42 +556,34 @@ export function verifyPanelLaunchEnvelope(
   ) {
     throw new LaunchError("launch_invalid", "Invalid bot_api panel launch subject");
   }
-
-  const allowedRoutes = normalizeAllowedRoutes(undefined, expectations.allowedRoutes);
-  if (
-    (expectations.requestedRouteId !== undefined &&
-      launchTarget.route_id !== expectations.requestedRouteId) ||
-    (allowedRoutes !== null && !allowedRoutes.has(launchTarget.route_id))
-  ) {
+  if (!isRouteAllowed(launchTarget.route_id, expectations.requestedRouteId, expectations.allowedRoutes)) {
     throw new LaunchError("launch_route_invalid", "Panel launch route is not allowed");
   }
 
-  const payload: PanelLaunchPayload = {
-    profile: APP_LAUNCH_V2_PROFILE,
-    issuer: p.issuer as string,
-    audience: p.audience as string,
-    purpose: "app_launch",
-    operation: "session.create",
-    app_id: p.app_id as string,
-    app_version_id: p.app_version_id as string,
-    protocol_version: 0,
-    key_id: p.key_id as string,
-    issued_at: p.issued_at as string,
-    expires_at: p.expires_at as string,
-    launch: launchTarget,
-    surface: "panel",
-    embed,
-    subject: {
-      kind: "bot_api",
-      bot_id: rawSubject.bot_id,
-      user_id: rawSubject.user_id,
-      binding_revision: rawSubject.binding_revision,
-    },
-  };
-
   return {
     wire: verified.wire as AtumLaunchV2Wire,
-    payload,
+    payload: {
+      profile: APP_LAUNCH_V2_PROFILE,
+      issuer: p.issuer as string,
+      audience: p.audience as string,
+      purpose: "app_launch",
+      operation: "session.create",
+      app_id: p.app_id as string,
+      app_version_id: p.app_version_id as string,
+      protocol_version: 0,
+      key_id: p.key_id as string,
+      issued_at: p.issued_at as string,
+      expires_at: p.expires_at as string,
+      launch: launchTarget,
+      surface: "panel",
+      embed,
+      subject: {
+        kind: "bot_api",
+        bot_id: rawSubject.bot_id,
+        user_id: rawSubject.user_id,
+        binding_revision: rawSubject.binding_revision,
+      },
+    },
     payloadUtf8: verified.payloadUtf8,
     payloadSha256: verified.payloadSha256,
     keyId: verified.wire.key_id,
@@ -738,26 +591,12 @@ export function verifyPanelLaunchEnvelope(
 }
 
 export type PanelBindingResolution<TAccount = unknown> =
-  | {
-      readonly ok: true;
-      readonly accountId: string;
-      readonly bindingRevision: number;
-      readonly account?: TAccount | undefined;
-    }
-  | {
-      readonly ok: false;
-      readonly failureClass: "not_linked" | "unlinked";
-    };
+  | { readonly ok: true; readonly accountId: string; readonly bindingRevision: number; readonly account?: TAccount | undefined }
+  | { readonly ok: false; readonly failureClass: "not_linked" | "unlinked" };
 
 export type PanelSessionReservation<TSession = unknown> =
-  | {
-      readonly outcome: "reserved";
-      readonly sessionId: string;
-      readonly session?: TSession | undefined;
-    }
-  | {
-      readonly outcome: "replayed";
-    };
+  | { readonly outcome: "reserved"; readonly sessionId: string; readonly session?: TSession | undefined }
+  | { readonly outcome: "replayed" };
 
 export interface PanelLaunchBotClient {
   redeemLaunch: ReturnType<typeof createAtumBotClient>["redeemLaunch"];
@@ -772,10 +611,8 @@ export interface RedeemAndAuthorizePanelLaunchOptions<TAccount = unknown, TSessi
   readonly appVersionId: string;
   readonly botId: string;
   readonly publicKeys: Ed25519KeyRing;
-  /** Either provide an existing `createAtumBotClient` instance or `botToken` (+ optional `apiBase`). */
   readonly botClient?: PanelLaunchBotClient | undefined;
   readonly botToken?: string | undefined;
-  /** Canonical HTTPS Bot API origin. Defaults to https://api.atumplatform.com. */
   readonly apiBase?: string | undefined;
   readonly fetch?: typeof fetch | undefined;
   readonly requestedRouteId?: string | undefined;
@@ -785,11 +622,6 @@ export interface RedeemAndAuthorizePanelLaunchOptions<TAccount = unknown, TSessi
   readonly deadlineMs?: number | undefined;
   readonly now?: (() => Date) | undefined;
   readonly sleep?: ((ms: number) => Promise<void>) | undefined;
-  /**
-   * Look up and validate the local bot binding for `subject.user_id` and
-   * `subject.binding_revision` (note: `bindingRevision === 0` is compatible with
-   * initial pre-report bindings; use `bindingRevisionMatches`).
-   */
   readonly resolveBinding: (context: {
     readonly userId: number;
     readonly bindingRevision: number;
@@ -798,10 +630,6 @@ export interface RedeemAndAuthorizePanelLaunchOptions<TAccount = unknown, TSessi
     readonly routeId: string;
     readonly payload: PanelLaunchPayload;
   }) => Promise<PanelBindingResolution<TAccount>>;
-  /**
-   * Atomically record replay protection for `launchId` / `code` and reserve a
-   * non-usable provisional session BEFORE calling `authorizeLaunch`.
-   */
   readonly reserveSession: (context: {
     readonly launchId: string;
     readonly code: string;
@@ -811,10 +639,6 @@ export interface RedeemAndAuthorizePanelLaunchOptions<TAccount = unknown, TSessi
     readonly verified: VerifiedPanelLaunch;
     readonly account?: TAccount | undefined;
   }) => Promise<PanelSessionReservation<TSession>>;
-  /**
-   * Activate the provisional session AFTER `authorizeLaunch` returns `true`.
-   * Must return `false` if the binding or session was revoked concurrently.
-   */
   readonly activateSession: (context: {
     readonly launchId: string;
     readonly sessionId: string;
@@ -823,10 +647,6 @@ export interface RedeemAndAuthorizePanelLaunchOptions<TAccount = unknown, TSessi
     readonly verified: VerifiedPanelLaunch;
     readonly session?: TSession | undefined;
   }) => Promise<boolean>;
-  /**
-   * Revoke the provisional session whenever `authorizeLaunch` returns `false`,
-   * fails, or `activateSession` refuses activation.
-   */
   readonly revokeSession: (context: {
     readonly launchId: string;
     readonly sessionId: string;
@@ -854,6 +674,20 @@ export type RedeemAndAuthorizePanelLaunchResult<TAccount = unknown, TSession = u
       readonly detail?: string | undefined;
     };
 
+function failLaunch(
+  failureClass: LaunchFailureClass,
+  retryable = false,
+  detail?: string,
+): { readonly ok: false; readonly failureClass: LaunchFailureClass; readonly status: number; readonly retryable: boolean; readonly detail?: string | undefined } {
+  return {
+    ok: false,
+    failureClass,
+    status: LAUNCH_FAILURE_STATUS[failureClass],
+    retryable,
+    ...(detail === undefined ? {} : { detail }),
+  };
+}
+
 /**
  * Full 6-step Panel Launch v2 orchestration:
  *   1. `POST /bot<token>/redeemLaunch` (with bounded 503 pending retries)
@@ -866,15 +700,7 @@ export type RedeemAndAuthorizePanelLaunchResult<TAccount = unknown, TSession = u
 export async function redeemAndAuthorizePanelLaunch<TAccount = unknown, TSession = unknown>(
   options: RedeemAndAuthorizePanelLaunchOptions<TAccount, TSession>,
 ): Promise<RedeemAndAuthorizePanelLaunchResult<TAccount, TSession>> {
-  if (!LAUNCH_CODE_PATTERN.test(options.code)) {
-    return {
-      ok: false,
-      failureClass: "launch_invalid",
-      status: LAUNCH_FAILURE_STATUS.launch_invalid,
-      retryable: false,
-      detail: "Malformed launch code",
-    };
-  }
+  if (!LAUNCH_CODE_PATTERN.test(options.code)) return failLaunch("launch_invalid", false, "Malformed launch code");
   if (
     !isCanonicalAtumOrigin(options.issuer) ||
     !isCanonicalAtumOrigin(options.audience) ||
@@ -883,13 +709,7 @@ export async function redeemAndAuthorizePanelLaunch<TAccount = unknown, TSession
     !isUuid(options.botId) ||
     options.publicKeys.size === 0
   ) {
-    return {
-      ok: false,
-      failureClass: "launch_not_configured",
-      status: LAUNCH_FAILURE_STATUS.launch_not_configured,
-      retryable: false,
-      detail: "Incomplete panel launch configuration",
-    };
+    return failLaunch("launch_not_configured", false, "Incomplete panel launch configuration");
   }
 
   let client: PanelLaunchBotClient;
@@ -897,13 +717,7 @@ export async function redeemAndAuthorizePanelLaunch<TAccount = unknown, TSession
     client = options.botClient;
   } else if (options.botToken) {
     if (options.apiBase !== undefined && !isCanonicalAtumOrigin(options.apiBase)) {
-      return {
-        ok: false,
-        failureClass: "launch_not_configured",
-        status: LAUNCH_FAILURE_STATUS.launch_not_configured,
-        retryable: false,
-        detail: "Invalid Bot API origin",
-      };
+      return failLaunch("launch_not_configured", false, "Invalid Bot API origin");
     }
     client = createAtumBotClient({
       token: options.botToken,
@@ -911,19 +725,11 @@ export async function redeemAndAuthorizePanelLaunch<TAccount = unknown, TSession
       ...(options.fetch ? { fetch: options.fetch } : {}),
     });
   } else {
-    return {
-      ok: false,
-      failureClass: "launch_not_configured",
-      status: LAUNCH_FAILURE_STATUS.launch_not_configured,
-      retryable: false,
-      detail: "Missing botClient or botToken",
-    };
+    return failLaunch("launch_not_configured", false, "Missing botClient or botToken");
   }
 
   const nowFn = options.now ?? (() => new Date());
-  const sleep =
-    options.sleep ??
-    ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const maxAttempts = Math.max(1, Math.min(6, options.maxAttempts ?? 4));
   const deadline = nowFn().getTime() + (options.deadlineMs ?? 10_000);
   const idempotencyKey = options.idempotencyKey ?? randomUUID();
@@ -932,7 +738,6 @@ export async function redeemAndAuthorizePanelLaunch<TAccount = unknown, TSession
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     const remaining = deadline - nowFn().getTime();
     if (remaining <= 0) break;
-
     let redeemed: Awaited<ReturnType<PanelLaunchBotClient["redeemLaunch"]>>;
     try {
       redeemed = await client.redeemLaunch(
@@ -941,34 +746,19 @@ export async function redeemAndAuthorizePanelLaunch<TAccount = unknown, TSession
           idempotency_key: idempotencyKey,
           app_version_id: options.appVersionId,
           audience: options.audience,
-          ...(options.requestedRouteId !== undefined
-            ? { route_id: options.requestedRouteId }
-            : {}),
+          ...(options.requestedRouteId !== undefined ? { route_id: options.requestedRouteId } : {}),
         },
         { timeoutMs: Math.min(5_000, remaining) },
       );
     } catch {
-      return {
-        ok: false,
-        failureClass: "temporarily_unavailable",
-        status: LAUNCH_FAILURE_STATUS.temporarily_unavailable,
-        retryable: true,
-      };
+      return failLaunch("temporarily_unavailable", true);
     }
 
     if (redeemed.status === "accepted") {
-      if (redeemed.value.outcome === "invalid") {
-        return {
-          ok: false,
-          failureClass: "launch_invalid",
-          status: LAUNCH_FAILURE_STATUS.launch_invalid,
-          retryable: false,
-        };
-      }
+      if (redeemed.value.outcome === "invalid") return failLaunch("launch_invalid");
       wire = redeemed.value.wire;
       break;
     }
-
     if (redeemed.status === "pending" && redeemed.code === 503) {
       if (attempt < maxAttempts) {
         const waitMs = Math.min(
@@ -980,39 +770,14 @@ export async function redeemAndAuthorizePanelLaunch<TAccount = unknown, TSession
           continue;
         }
       }
-      return {
-        ok: false,
-        failureClass: "temporarily_unavailable",
-        status: LAUNCH_FAILURE_STATUS.temporarily_unavailable,
-        retryable: true,
-      };
+      return failLaunch("temporarily_unavailable", true);
     }
-
     if (redeemed.status === "rejected" && redeemed.code === 401) {
-      return {
-        ok: false,
-        failureClass: "app_credential_invalid",
-        status: LAUNCH_FAILURE_STATUS.app_credential_invalid,
-        retryable: true,
-      };
+      return failLaunch("app_credential_invalid", true);
     }
-
-    return {
-      ok: false,
-      failureClass: "temporarily_unavailable",
-      status: LAUNCH_FAILURE_STATUS.temporarily_unavailable,
-      retryable: true,
-    };
+    return failLaunch("temporarily_unavailable", true);
   }
-
-  if (!wire) {
-    return {
-      ok: false,
-      failureClass: "temporarily_unavailable",
-      status: LAUNCH_FAILURE_STATUS.temporarily_unavailable,
-      retryable: true,
-    };
-  }
+  if (!wire) return failLaunch("temporarily_unavailable", true);
 
   let verified: VerifiedPanelLaunch;
   try {
@@ -1028,19 +793,11 @@ export async function redeemAndAuthorizePanelLaunch<TAccount = unknown, TSession
       now: nowFn(),
     });
   } catch (error) {
-    const failureClass =
-      error instanceof LaunchError ? error.failureClass : "launch_invalid";
-    return {
-      ok: false,
-      failureClass,
-      status: LAUNCH_FAILURE_STATUS[failureClass],
-      retryable: false,
-      detail: error instanceof Error ? error.message : undefined,
-    };
+    const failureClass = error instanceof LaunchError ? error.failureClass : "launch_invalid";
+    return failLaunch(failureClass, false, error instanceof Error ? error.message : undefined);
   }
 
   const { launch, subject } = verified.payload;
-
   const binding = await options.resolveBinding({
     userId: subject.user_id,
     bindingRevision: subject.binding_revision,
@@ -1049,24 +806,8 @@ export async function redeemAndAuthorizePanelLaunch<TAccount = unknown, TSession
     routeId: launch.route_id,
     payload: verified.payload,
   });
-
-  if (!binding.ok) {
-    return {
-      ok: false,
-      failureClass: binding.failureClass,
-      status: LAUNCH_FAILURE_STATUS[binding.failureClass],
-      retryable: false,
-    };
-  }
-
-  if (!bindingRevisionMatches(binding.bindingRevision, subject.binding_revision)) {
-    return {
-      ok: false,
-      failureClass: "unlinked",
-      status: LAUNCH_FAILURE_STATUS.unlinked,
-      retryable: false,
-    };
-  }
+  if (!binding.ok) return failLaunch(binding.failureClass);
+  if (!bindingRevisionMatches(binding.bindingRevision, subject.binding_revision)) return failLaunch("unlinked");
 
   const reservation = await options.reserveSession({
     launchId: launch.launch_id,
@@ -1077,15 +818,7 @@ export async function redeemAndAuthorizePanelLaunch<TAccount = unknown, TSession
     verified,
     ...(binding.account !== undefined ? { account: binding.account } : {}),
   });
-
-  if (reservation.outcome === "replayed") {
-    return {
-      ok: false,
-      failureClass: "launch_replayed",
-      status: LAUNCH_FAILURE_STATUS.launch_replayed,
-      retryable: false,
-    };
-  }
+  if (reservation.outcome === "replayed") return failLaunch("launch_replayed");
 
   let authorized = false;
   let authorizeFailed = false;
@@ -1094,10 +827,8 @@ export async function redeemAndAuthorizePanelLaunch<TAccount = unknown, TSession
     authorized = authRes.status === "accepted" && authRes.value === true;
     authorizeFailed = authRes.status !== "accepted";
   } catch {
-    authorized = false;
     authorizeFailed = true;
   }
-
   if (!authorized) {
     await options.revokeSession({
       launchId: launch.launch_id,
@@ -1105,15 +836,7 @@ export async function redeemAndAuthorizePanelLaunch<TAccount = unknown, TSession
       accountId: binding.accountId,
       reason: authorizeFailed ? "authorize_failed" : "authorize_refused",
     });
-    const failureClass: LaunchFailureClass = authorizeFailed
-      ? "temporarily_unavailable"
-      : "launch_not_authorized";
-    return {
-      ok: false,
-      failureClass,
-      status: LAUNCH_FAILURE_STATUS[failureClass],
-      retryable: authorizeFailed,
-    };
+    return failLaunch(authorizeFailed ? "temporarily_unavailable" : "launch_not_authorized", authorizeFailed);
   }
 
   let activated = false;
@@ -1129,7 +852,6 @@ export async function redeemAndAuthorizePanelLaunch<TAccount = unknown, TSession
   } catch {
     activated = false;
   }
-
   if (!activated) {
     await options.revokeSession({
       launchId: launch.launch_id,
@@ -1137,12 +859,7 @@ export async function redeemAndAuthorizePanelLaunch<TAccount = unknown, TSession
       accountId: binding.accountId,
       reason: "activate_failed",
     });
-    return {
-      ok: false,
-      failureClass: "unlinked",
-      status: LAUNCH_FAILURE_STATUS.unlinked,
-      retryable: false,
-    };
+    return failLaunch("unlinked");
   }
 
   return {
@@ -1158,71 +875,60 @@ export async function redeemAndAuthorizePanelLaunch<TAccount = unknown, TSession
 }
 
 function escapeLaunchHtml(value: string): string {
-  return value.replace(
-    /[&<>"']/g,
-    (ch) =>
-      ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#39;",
-      })[ch] ?? ch,
-  );
+  return value.replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch] ?? ch);
 }
 
-const DEFAULT_FAILURE_COPY: Readonly<
-  Record<LaunchFailureClass, { readonly title: string; readonly body: string }>
-> = Object.freeze({
-  launch_disabled: {
-    title: "Launch unavailable",
-    body: "Direct launch from Atum is currently disabled. Please return to Atum and try again later.",
-  },
-  launch_not_configured: {
-    title: "Service not configured",
-    body: "The Atum launch connection is not configured yet. Please try again later.",
-  },
-  launch_invalid: {
-    title: "Invalid or expired launch link",
-    body: "This launch link is invalid or has expired. Return to Atum and open the app again.",
-  },
-  launch_replayed: {
-    title: "Launch link already used",
-    body: "Each launch link can only be used once. Return to Atum to start a new session.",
-  },
-  launch_unsupported: {
-    title: "Account linking required",
-    body: "Link your account inside Atum before opening this surface.",
-  },
-  launch_route_invalid: {
-    title: "Unsupported destination",
-    body: "The requested destination is not available for this launch.",
-  },
-  not_linked: {
-    title: "Account not linked",
-    body: "Your Atum account is not linked yet. Connect your account in Atum and reopen this page.",
-  },
-  unlinked: {
-    title: "Account link changed",
-    body: "Your account link was updated or disconnected. Reconnect in Atum to continue.",
-  },
-  launch_not_authorized: {
-    title: "Session could not be authorized",
-    body: "Atum did not confirm this launch session. Return to Atum and open the app again.",
-  },
-  app_credential_invalid: {
-    title: "Connection interrupted",
-    body: "The app could not verify its platform credential right now. Please try again shortly.",
-  },
-  app_version_incompatible: {
-    title: "App update in progress",
-    body: "This app version is being updated. Please return to Atum and try again shortly.",
-  },
-  temporarily_unavailable: {
-    title: "Temporarily unavailable",
-    body: "The service is temporarily unavailable. Return to Atum and try again shortly.",
-  },
-});
+const DEFAULT_FAILURE_COPY: Readonly<Record<LaunchFailureClass, { readonly title: string; readonly body: string }>> =
+  Object.freeze({
+    launch_disabled: {
+      title: "Launch unavailable",
+      body: "Direct launch from Atum is currently disabled. Please return to Atum and try again later.",
+    },
+    launch_not_configured: {
+      title: "Service not configured",
+      body: "The Atum launch connection is not configured yet. Please try again later.",
+    },
+    launch_invalid: {
+      title: "Invalid or expired launch link",
+      body: "This launch link is invalid or has expired. Return to Atum and open the app again.",
+    },
+    launch_replayed: {
+      title: "Launch link already used",
+      body: "Each launch link can only be used once. Return to Atum to start a new session.",
+    },
+    launch_unsupported: {
+      title: "Account linking required",
+      body: "Link your account inside Atum before opening this surface.",
+    },
+    launch_route_invalid: {
+      title: "Unsupported destination",
+      body: "The requested destination is not available for this launch.",
+    },
+    not_linked: {
+      title: "Account not linked",
+      body: "Your Atum account is not linked yet. Connect your account in Atum and reopen this page.",
+    },
+    unlinked: {
+      title: "Account link changed",
+      body: "Your account link was updated or disconnected. Reconnect in Atum to continue.",
+    },
+    launch_not_authorized: {
+      title: "Session could not be authorized",
+      body: "Atum did not confirm this launch session. Return to Atum and open the app again.",
+    },
+    app_credential_invalid: {
+      title: "Connection interrupted",
+      body: "The app could not verify its platform credential right now. Please try again shortly.",
+    },
+    app_version_incompatible: {
+      title: "App update in progress",
+      body: "This app version is being updated. Please return to Atum and try again shortly.",
+    },
+    temporarily_unavailable: {
+      title: "Temporarily unavailable",
+      body: "The service is temporarily unavailable. Return to Atum and try again shortly.",
+    },
+  });
 
 export interface BuildLaunchFailureHtmlOptions {
   readonly appName?: string | undefined;
@@ -1238,26 +944,17 @@ export interface BuildLaunchFailureHtmlOptions {
 export function buildLaunchFailureHtml(
   failureClass: LaunchFailureClass,
   options: BuildLaunchFailureHtmlOptions = {},
-): {
-  readonly status: number;
-  readonly headers: Record<string, string>;
-  readonly html: string;
-} {
+): { readonly status: number; readonly headers: Record<string, string>; readonly html: string } {
   const defaults = DEFAULT_FAILURE_COPY[failureClass];
-  const appName = options.appName ?? "App";
-  const lang = options.lang ?? "en";
-  const title = options.title ?? defaults.title;
-  const body = options.body ?? defaults.body;
-
   const html = `<!doctype html>
-<html lang="${escapeLaunchHtml(lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeLaunchHtml(appName)}</title>
+<html lang="${escapeLaunchHtml(options.lang ?? "en")}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeLaunchHtml(options.appName ?? "App")}</title>
 <style>
   body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#f7f5f0;color:#1b1a17;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}
   main{max-width:520px;margin:24px;padding:32px;border:1px solid rgba(27,26,23,.12);border-radius:16px;background:#fff}
   h1{margin:0 0 12px;font-size:20px;font-weight:600}
   p{margin:0;font-size:15px;line-height:1.6;color:#57534e}
 </style></head>
-<body><main data-atum-launch-error="${escapeLaunchHtml(failureClass)}"><h1>${escapeLaunchHtml(title)}</h1><p>${escapeLaunchHtml(body)}</p></main></body></html>`;
+<body><main data-atum-launch-error="${escapeLaunchHtml(failureClass)}"><h1>${escapeLaunchHtml(options.title ?? defaults.title)}</h1><p>${escapeLaunchHtml(options.body ?? defaults.body)}</p></main></body></html>`;
 
   return {
     status: LAUNCH_FAILURE_STATUS[failureClass],
@@ -1275,8 +972,5 @@ export function buildLaunchFailureResponse(
   options: BuildLaunchFailureHtmlOptions = {},
 ): Response {
   const rendered = buildLaunchFailureHtml(failureClass, options);
-  return new Response(rendered.html, {
-    status: rendered.status,
-    headers: rendered.headers,
-  });
+  return new Response(rendered.html, { status: rendered.status, headers: rendered.headers });
 }

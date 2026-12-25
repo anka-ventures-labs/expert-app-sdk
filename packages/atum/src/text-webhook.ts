@@ -11,9 +11,15 @@ export interface AtumPrivateText {
   readonly panelContext?: AtumPanelContext;
 }
 
+const SECRET_INVALID = /[^A-Za-z0-9_-]/u;
+const UTF8_ENCODER = new TextEncoder();
+const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
+const EMPTY_RECORD: Record<string, unknown> = Object.freeze({});
+
 function object(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown> : {};
+    ? (value as Record<string, unknown>)
+    : EMPTY_RECORD;
 }
 
 function positiveId(value: unknown): value is number {
@@ -26,14 +32,21 @@ export function createAtumTextWebhook(options: {
   /** Resolve only after durable admission or confirmation of an existing update. */
   admit: (message: AtumPrivateText) => Promise<void>;
 }): (request: Request) => Promise<Response> {
-  if (typeof options.secret !== "string" || options.secret.length < 1 || options.secret.length > 256
-      || /[^A-Za-z0-9_-]/u.test(options.secret)) throw new TypeError("Invalid webhook secret");
-  const encoder = new TextEncoder();
-  const expected = encoder.encode(options.secret);
+  if (
+    typeof options.secret !== "string" ||
+    options.secret.length < 1 ||
+    options.secret.length > 256 ||
+    SECRET_INVALID.test(options.secret)
+  ) {
+    throw new TypeError("Invalid webhook secret");
+  }
+  const expected = UTF8_ENCODER.encode(options.secret);
 
   return async (request) => {
     if (request.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
-    const supplied = encoder.encode(request.headers.get("x-telegram-bot-api-secret-token") ?? "");
+    const header = request.headers.get("x-telegram-bot-api-secret-token");
+    if (header === null || header.length !== expected.length) return new Response(null, { status: 401 });
+    const supplied = UTF8_ENCODER.encode(header);
     if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) {
       return new Response(null, { status: 401 });
     }
@@ -41,7 +54,7 @@ export function createAtumTextWebhook(options: {
     try {
       const body = await readBoundedBody(request, 64 * 1024);
       if (!body) return new Response(null, { status: 413 });
-      update = object(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)));
+      update = object(JSON.parse(UTF8_DECODER.decode(body)));
     } catch {
       return new Response(null, { status: 400 });
     }
@@ -53,16 +66,27 @@ export function createAtumTextWebhook(options: {
     if (chat.type !== "private" || sender.is_bot !== false || typeof message.text !== "string") {
       return new Response(null, { status: 204 });
     }
-    if (!positiveId(chat.id) || chat.id >= 2 ** 52 || sender.id !== chat.id
-        || !positiveId(message.message_id) || message.text.length === 0 || message.text.length > 4096
-        || message.photo !== undefined || update.chip_dismiss !== undefined || update.chip_refresh !== undefined) {
+    if (
+      !positiveId(chat.id) ||
+      chat.id >= 2 ** 52 ||
+      sender.id !== chat.id ||
+      !positiveId(message.message_id) ||
+      message.text.length === 0 ||
+      message.text.length > 4096 ||
+      message.photo !== undefined ||
+      update.chip_dismiss !== undefined ||
+      update.chip_refresh !== undefined
+    ) {
       return new Response(null, { status: 400 });
     }
 
     const panelContext = readAtumPanelContext(update);
     try {
       await options.admit({
-        updateId: update.update_id, chatId: chat.id, messageId: message.message_id, text: message.text,
+        updateId: update.update_id,
+        chatId: chat.id,
+        messageId: message.message_id,
+        text: message.text,
         ...(panelContext === null ? {} : { panelContext }),
       });
     } catch {

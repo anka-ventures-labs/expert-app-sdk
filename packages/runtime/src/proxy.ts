@@ -8,6 +8,8 @@ const IPV4_PATTERN =
   /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
 const IPV6_PATTERN = /^[0-9a-fA-F:]{2,45}$/;
 const COOKIE_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
+const FAST_HTTPS_ORIGIN =
+  /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?(?::([1-9][0-9]{0,4}))?$/;
 
 /**
  * Exact HTTPS origin validator: rejects non-HTTPS, credentials, non-root paths,
@@ -18,20 +20,23 @@ export function exactHttpsOrigin(
 ): string | null {
   const trimmed = value?.trim();
   if (!trimmed) return null;
+  const fast = FAST_HTTPS_ORIGIN.exec(trimmed);
+  if (fast && !trimmed.includes("xn--")) {
+    if (fast[1] === undefined) return trimmed;
+    const port = Number(fast[1]);
+    return port >= 1 && port <= 65_535 && port !== 443 ? trimmed : null;
+  }
   try {
     const url = new URL(trimmed);
-    if (
-      url.protocol !== "https:" ||
-      url.username !== "" ||
-      url.password !== "" ||
-      url.pathname !== "/" ||
-      url.search !== "" ||
-      url.hash !== "" ||
-      trimmed !== url.origin
-    ) {
-      return null;
-    }
-    return url.origin;
+    return url.protocol === "https:" &&
+      url.username === "" &&
+      url.password === "" &&
+      url.pathname === "/" &&
+      url.search === "" &&
+      url.hash === "" &&
+      trimmed === url.origin
+      ? url.origin
+      : null;
   } catch {
     return null;
   }

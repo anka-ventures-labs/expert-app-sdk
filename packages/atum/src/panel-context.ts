@@ -27,47 +27,55 @@ const MIN_INTERVAL_MS = 250;
 const HELLO_INTERVAL_MS = 1_000;
 
 const PATH = /^\/(?:[A-Za-z0-9._~-]{1,64}(?:\/[A-Za-z0-9._~-]{1,64}){0,7})?$/u;
+const DOT_SEGMENT = /(?:^|\/)\.\.?(?:\/|$)/;
 const ENTITY_KIND = /^[a-z][a-z0-9_]{0,31}$/u;
 const ENTITY_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/u;
+const ASCII_LABEL = /^[\x20-\x7e]{1,48}$/;
+const ASCII_LABEL_FORBIDDEN = /[<>]|:\/\/|[A-Za-z0-9_-]{32}/;
 const LABEL_FORBIDDEN = /[\p{Cc}\p{Cf}\p{Cs}\u2028\u2029<>]|:\/\/|[A-Za-z0-9_-]{32}/u;
 const CONTEXT_NONCE = /^[A-Za-z0-9_-]{16,128}$/u;
+const NON_ASCII = /[^\x00-\x7f]/;
+const UTF8_ENCODER = new TextEncoder();
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const fitsUtf8 = (text: string): boolean =>
+  text.length <= MAX_BYTES && (!NON_ASCII.test(text) || UTF8_ENCODER.encode(text).byteLength <= MAX_BYTES);
 
 /** Pathname only: no query, fragment, percent-encoding or dot segment. */
 export function isAtumPanelPath(value: unknown): value is string {
-  return (
-    typeof value === "string" &&
-    value.length <= 160 &&
-    PATH.test(value) &&
-    !value.split("/").some((segment) => segment === "." || segment === "..")
-  );
+  return typeof value === "string" && value.length <= 160 && PATH.test(value) && !DOT_SEGMENT.test(value);
 }
 
 /** A clean copy of a valid entity, or null. An unknown key makes it invalid. */
 export function parseAtumPanelEntity(value: unknown): AtumPanelEntity | null {
   if (!isRecord(value) || !Object.hasOwn(value, "kind") || !Object.hasOwn(value, "id")) return null;
+  for (const key of Reflect.ownKeys(value)) if (key !== "kind" && key !== "id" && key !== "label") return null;
   const { kind, id, label } = value;
-  if (Reflect.ownKeys(value).some((key) => key !== "kind" && key !== "id" && key !== "label")) return null;
-  if (typeof kind !== "string" || !ENTITY_KIND.test(kind)) return null;
-  if (typeof id !== "string" || !ENTITY_ID.test(id)) return null;
+  if (typeof kind !== "string" || !ENTITY_KIND.test(kind) || typeof id !== "string" || !ENTITY_ID.test(id)) return null;
   if (!("label" in value)) return { kind, id };
-  if (typeof label !== "string" || label.length > 96) return null;
-  const length = [...label].length;
-  return length >= 1 && length <= 48 && label.normalize("NFC") === label && !LABEL_FORBIDDEN.test(label)
+  if (typeof label !== "string" || label.length === 0 || label.length > 96) return null;
+  if (ASCII_LABEL.test(label)) return ASCII_LABEL_FORBIDDEN.test(label) ? null : { kind, id, label };
+  let codePoints = label.length;
+  for (let i = 0; i < label.length; i += 1) {
+    const u = label.charCodeAt(i);
+    if (u >= 0xd800 && u <= 0xdbff && label.charCodeAt(i + 1) >= 0xdc00 && label.charCodeAt(i + 1) <= 0xdfff) {
+      codePoints -= 1;
+      i += 1;
+    }
+  }
+  return codePoints >= 1 && codePoints <= 48 && label.normalize("NFC") === label && !LABEL_FORBIDDEN.test(label)
     ? { kind, id, label }
     : null;
 }
 
 /** Whether a value fits the wire's size limit as compact UTF-8 JSON. */
 export function fitsAtumPanelContext(value: unknown): boolean {
-  return new TextEncoder().encode(JSON.stringify(value)).byteLength <= MAX_BYTES;
+  return fitsUtf8(JSON.stringify(value));
 }
 
 interface Focus {
-  /** The page this focus belongs to. It is never sent for any other path. */
   readonly path: string;
   readonly entity?: AtumPanelEntity;
 }
@@ -75,11 +83,8 @@ interface Focus {
 /** Times come from `performance.now()`: a corrected wall clock must not stall updates. */
 interface Publisher {
   readonly view: Window;
-  /** Issued by the host for this document and navigation. Not a credential. */
   nonce: string | null;
-  /** What the page wants shown, or null. Kept so a new handshake can repeat it. */
   focus: Focus | null;
-  /** The JSON last sent under the current nonce, or null when nothing is. */
   sent: string | null;
   sentAt: number;
   helloAt: number;
@@ -88,35 +93,26 @@ interface Publisher {
 
 let current: Publisher | undefined;
 
-/** Only a top-level page with a real origin. An iframe host does not exist yet. */
 function hostWindow(): Window | null {
   if (typeof window === "undefined") return null;
-  try {
-    return window.top === window && window.location.origin !== "null" ? window : null;
-  } catch {
-    return null;
-  }
+  try { return window.top === window && window.location.origin !== "null" ? window : null; } catch { return null; }
 }
 
-function post(publisher: Publisher, message: object): void {
+const post = (publisher: Publisher, message: object): void =>
   publisher.view.postMessage(message, publisher.view.location.origin);
-}
 
-function envelope(nonce: string, focus: Focus) {
-  return {
-    profile: PROFILE,
-    type: "context",
-    nonce,
-    context: { path: focus.path, ...(focus.entity ? { entity: focus.entity } : {}) },
-  };
-}
+const envelope = (nonce: string, focus: Focus) => ({
+  profile: PROFILE,
+  type: "context",
+  nonce,
+  context: { path: focus.path, ...(focus.entity ? { entity: focus.entity } : {}) },
+});
 
 function cancelTimer(publisher: Publisher): void {
   if (publisher.timer !== undefined) clearTimeout(publisher.timer);
   publisher.timer = undefined;
 }
 
-/** Tell the host now that nothing is open, if it was told that something is. */
 function sendClear(publisher: Publisher): void {
   cancelTimer(publisher);
   const { nonce, sent } = publisher;
@@ -125,22 +121,16 @@ function sendClear(publisher: Publisher): void {
   if (nonce !== null && sent !== null && isAtumPanelPath(path)) post(publisher, envelope(nonce, { path }));
 }
 
-/** Drop a focus whose page is no longer the committed one. */
-function dropStaleFocus(publisher: Publisher): void {
+function flush(publisher: Publisher): boolean {
   if (publisher.focus && publisher.focus.path !== publisher.view.location.pathname) {
     publisher.focus = null;
     sendClear(publisher);
   }
-}
-
-/** Send the wanted focus if allowed right now. True only when it was posted. */
-function flush(publisher: Publisher): boolean {
-  dropStaleFocus(publisher);
   const { focus, nonce } = publisher;
   if (!focus || nonce === null) return false;
   const message = envelope(nonce, focus);
   const text = JSON.stringify(message);
-  if (!fitsAtumPanelContext(message)) {
+  if (!fitsUtf8(text)) {
     publisher.focus = null;
     sendClear(publisher);
     return false;
@@ -148,12 +138,8 @@ function flush(publisher: Publisher): boolean {
   const wait = publisher.sentAt + MIN_INTERVAL_MS - performance.now();
   if (wait > 0) {
     if (text === publisher.sent) return false;
-    // The old item must not stay in focus while the new one waits.
     sendClear(publisher);
-    publisher.timer = setTimeout(() => {
-      publisher.timer = undefined;
-      flush(publisher);
-    }, wait);
+    publisher.timer = setTimeout(() => { publisher.timer = undefined; flush(publisher); }, wait);
     return false;
   }
   cancelTimer(publisher);
@@ -165,24 +151,14 @@ function flush(publisher: Publisher): boolean {
 
 function publisherFor(view: Window): Publisher {
   if (current?.view === view) return current;
-  const publisher: Publisher = {
-    view,
-    nonce: null,
-    focus: null,
-    sent: null,
-    sentAt: -Infinity,
-    helloAt: -Infinity,
-    timer: undefined,
-  };
+  const publisher: Publisher = { view, nonce: null, focus: null, sent: null, sentAt: -Infinity, helloAt: -Infinity, timer: undefined };
   current = publisher;
-  // One set of listeners per page, installed before the first hello.
   view.addEventListener("message", (event: MessageEvent<unknown>) => {
     if (event.source !== view || event.origin !== view.location.origin) return;
     const body = event.data;
     if (!isRecord(body) || body.profile !== PROFILE || body.type !== "context-ready") return;
     if (Object.keys(body).length !== 3 || typeof body.nonce !== "string" || !CONTEXT_NONCE.test(body.nonce)) return;
     if (body.nonce !== publisher.nonce) {
-      // A new generation: the host has already forgotten what it was told before.
       publisher.nonce = body.nonce;
       publisher.sent = null;
       publisher.sentAt = -Infinity;
@@ -190,8 +166,6 @@ function publisherFor(view: Window): Publisher {
     }
     if (publisher.sent === null) flush(publisher);
   });
-  // A new entry can keep exactly the same pathname (query, hash or history).
-  // Never replay a previous selection into the next document generation.
   const onNavigation = () => {
     publisher.focus = null;
     sendClear(publisher);
@@ -199,7 +173,6 @@ function publisherFor(view: Window): Publisher {
     publisher.helloAt = -Infinity;
   };
   view.addEventListener("popstate", onNavigation);
-  // Also sees pushState. Chromium, which every Atum desktop host is, has it.
   (view as Window & { navigation?: EventTarget }).navigation?.addEventListener("currententrychange", onNavigation);
   view.addEventListener("pagehide", onNavigation);
   return publisher;

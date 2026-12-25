@@ -24,24 +24,34 @@ const TIER_SENTENCE: Readonly<Record<ActionPolicy, string>> = {
 };
 
 const MAX_LINK_VALUE_LENGTH = 200;
+const EMPTY_TOOLS: readonly AppToolDefinition[] = Object.freeze([]);
+const VIEW_TOOLS_CACHE = new WeakMap<object, readonly AppToolDefinition[]>();
+const TOOL_MAP_CACHE = new WeakMap<readonly AppToolDefinition[], ReadonlyMap<string, AppToolDefinition>>();
 
 /** Flat, explicitly named arguments. `buildAppLink` checks them again per screen. */
 function navigationSchema(screens: readonly AppScreenDefinition[]): ActionInputSchema {
   const values = new Map<string, Set<string> | null>();
   const users = new Map<string, string[]>();
+  const recordField = (name: string, allowed: readonly string[] | RegExp | null, screenId: string, required: boolean) => {
+    const known = values.get(name);
+    if (!Array.isArray(allowed) || known === null) values.set(name, null);
+    else {
+      const set = known ?? new Set<string>();
+      for (const item of allowed as readonly string[]) set.add(item);
+      values.set(name, set);
+    }
+    const list = users.get(name);
+    const note = `${screenId} (${required ? "required" : "optional"})`;
+    if (list) list.push(note);
+    else users.set(name, [note]);
+  };
   for (const screen of screens) {
     const required = new Set(requiredScreenParams(screen));
-    for (const [name, allowed] of [
-      ...Object.keys(screen.params ?? {}).map((name) => [name, null] as const),
-      ...Object.entries(screen.query ?? {}),
-    ]) {
-      const known = values.get(name);
-      if (!Array.isArray(allowed) || known === null) values.set(name, null);
-      else values.set(name, new Set([...(known ?? []), ...(allowed as readonly string[])]));
-      users.set(name, [
-        ...(users.get(name) ?? []),
-        `${screen.id} (${required.has(name) ? "required" : "optional"})`,
-      ]);
+    if (screen.params) {
+      for (const name of Object.keys(screen.params)) recordField(name, null, screen.id, required.has(name));
+    }
+    if (screen.query) {
+      for (const [name, allowed] of Object.entries(screen.query)) recordField(name, allowed, screen.id, required.has(name));
     }
   }
   const properties: Record<string, ActionInputProperty> = {
@@ -65,7 +75,9 @@ function navigationSchema(screens: readonly AppScreenDefinition[]): ActionInputS
 export function toAppToolDefinitions<THost>(
   view: CapabilityView<THost>,
 ): readonly AppToolDefinition[] {
-  if (view.options.shared) return Object.freeze([]);
+  if (view.options.shared) return EMPTY_TOOLS;
+  const cached = VIEW_TOOLS_CACHE.get(view);
+  if (cached) return cached;
   const tools: AppToolDefinition[] = view.actions.map((action) =>
     Object.freeze({
       name: action.id,
@@ -85,7 +97,21 @@ export function toAppToolDefinitions<THost>(
       }),
     );
   }
-  return Object.freeze(tools);
+  const frozen = Object.freeze(tools);
+  if (Object.isFrozen(view)) VIEW_TOOLS_CACHE.set(view, frozen);
+  return frozen;
+}
+
+/** Internal cached tool-name lookup map for frozen tool lists. */
+export function getToolLookupMap(
+  tools: readonly AppToolDefinition[],
+): ReadonlyMap<string, AppToolDefinition> {
+  const cached = TOOL_MAP_CACHE.get(tools);
+  if (cached) return cached;
+  const map = new Map<string, AppToolDefinition>();
+  for (const tool of tools) map.set(tool.name, tool);
+  if (Object.isFrozen(tools)) TOOL_MAP_CACHE.set(tools, map);
+  return map;
 }
 
 /** OpenAI and OpenRouter function tools. A pure shape mapping with no SDK import. */
@@ -107,19 +133,19 @@ export function toOpenAiTools(definitions: readonly AppToolDefinition[]): readon
 export function toInlineActionChips(
   chips: readonly AppActionChip[],
 ): readonly InlineActionChip[] {
-  return chips.flatMap((chip) =>
-    chip.link && (chip.kind === "navigate" || chip.kind === "handoff")
-      ? [
-          {
-            id: chip.id,
-            kind: chip.kind === "handoff" && chip.commerce ? ("offer" as const) : ("navigate" as const),
-            label: chip.label,
-            href: chip.link.path,
-            tone: chip.tone,
-          },
-        ]
-      : [],
-  );
+  const out: InlineActionChip[] = [];
+  for (const chip of chips) {
+    if (chip.link && (chip.kind === "navigate" || chip.kind === "handoff")) {
+      out.push({
+        id: chip.id,
+        kind: chip.kind === "handoff" && chip.commerce ? "offer" : "navigate",
+        label: chip.label,
+        href: chip.link.path,
+        tone: chip.tone,
+      });
+    }
+  }
+  return out;
 }
 
 export const EXPERT_ACTION_PART_KIND = "expert.action";
