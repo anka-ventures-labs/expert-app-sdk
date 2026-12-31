@@ -1,0 +1,1006 @@
+{
+  "contract_id": "atum.id",
+  "profile": "atum.id/1",
+  "version": 1,
+  "status": "FROZEN_G1",
+  "draft_revision": 2,
+  "row": "Atum ID master plan 2026-12-30, Phase 0 G1 provider and web relying party contract",
+  "pack_files": ["README.md", "contract.json", "vectors.json"],
+  "pin_rule": {
+    "file": "PINNED-SHA256",
+    "format": "one `shasum -a 256` line per pack file (64 lowercase hex, two spaces, path), sorted by path, LF terminated",
+    "verify": "cd spec/atum-id/v1 && shasum -a 256 -c PINNED-SHA256",
+    "precedent": "spec/app-launch/v2/PINNED-SHA256",
+    "not_pinned": ["PINNED-SHA256", "verify.mjs"]
+  },
+  "schema_language": "spec/_tools/README.md `Schemas`: a pattern matches the whole string and uses explicit character classes only; every number is an integer",
+  "related_contracts": [
+    {"contract": "atum.claims/2", "path": "spec/claims/v2/README.md", "sha256": "b32a3bc0c0eaa4ff949be40b98c76b8667884c15c7c336d9c09bbdcb5be559e8", "use": "provider-bound claim create, extended for the web by `claims_web_extension`"},
+    {"contract": "atum.claims/2.1", "path": "spec/claims/v2.1/PINNED-SHA256", "sha256": "2c4a1458117b586e973293d283a7e8fe3787cfb87cd4b9671ad66be4feb10eac", "use": "native guarded confirm; unchanged and never reachable from an Atum ID grant"},
+    {"contract": "atum.app-lifecycle/2", "path": "spec/lifecycle/v2/PINNED-SHA256", "sha256": "97bb9920b934029d055da6d6d3d7594630133bdbb39bad5722848ccb04d85712", "use": "signed claim.redeemed and link.unlinked delivery; the only evidence that releases an app session"},
+    {"contract": "atum.app-launch/1", "path": "spec/app-launch/v1/PINNED-SHA256", "sha256": "15826c7e2ba76e87c0f3d1ca46124191e8dbf34e1217f1a8336f5ab8392b0ef0", "use": "desktop launch; same pairwise subject and installation, separate keys and issuer"},
+    {"contract": "atum.app-launch/2", "path": "spec/app-launch/v2/PINNED-SHA256", "sha256": "637be3de057ee5dd37a226789f9efd0dd801a85e912a91f91522d0f50b305607", "use": "bot panel launch; bot identity is never conflated with an Atum ID subject"},
+    {"contract": "atum.apple-identity/1", "path": "spec/apple-identity/v1/PINNED-SHA256", "sha256": "7526c0a0778d460a618f7d1648a9848db2d4ac53af8b7b013603470edfa4a7f9", "use": "unchanged; Apple data never crosses the relying-party boundary"},
+    {"contract": "atum.account-deletion/1", "path": "spec/account-deletion/v1/PINNED-SHA256", "sha256": "d3f0804478300d7a5511b08eeee71a42f5921a67f43029a4f1387f0b7dbd6af6", "use": "unchanged; principal deletion fences every grant boundary"}
+  ],
+
+  "parameters": {
+    "authorization_code_ttl_seconds_max": 60,
+    "access_token_ttl_seconds_max": 300,
+    "id_token_lifetime_seconds_max": 300,
+    "op_interaction_ttl_seconds_max": 600,
+    "op_session_ttl_seconds_max": 600,
+    "rp_transaction_ttl_seconds_max": 600,
+    "client_assertion_lifetime_seconds_max": 60,
+    "clock_skew_seconds_max": 60,
+    "assertion_future_skew_seconds_max": 5,
+    "authorization_query_bytes_max": 2048,
+    "jwt_bytes_max": 4096,
+    "form_body_bytes_max": 8192,
+    "jwks_keys_max": 3,
+    "jwks_cache_seconds_max": 300,
+    "jwks_refresh_interval_seconds_min": 60,
+    "jwks_stale_fail_closed_seconds": 900,
+    "key_rotation_overlap_seconds_min": 660,
+    "sql_lock_wait_milliseconds_max": 2000,
+    "link_epoch_max": 2147483647
+  },
+
+  "environments": {
+    "production": {
+      "upstream_client_id": "01MGATVM7D4N2P9Q6R8S3V5W7X",
+      "reserved_rp_client_ids": {"moon": "moon-web"},
+      "registered_rp_client_ids_at_g1": [],
+      "issuer": "https://id.atumplatform.com/",
+      "upstream_issuer": "https://auth.atumplatform.com/",
+      "upstream_callback": "https://id.atumplatform.com/upstream/callback",
+      "link_complete_url": "https://id.atumplatform.com/link/complete",
+      "link_status_url": "https://id.atumplatform.com/link/status"
+    },
+    "fixture": {
+      "label": "TEST_ONLY_SYNTHETIC",
+      "issuer": "https://id.atum.example/",
+      "upstream_issuer": "https://auth.atum.example/",
+      "upstream_callback": "https://id.atum.example/upstream/callback",
+      "link_complete_url": "https://id.atum.example/link/complete",
+      "link_status_url": "https://id.atum.example/link/status"
+    },
+    "rules": [
+      "the issuer is compared as an exact byte string, including its trailing slash; no case, port, path or slash normalization",
+      "every endpoint is the issuer followed by the pinned relative path; a relying party pins issuer, endpoint origins and JWKS location in configuration and never discovers them from user input",
+      "one relying party pins one tuple of issuer, client_id, app_id and approved app version per environment; cross-environment aliases are refused",
+      "the Atum ID issuer, the launch issuer and the lifecycle issuer are validated independently with their own keys and audiences; an Atum ID key never verifies a launch or lifecycle envelope and the reverse"
+    ]
+  },
+
+  "types": {
+    "b64u43": {"type": "string", "pattern": "[A-Za-z0-9_-]{43}"},
+    "hex64": {"type": "string", "pattern": "[0-9a-f]{64}"},
+    "uuid": {"type": "string", "pattern": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"},
+    "client_id": {"type": "string", "pattern": "[a-z][a-z0-9-]{2,62}"},
+    "kid": {"type": "string", "pattern": "[A-Za-z0-9._-]{1,64}"},
+    "pairwise_subject": {"type": "string", "pattern": "ps_[A-Za-z0-9_-]{43}"},
+    "numeric_date": {"type": "integer", "min": 1, "max": 4102444800},
+    "linked_epoch": {"type": "integer", "min": 1, "max": 2147483647},
+    "state_value": {"type": "string", "pattern": "[A-Za-z0-9_-]{43,128}"},
+    "nonce_value": {"type": "string", "pattern": "[A-Za-z0-9_-]{43,128}"},
+    "code_challenge": {"type": "string", "pattern": "[A-Za-z0-9_-]{43}"},
+    "code_verifier": {"type": "string", "pattern": "[A-Za-z0-9._~-]{43,128}"},
+    "authorization_code": {"type": "string", "pattern": "[A-Za-z0-9_-]{43}"},
+    "opaque_access_token": {"type": "string", "pattern": "[A-Za-z0-9_-]{43}"},
+    "jti": {"type": "string", "pattern": "[A-Za-z0-9_-]{22,128}"},
+    "https_issuer": {"type": "string", "pattern": "https://[a-z0-9.-]{1,253}/"},
+    "interaction_uid": {"type": "string", "pattern": "[A-Za-z0-9_-]{43}"},
+    "locale": {"enum": ["vi", "en"]},
+    "link_state": {"enum": ["never_linked", "linked", "unlinked"]},
+    "client_status": {"enum": ["disabled", "dark", "cohort", "live"]},
+    "public_jwk": {"type": "object", "required": {
+      "kty": {"const": "EC"}, "crv": {"const": "P-256"}, "x": {"ref": "b64u43"}, "y": {"ref": "b64u43"},
+      "kid": {"ref": "kid"}, "alg": {"const": "ES256"}, "use": {"const": "sig"}
+    }, "additional": false}
+  },
+
+  "cryptography": {
+    "profile": "ES256 closed profile. This is not a general OpenID Connect certification claim.",
+    "jws_alg": "ES256",
+    "curve": "P-256",
+    "hash": "SHA-256",
+    "signature_encoding": "JWS ECDSA: r and s as 32-byte big-endian values concatenated (64 bytes), unpadded base64url (86 characters)",
+    "base64url": "RFC 4648 section 5 alphabet, no padding, no whitespace; any other character or a trailing `=` is malformed",
+    "jwt_header_allowlist": ["alg", "kid", "typ"],
+    "jwt_header_forbidden_examples": ["jku", "jwk", "x5u", "x5c", "x5t", "x5t#S256", "crit", "zip", "b64", "enc"],
+    "public_jwk": {"ref": "public_jwk"},
+    "rules": [
+      "the only accepted algorithm is ES256; `none`, every HMAC, RSA, EdDSA and other ECDSA algorithm is refused before any key is used",
+      "a key is selected only by `kid` from a pinned set: the issuer JWKS for ID tokens, the client's reviewed static JWKs for assertions; a key location or key carried in a token is never used",
+      "a selected key must be exactly the `public_jwk` shape; a private member, another curve, `use` other than `sig` or a duplicate `kid` in a set is refused",
+      "the signature is verified over the exact received `header.payload` ASCII bytes before the payload is parsed, projected or logged",
+      "header and payload are strict JSON objects: UTF-8, no byte order mark, no duplicate member, no trailing data"
+    ],
+    "issuer_jwks": {
+      "location": "<issuer>jwks",
+      "shape": "{\"keys\": [public_jwk, ...]} with 1 to 3 keys: current, the previous key during overlap, and at most one pre-published next key",
+      "rotation": [
+        "a new key is published at least `jwks_cache_seconds_max` seconds before it signs",
+        "a replaced key keeps verifying for at least `key_rotation_overlap_seconds_min` seconds after it stops signing, then is removed and never verifies again",
+        "an emergency removal takes the key out of the JWKS at once; relying parties refresh on the next unknown `kid` or cache expiry and refuse the removed key",
+        "a relying party caches the JWKS for at most `jwks_cache_seconds_max` seconds, refreshes on an unknown `kid` at most once per `jwks_refresh_interval_seconds_min` seconds, and refuses every token when its last successful fetch is older than `jwks_stale_fail_closed_seconds`"
+      ]
+    }
+  },
+
+  "discovery": {
+    "location": "<issuer>.well-known/openid-configuration",
+    "comparison": "the document's key set is exactly `required` plus any subset of `optional_pinned`; every value equals the pinned value; arrays compare as sets without duplicates; any other key fails",
+    "endpoint_paths": {"authorization_endpoint": "authorize", "token_endpoint": "token", "jwks_uri": "jwks"},
+    "required": {
+      "issuer": "https://id.atumplatform.com/",
+      "authorization_endpoint": "https://id.atumplatform.com/authorize",
+      "token_endpoint": "https://id.atumplatform.com/token",
+      "jwks_uri": "https://id.atumplatform.com/jwks",
+      "response_types_supported": ["code"],
+      "response_modes_supported": ["query"],
+      "grant_types_supported": ["authorization_code"],
+      "subject_types_supported": ["pairwise"],
+      "id_token_signing_alg_values_supported": ["ES256"],
+      "scopes_supported": ["openid"],
+      "token_endpoint_auth_methods_supported": ["private_key_jwt"],
+      "token_endpoint_auth_signing_alg_values_supported": ["ES256"],
+      "code_challenge_methods_supported": ["S256"],
+      "authorization_response_iss_parameter_supported": true
+    },
+    "optional_pinned": {
+      "claims_supported": ["atum_installation_id", "atum_link_attempt", "atum_link_epoch", "atum_link_state", "aud", "exp", "iat", "iss", "nonce", "sub"],
+      "claim_types_supported": ["normal"],
+      "claims_parameter_supported": false,
+      "request_parameter_supported": false,
+      "request_uri_parameter_supported": false
+    },
+    "forbidden_key_examples": [
+      "userinfo_endpoint", "registration_endpoint", "introspection_endpoint", "revocation_endpoint", "end_session_endpoint",
+      "device_authorization_endpoint", "pushed_authorization_request_endpoint", "backchannel_authentication_endpoint",
+      "check_session_iframe", "frontchannel_logout_supported", "backchannel_logout_supported",
+      "request_object_signing_alg_values_supported", "id_token_encryption_alg_values_supported",
+      "userinfo_signing_alg_values_supported", "dpop_signing_alg_values_supported", "acr_values_supported"
+    ],
+    "forbidden_endpoints": {
+      "rule": "each probe, sent with a valid method and with otherwise valid client credentials, returns the pinned status, no `Set-Cookie`, no `Location` and no token, registration or account data; an unadvertised endpoint is still probed",
+      "probes": [
+        {"id": "userinfo", "methods": ["GET", "POST"], "paths": ["me", "userinfo"], "status": 404},
+        {"id": "registration", "methods": ["GET", "POST", "PUT", "DELETE"], "paths": ["reg", "register"], "status": 404},
+        {"id": "introspection", "methods": ["POST"], "paths": ["token/introspection", "introspect"], "status": 404},
+        {"id": "revocation", "methods": ["POST"], "paths": ["token/revocation", "revoke"], "status": 404},
+        {"id": "end_session", "methods": ["GET", "POST"], "paths": ["session/end", "session/end/confirm", "logout"], "status": 404},
+        {"id": "device_authorization", "methods": ["POST"], "paths": ["device/auth", "device"], "status": 404},
+        {"id": "pushed_authorization", "methods": ["POST"], "paths": ["request", "par"], "status": 404},
+        {"id": "backchannel_authentication", "methods": ["POST"], "paths": ["backchannel"], "status": 404},
+        {"id": "development_interaction", "methods": ["GET", "POST"], "paths": ["interaction/{uid}/login", "interaction/{uid}/confirm", "interaction/{uid}/abort"], "status": 404}
+      ],
+      "forbidden_grant_types": {
+        "rule": "POST <issuer>token with valid client authentication and this grant_type returns 400 `unsupported_grant_type` and issues nothing",
+        "values": [
+          "refresh_token", "client_credentials", "password", "implicit",
+          "urn:ietf:params:oauth:grant-type:device_code",
+          "urn:ietf:params:oauth:grant-type:token-exchange",
+          "urn:ietf:params:oauth:grant-type:jwt-bearer",
+          "urn:openid:params:grant-type:ciba"
+        ]
+      }
+    }
+  },
+
+  "clients": {
+    "rule": "one static confidential web client per app per environment, registered in reviewed local configuration; there is no dynamic registration and no client secret",
+    "metadata": {"type": "object", "required": {
+      "client_id": {"ref": "client_id"},
+      "application_type": {"const": "web"},
+      "redirect_uris": {"type": "array", "items": {"type": "string", "pattern": "https://[a-z0-9.-]{1,253}(/[A-Za-z0-9._~/-]{0,200})?"}, "min": 1, "max": 1},
+      "response_types": {"const": ["code"]},
+      "grant_types": {"const": ["authorization_code"]},
+      "scope": {"const": "openid"},
+      "subject_type": {"const": "pairwise"},
+      "token_endpoint_auth_method": {"const": "private_key_jwt"},
+      "token_endpoint_auth_signing_alg": {"const": "ES256"},
+      "id_token_signed_response_alg": {"const": "ES256"},
+      "jwks": {"type": "object", "required": {"keys": {"type": "array", "items": {"ref": "public_jwk"}, "min": 1, "max": 2}}, "additional": false}
+    }, "additional": false},
+    "redirect_uri_rules": [
+      "exactly one registered redirect URI: https scheme, lowercase host, no port, userinfo, query, fragment, percent-encoding, dot segment, wildcard or loopback host",
+      "a request's `redirect_uri` value, decoded exactly once as a form value, must equal the registered string byte for byte; nothing is normalized before the comparison"
+    ],
+    "metadata_digest": {
+      "name": "metadata_sha256",
+      "rule": "lowercase hex SHA-256 of the canonical JSON of the `metadata` object: UTF-8, object members sorted by key code units at every depth, no insignificant whitespace, `jwks.keys` sorted by `kid`",
+      "use": "the reviewed digest is server-owned; the service compares its local static registration to `atum_id_client_states()` at start and on reconnect and refuses a client whose digest is missing or different"
+    },
+    "status": {
+      "values": {
+        "disabled": "refused at every boundary; unspent codes, grants and completion authority are fenced; indistinguishable from an unknown client",
+        "dark": "registered and reviewed, refused for everyone before the upstream provider is contacted; indistinguishable from an unknown client",
+        "cohort": "served only to principals on the server-side allowlist; the refusal happens after identity verification and creates no principal",
+        "live": "served to every eligible principal"
+      },
+      "checked_at": ["authorization start", "atum_id_begin", "atum_id_authorize", "token exchange", "link completion", "receipt replay", "link status"]
+    }
+  },
+
+  "authorization_request": {
+    "method": "GET",
+    "path": "authorize",
+    "parameters": {
+      "required": {
+        "client_id": {"ref": "client_id"},
+        "response_type": {"const": "code"},
+        "redirect_uri": {"type": "string", "min": 1, "max": 512},
+        "scope": {"const": "openid"},
+        "state": {"ref": "state_value"},
+        "nonce": {"ref": "nonce_value"},
+        "code_challenge": {"ref": "code_challenge"},
+        "code_challenge_method": {"const": "S256"}
+      },
+      "optional": {"response_mode": {"const": "query"}},
+      "named_refusals": {"request": "request_not_supported", "request_uri": "request_uri_not_supported", "registration": "registration_not_supported"},
+      "refused_examples": ["prompt", "max_age", "claims", "resource", "login_hint", "id_token_hint", "acr_values", "display", "ui_locales", "authorization_details", "dpop_jkt"]
+    },
+    "evaluation_order": [
+      {"step": "A1", "check": "method is GET", "on_failure": {"disposition": "render", "status": 405, "error": "invalid_request"}},
+      {"step": "A2", "check": "raw query is at most `authorization_query_bytes_max` bytes of valid form encoding that decodes to UTF-8", "on_failure": {"disposition": "render", "status": 400, "error": "invalid_request"}},
+      {"step": "A3", "check": "no parameter name occurs more than once", "on_failure": {"disposition": "render", "status": 400, "error": "invalid_request"}},
+      {"step": "A4", "check": "`client_id` names a registered client whose reviewed digest matches and whose status is `cohort` or `live`", "on_failure": {"disposition": "render", "status": 400, "error": "invalid_client"}},
+      {"step": "A5", "check": "`redirect_uri` equals the registered redirect URI byte for byte", "on_failure": {"disposition": "render", "status": 400, "error": "invalid_redirect_uri"}},
+      {"step": "A6", "check": "`response_type` is exactly `code`", "on_failure": {"disposition": "render", "status": 400, "error": "unsupported_response_type"}},
+      {"step": "A7", "check": "`response_mode` is absent or exactly `query`", "on_failure": {"disposition": "render", "status": 400, "error": "invalid_request"}},
+      {"step": "B1", "check": "none of `request`, `request_uri`, `registration` is present", "on_failure": {"disposition": "redirect", "status": 303, "error": "per `named_refusals`, in that order"}},
+      {"step": "B2", "check": "every parameter name is in `required` or `optional`", "on_failure": {"disposition": "redirect", "status": 303, "error": "invalid_request"}},
+      {"step": "B3", "check": "`state` is present and matches its type", "on_failure": {"disposition": "redirect", "status": 303, "error": "invalid_request", "state": "omitted"}},
+      {"step": "B4", "check": "`scope` is exactly `openid`", "on_failure": {"disposition": "redirect", "status": 303, "error": "invalid_scope"}},
+      {"step": "B5", "check": "`nonce` is present and matches its type", "on_failure": {"disposition": "redirect", "status": 303, "error": "invalid_request"}},
+      {"step": "B6", "check": "`code_challenge_method` is exactly `S256`", "on_failure": {"disposition": "redirect", "status": 303, "error": "invalid_request"}},
+      {"step": "B7", "check": "`code_challenge` is present and matches its type", "on_failure": {"disposition": "redirect", "status": 303, "error": "invalid_request"}}
+    ],
+    "accepted": {"disposition": "continue", "status": 303, "location": "<issuer>interaction/{uid}", "effect": "one new interaction bound to the browser handle; a retained OP session never skips it"},
+    "render": {
+      "rule": "no `Location`, no interaction, no new cookie, no contact with the upstream provider; the page names the error only through the `Atum-Id-Error` response header and localized copy",
+      "headers": {"Atum-Id-Error": "<error>", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+    },
+    "redirect": {
+      "rule": "only to the verified registered redirect URI; the query has exactly `error`, `iss` and, when the request's `state` matched its type, `state`; `error_description` may be added and is never branched on or displayed",
+      "location": "<registered redirect_uri>?error=<error>&state=<state>&iss=<issuer, form encoded>"
+    },
+    "success": {
+      "status": 303,
+      "location": "<registered redirect_uri>?code=<authorization_code>&state=<state>&iss=<issuer, form encoded>",
+      "rule": "exactly the three keys `code`, `state`, `iss`, each once; parameter order is not significant"
+    },
+    "interaction_outcomes": [
+      {"cause": "the person declines the connection or leaves the consent page through Cancel", "error": "access_denied"},
+      {"cause": "the principal is not in the client's cohort", "error": "access_denied"},
+      {"cause": "the identity, app version, eligibility, pair or link authority refuses", "error": "access_denied"},
+      {"cause": "the upstream provider returned `access_denied`", "error": "access_denied"},
+      {"cause": "the upstream response failed validation, the code exchange was refused or the upstream revocation failed", "error": "server_error"},
+      {"cause": "the upstream provider, the database or a lock was unavailable within the bounded wait", "error": "temporarily_unavailable"}
+    ]
+  },
+
+  "browser": {
+    "cookies": {
+      "attributes": {"prefix": "__Host-", "Secure": true, "HttpOnly": true, "Path": "/", "SameSite": "Lax", "Domain": "absent"},
+      "rules": [
+        "every `Set-Cookie` from the Atum ID origin, including provider session, interaction, resume, signature and clearing cookies, has exactly these attributes; a path-scoped or Domain cookie is a contract violation",
+        "every cookie name from the Atum ID origin matches `name_pattern`; `Max-Age` is at most `op_interaction_ttl_seconds_max`",
+        "a cookie is cleared with the same name and attributes and `Max-Age=0`",
+        "a request carrying the same security cookie name more than once is refused before any state is read",
+        "a cookie is only a browser handle: the interaction, upstream transaction, displayed account and CSRF secret are bound to it in server state; a cookie alone never authorizes, and an OP session cookie never skips the upstream re-entry or the decision",
+        "two interactions in one browser complete independently; server state is keyed by interaction, never by a single last-interaction cookie value"
+      ],
+      "name_pattern": "__Host-atum-id-(session|(interaction|resume)-[0-9a-f]{40})([.]sig)?",
+      "op_binding_cookies": ["__Host-atum-id-interaction-<suffix>", "__Host-atum-id-resume-<suffix>"],
+      "suffix": "first 40 lowercase hex characters of SHA-256 of the UTF-8 interaction UID",
+      "session_cookie": "__Host-atum-id-session",
+      "signature": "each cookie has a companion with .sig appended",
+      "rp_binding_cookie": "__Host-atum-id-rp"
+    },
+    "html_headers": {
+      "Cache-Control": "no-store",
+      "Referrer-Policy": "no-referrer",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "contains `frame-ancestors 'none'` and `default-src 'none'` or `default-src 'self'`; names no third-party script, style, frame or connect source"
+    },
+    "consent_headers": {
+      "Referrer-Policy": "same-origin",
+      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; style-src 'self'; img-src 'self'; form-action 'self' <registered redirect origin> <configured MAS origin>"
+    },
+    "locale_rule": "optional lang=vi or lang=en on interaction and consent GET only. Initial fallback is Accept-Language then vi. Preserve across switch. A locale change rotates the CSRF value and stores the digest of localized copy including legal text. Approval requires this exact screen.",
+    "navigation_rule": "a GET callback is accepted only as a top-level navigation: `Sec-Fetch-Mode`, when present, is `navigate`; `Sec-Fetch-Dest`, when present, is `document`; a `Sec-Purpose` or `Purpose` header naming `prefetch` or `prerender` is refused",
+    "mutation_rule": "every decision, cancellation, switch, bridge and finalization is a POST whose `Origin` equals the serving origin exactly and whose one-time CSRF value is bound to the interaction, the browser handle, the displayed account and the server-known versions; a GET never authorizes a grant or records a decision",
+    "op_routes": [
+      {"id": "start", "method": "GET", "path": "authorize", "contract": "authorization_request"},
+      {"id": "interaction", "method": "GET", "path": "interaction/{uid}", "success": {"status": 303, "location": "upstream authorization request, or `interaction/{uid}/consent` once this interaction holds a verified upstream identity"}, "failure": {"status": 400, "render": "interaction_expired"}},
+      {"id": "upstream_callback", "method": "GET", "path": "upstream/callback", "contract": "upstream.callback"},
+      {"id": "consent", "method": "GET", "path": "interaction/{uid}/consent", "success": {"status": 200, "shows": ["the Atum-only account label", "the app name", "each missing decision, unticked", "Continue", "Use another account", "Cancel"]}, "failure": {"status": 400, "render": "interaction_expired"}},
+      {"id": "decision", "method": "POST", "path": "interaction/{uid}/decision", "form": {"type": "object", "required": {
+        "csrf": {"ref": "b64u43"}, "decision": {"enum": ["approve", "deny"]}, "locale": {"ref": "locale"}, "copy_digest": {"ref": "hex64"}
+      }, "optional": {"account_terms_version": {"type": "string", "pattern": "[1-9][0-9]{0,5}"}, "app_connection_version": {"type": "string", "pattern": "[1-9][0-9]{0,5}"}}, "additional": false},
+        "success": {"status": 303, "location": "authorize/{uid}, which answers 303 to the relying party with `code` on approve or `error=access_denied` on deny"},
+        "failures": [
+          {"cause": "missing or wrong `Origin`, missing, reused or foreign `csrf`", "status": 403, "render": "csrf_failed"},
+          {"cause": "unknown or expired interaction, missing browser handle, or a different displayed account", "status": 400, "render": "interaction_expired"},
+          {"cause": "a version or copy digest is not the server's current one", "status": 409, "render": "consent_stale"}
+        ]},
+      {"id": "switch", "method": "POST", "path": "interaction/{uid}/switch", "form": {"type": "object", "required": {"csrf": {"ref": "b64u43"}}, "additional": false},
+        "success": {"status": 303, "location": "a new upstream transaction with fresh state, nonce and verifier and `prompt=login`"},
+        "rule": "the earlier upstream identity is discarded; if the upstream provider returns an account the person did not choose, the consent page shows it and never continues silently",
+        "failures": [{"cause": "as for decision", "status": 403, "render": "csrf_failed"}]},
+      {"id": "resume", "method": "GET", "path": "authorize/{uid}", "success": {"status": 303, "location": "authorization success or error redirect"}, "failure": {"status": 400, "render": "interaction_expired"}}
+    ],
+    "rp_routes": [
+      {"id": "rp_start", "method": "POST", "path": "app-owned; Moon: /auth/atum/start",
+        "rule": "an intentional same-origin POST with exact `Origin`; stores state, nonce and S256 verifier server-side for at most `rp_transaction_ttl_seconds_max`, bound to the browser handle, the exact issuer, client and redirect, the intent, the current app user and session if any, and an approved local destination key; never a URL, credential, birth data or phone in `state`",
+        "form": {"type": "object", "required": {"intent": {"enum": ["sign_in", "create_account"]}}, "optional": {"destination": {"type": "string", "pattern": "[a-z][a-z0-9_-]{0,31}"}}, "additional": false},
+        "success": {"status": 303, "location": "authorization request with exactly the required parameters"}},
+      {"id": "rp_callback", "method": "GET", "path": "app-owned; Moon: /auth/atum/callback", "contract": "rp_callback"}
+    ]
+  },
+
+  "rp_callback": {
+    "query": {"success": ["code", "state", "iss"], "error": ["error", "state", "iss"], "optional_on_error": ["error_description"]},
+    "evaluation_order": [
+      {"step": "C1", "check": "method is GET", "reason": "method_not_get", "state_spent": false},
+      {"step": "C2", "check": "the request is a top-level navigation per `browser.navigation_rule`", "reason": "not_navigation", "state_spent": false},
+      {"step": "C3", "check": "the query is valid form encoding with no repeated name", "reason": "duplicate_parameter", "state_spent": false},
+      {"step": "C4", "check": "`state` is present and matches its type", "reason": "missing_state", "state_spent": false},
+      {"step": "C5", "check": "exactly one browser handle cookie is present", "reason": "binding_missing", "state_spent": false},
+      {"step": "C6a", "check": "`state` names a stored transaction", "reason": "state_unknown", "state_spent": false},
+      {"step": "C6b", "check": "the transaction is bound to this browser handle", "reason": "binding_mismatch", "state_spent": false},
+      {"step": "C6c", "check": "the transaction is unspent", "reason": "state_spent", "state_spent": false},
+      {"step": "C6d", "check": "the transaction is unexpired", "reason": "state_expired", "state_spent": false},
+      {"step": "C7", "check": "the transaction is spent atomically here, before any further check or exchange", "reason": null, "state_spent": true},
+      {"step": "C8", "check": "every parameter name is one of `code`, `state`, `iss`, `error`, `error_description`", "reason": "unknown_parameter", "state_spent": true},
+      {"step": "C9", "check": "exactly one of `code` and `error` is present", "reason": "mixed_code_and_error", "state_spent": true},
+      {"step": "C10", "check": "`iss` is present", "reason": "missing_iss", "state_spent": true},
+      {"step": "C11", "check": "`iss` equals the pinned issuer byte for byte", "reason": "iss_mismatch", "state_spent": true},
+      {"step": "C12", "check": "the response is not an authorization error", "reason": "authorization_error", "state_spent": true},
+      {"step": "C13", "check": "`code` matches its type", "reason": "invalid_code", "state_spent": true}
+    ],
+    "accepted": {"outcome": "exchange", "state_spent": true},
+    "refusal": "no token request, no account, no session and no session cookie; 303 to a fixed local destination chosen from an allowlist by key, never from the query; `Cache-Control: no-store`, `Referrer-Policy: no-referrer`; C1 answers 405",
+    "after_exchange": "validate the token response and ID token per `token_endpoint.success` and `id_token`, then apply `state_matrix`; the callback URL is replaced by an immediate clean 303"
+  },
+
+  "upstream": {
+    "rule": "every authorization re-enters the upstream provider; exactly one static confidential upstream client with exactly one callback; the upstream client is never a first-party, combined, Matrix, Drive, operator or introspection client",
+    "authorization_parameters": {
+      "required": {"client_id": "the pinned static upstream client", "response_type": "code", "response_mode": "query", "redirect_uri": "<issuer>upstream/callback", "scope": "openid", "state": "fresh", "nonce": "fresh", "code_challenge": "fresh S256", "code_challenge_method": "S256"},
+      "optional": {"prompt": "login, only for the switch action"}
+    },
+    "token_client_auth": "client_secret_basic",
+    "callback": {
+      "evaluation_order": [
+        {"check": "GET, top-level navigation, valid query without repeated names, browser handle present, upstream `state` names an unspent unexpired transaction bound to this handle", "on_failure": {"disposition": "render", "status": 400, "error": "interaction_expired", "state_spent": false}},
+        {"check": "the upstream transaction is spent atomically", "on_failure": null},
+        {"check": "exactly one of `code` and `error`; `iss`, when present or when advertised by the pinned upstream metadata, equals the pinned upstream issuer", "on_failure": {"disposition": "redirect", "error": "server_error"}},
+        {"check": "upstream `error=access_denied`", "on_failure": {"disposition": "redirect", "error": "access_denied"}},
+        {"check": "code exchange with the stored S256 verifier; ID token signature, pinned key, algorithm, exact issuer, single audience, `azp` if present, nonce, nonempty subject, `exp`, `iat` and applicable hash claims", "on_failure": {"disposition": "redirect", "error": "server_error"}},
+        {"check": "the upstream access token, and any unexpected refresh token, is revoked at the upstream revocation endpoint and all upstream token material is discarded", "on_failure": {"disposition": "redirect", "error": "server_error"}},
+        {"check": "`atum_id_begin` accepts the verified issuer and subject", "on_failure": {"disposition": "redirect", "error": "per `sql.refusal_mapping`"}}
+      ],
+      "accepted": {"status": 303, "location": "<issuer>interaction/{uid}/consent"}
+    },
+    "counters": "a successful flow shows exactly one upstream authorization, one code exchange with `code_challenge_method=S256`, one revocation, and zero registration, device, UserInfo, introspection or refresh calls",
+    "retention": "no upstream token, upstream subject, email, name or relay address is persisted outside the identity resolver, logged, or sent to a relying party"
+  },
+
+  "token_endpoint": {
+    "method": "POST",
+    "path": "token",
+    "content_type": "application/x-www-form-urlencoded",
+    "form": {"type": "object", "required": {
+      "grant_type": {"const": "authorization_code"},
+      "code": {"ref": "authorization_code"},
+      "redirect_uri": {"type": "string", "min": 1, "max": 512},
+      "code_verifier": {"ref": "code_verifier"},
+      "client_id": {"ref": "client_id"},
+      "client_assertion_type": {"const": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"},
+      "client_assertion": {"type": "string", "min": 1, "max": 4096}
+    }, "additional": false},
+    "transport_rules": ["no `Authorization` header, client secret, cookie or query credential", "each form field exactly once", "body at most `form_body_bytes_max` bytes"],
+    "client_assertion": {"ref": "client_assertions.token"},
+    "evaluation_order": [
+      {"step": "T1", "check": "method is POST", "status": 405, "error": "invalid_request"},
+      {"step": "T2", "check": "content type, body size, valid form encoding, supported client_assertion_type if supplied, no repeated field, no cookie and an empty query string", "status": 400, "error": "invalid_request"},
+      {"step": "T3", "check": "client authentication is exactly `client_id`, `client_assertion_type` and `client_assertion`: no `Authorization` header and no `client_secret`", "status": 401, "error": "invalid_client"},
+      {"step": "T4", "check": "the client is registered with a matching digest and status `cohort` or `live`, and `client_assertions.verification_order` passes for kind `token`", "status": 401, "error": "invalid_client"},
+      {"step": "T5", "check": "`grant_type` is exactly `authorization_code`", "status": 400, "error": "unsupported_grant_type"},
+      {"step": "T6", "check": "the remaining form matches its schema except a missing verifier is handled by the provider at T7", "status": 400, "error": "invalid_request"},
+      {"step": "T7", "check": "the code is known, unexpired, unconsumed and issued to this client; `redirect_uri` equals the authorization request's; the verifier matches the S256 challenge; `atum_id_bind_token` binds", "status": 400, "error": "invalid_grant"}
+    ],
+    "success": {
+      "status": 200,
+      "headers": {"Content-Type": "application/json", "Cache-Control": "no-store"},
+      "body": {"type": "object", "required": {
+        "access_token": {"ref": "opaque_access_token"},
+        "token_type": {"const": "Bearer"},
+        "expires_in": {"type": "integer", "min": 1, "max": 300},
+        "id_token": {"type": "string", "min": 1, "max": 4096},
+        "scope": {"const": "openid"}
+      }, "additional": false},
+      "rule": "the access token is bound through `atum_id_bind_token` before the response is released; a `refresh_token` or any other member is a contract violation"
+    },
+    "errors": [
+      {"cause": "a method other than POST", "status": 405, "error": "invalid_request"},
+      {"cause": "repeated, unknown or malformed form field, including an unsupported assertion type; a missing `code` or `redirect_uri`", "status": 400, "error": "invalid_request"},
+      {"cause": "any `grant_type` other than `authorization_code`", "status": 400, "error": "unsupported_grant_type"},
+      {"cause": "unknown, disabled or dark client; absent client authentication or another method; any client assertion refusal including a replayed `jti`", "status": 401, "error": "invalid_client"},
+      {"cause": "unknown, expired, consumed or foreign code; missing or wrong verifier; redirect URI that differs from the authorization request; a grant refused by `atum_id_bind_token`", "status": 400, "error": "invalid_grant"},
+      {"cause": "request budget exceeded", "status": 429, "error": "rate_limited", "headers": ["Retry-After"]},
+      {"cause": "database, lock or dependency unavailable within the bounded wait", "status": 503, "error": "temporarily_unavailable", "headers": ["Retry-After"]},
+      {"cause": "unexpected fault", "status": 500, "error": "server_error"}
+    ],
+    "error_body": {"type": "object", "required": {"error": {"type": "string", "min": 1, "max": 64}}, "optional": {"error_description": {"type": "string", "max": 256}}, "additional": false},
+    "code_rules": [
+      "a code is single use and lives at most `authorization_code_ttl_seconds_max` seconds",
+      "of several exchanges of one code, sequential or simultaneous, across processes, exactly one succeeds",
+      "Refusal before provider consumption (including authentication, grant type, redirect and PKCE) issues nothing and leaves an unspent code usable until expiry. No recovery is promised after consumption.",
+      "a second otherwise valid presentation of a consumed code revokes the grant, the access token and the completion authority bound to it; an ID token already delivered cannot be recalled and expires within `id_token_lifetime_seconds_max`"
+    ]
+  },
+
+  "client_assertions": {
+    "rule": "RFC 7523 JWT client authentication, ES256, verified with a maintained JOSE library against the client's reviewed static JWKs; three assertion kinds that are never interchangeable",
+    "common": {
+      "header": {"alg": "ES256", "kid": "a key of the client named by the form `client_id`"},
+      "claims": {"iss": "equals the form `client_id`", "sub": "equals the form `client_id`", "aud": "one string, exactly the kind's audience; an array is refused", "iat": "numeric date, at most 5 seconds ahead", "exp": "numeric date, after `iat`, at most `iat` plus `client_assertion_lifetime_seconds_max`, strictly after now", "jti": "matches type `jti`"},
+      "replay": "`(client_id, jti)` is single use across all three kinds and across processes and restarts until `exp` plus 5 seconds. Record after signature and claim validation and before digest and grant checks. A retry always carries a new assertion"
+    },
+    "token": {
+      "endpoint": "token",
+      "typ": "absent or `JWT`",
+      "aud": "<issuer>token",
+      "claim_allowlist": ["iss", "sub", "aud", "iat", "exp", "jti", "nbf"],
+      "nbf": "optional; when present a numeric date not after now"
+    },
+    "link_complete": {
+      "endpoint": "link/complete",
+      "typ": "atum-id-link-complete+jwt",
+      "aud": "<issuer>link/complete",
+      "claim_allowlist": ["iss", "sub", "aud", "iat", "exp", "jti", "atum_request_digest"],
+      "atum_request_digest": "required; equals `request_digests.link_complete` recomputed by the service from the received request"
+    },
+    "link_status": {
+      "endpoint": "link/status",
+      "typ": "atum-id-link-status+jwt",
+      "aud": "<issuer>link/status",
+      "claim_allowlist": ["iss", "sub", "aud", "iat", "exp", "jti", "atum_request_digest"],
+      "atum_request_digest": "required; equals `request_digests.link_status` recomputed by the service from the received request"
+    },
+    "verification_order": [
+      {"check": "three unpadded base64url segments, at most `jwt_bytes_max` bytes", "reason": "malformed_jwt"},
+      {"check": "header is a strict JSON object with members only from `jwt_header_allowlist`", "reason": "header_invalid"},
+      {"check": "`alg` is ES256", "reason": "alg_not_allowed"},
+      {"check": "`typ` is the kind's `typ`", "reason": "typ_mismatch"},
+      {"check": "`kid` names a reviewed key of the form `client_id`", "reason": "unknown_kid"},
+      {"check": "the signature verifies", "reason": "bad_signature"},
+      {"check": "payload is a strict JSON object", "reason": "payload_invalid"},
+      {"check": "every claim is in the kind's allowlist", "reason": "claim_not_allowed"},
+      {"check": "`iss`, `sub`, `aud`, `iat`, `exp`, `jti` are present, and `atum_request_digest` for the link kinds", "reason": "claim_missing"},
+      {"check": "`iss` equals the form `client_id`", "reason": "iss_mismatch"},
+      {"check": "`sub` equals the form `client_id`", "reason": "sub_mismatch"},
+      {"check": "`aud` is the kind's audience as one string", "reason": "aud_mismatch"},
+      {"check": "`iat`, `exp` and `nbf` are integers", "reason": "time_malformed"},
+      {"check": "`exp` is after `iat` and at most `iat` plus 60", "reason": "lifetime_exceeded"},
+      {"check": "`exp` is strictly after now", "reason": "expired"},
+      {"check": "`iat` is at most 5 seconds ahead and `nbf`, if present, is not in the future", "reason": "iat_in_future"},
+      {"check": "`jti` matches its type", "reason": "jti_invalid"},
+      {"check": "`(client_id, jti)` is unused", "reason": "jti_replayed"},
+      {"check": "`atum_request_digest` equals the recomputed digest", "reason": "digest_mismatch"}
+    ],
+    "http": {"status": 401, "error": "invalid_client", "rule": "every refusal in `verification_order` has this one response; never return the internal reason or log the assertion"}
+  },
+
+  "id_token": {
+    "header": {"type": "object", "required": {"alg": {"const": "ES256"}, "kid": {"ref": "kid"}}, "additional": false},
+    "claim_allowlist": ["iss", "aud", "sub", "iat", "exp", "nonce", "atum_installation_id", "atum_link_state", "atum_link_epoch", "atum_link_attempt"],
+    "sub_regex": "^ps_[A-Za-z0-9_-]{43}$",
+    "payload": {"anyOf": [
+      {"type": "object", "required": {
+        "iss": {"ref": "https_issuer"}, "aud": {"ref": "client_id"}, "sub": {"ref": "pairwise_subject"},
+        "iat": {"ref": "numeric_date"}, "exp": {"ref": "numeric_date"}, "nonce": {"ref": "nonce_value"},
+        "atum_installation_id": {"ref": "uuid"}, "atum_link_state": {"const": "never_linked"}, "atum_link_epoch": {"const": 0},
+        "atum_link_attempt": {"ref": "b64u43"}
+      }, "additional": false},
+      {"type": "object", "required": {
+        "iss": {"ref": "https_issuer"}, "aud": {"ref": "client_id"}, "sub": {"ref": "pairwise_subject"},
+        "iat": {"ref": "numeric_date"}, "exp": {"ref": "numeric_date"}, "nonce": {"ref": "nonce_value"},
+        "atum_installation_id": {"ref": "uuid"}, "atum_link_state": {"enum": ["linked", "unlinked"]}, "atum_link_epoch": {"ref": "linked_epoch"}
+      }, "additional": false}
+    ]},
+    "bindings": [
+      {"claim": "iss", "equals": "the pinned environment issuer, byte for byte"},
+      {"claim": "aud", "equals": "the relying party's own client_id, as one JSON string; an array, even of one element, is refused"},
+      {"claim": "nonce", "equals": "the nonce stored for the spent transaction"},
+      {"claim": "sub", "equals": "the token of the principal's primary, immutable principal and app pair; never derived, reassigned or reactivated"},
+      {"claim": "atum_installation_id", "equals": "the installation of that pair"},
+      {"claim": "atum_link_state", "equals": "the link authority read under lock at authorization; `never_linked` with epoch 0, `linked` and `unlinked` with the current epoch 1 to 2147483647"},
+      {"claim": "atum_link_attempt", "equals": "32 random bytes, unpadded base64url, minted after consent for this grant only; present exactly when the state is `never_linked`; a correlation value with no account authority"}
+    ],
+    "time_rules": [
+      "`exp` is after `iat` and at most `iat` plus `id_token_lifetime_seconds_max`",
+      "`iat` is not after now plus `clock_skew_seconds_max`; `exp` is after now minus `clock_skew_seconds_max`"
+    ],
+    "standard_claim_emission": {"absent": ["at_hash", "auth_time", "azp", "sid", "jti"], "header_typ": "absent"},
+    "forbidden_claim_examples": [
+      "at_hash", "auth_time", "azp", "sid", "email", "email_verified", "phone", "phone_number", "phone_number_verified", "preferred_username", "name", "given_name",
+      "family_name", "nickname", "picture", "profile", "website", "gender", "birthdate", "zoneinfo", "locale", "address", "updated_at",
+      "acr", "amr", "c_hash", "s_hash", "jti", "nbf", "principal", "principal_id", "user_id", "atum_user_id", "upstream_sub",
+      "upstream_iss", "mas_sub", "match_hint", "atum_claim_id", "refresh_token"
+    ],
+    "verification_order": [
+      {"check": "three unpadded base64url segments, at most `jwt_bytes_max` bytes", "reason": "malformed_jwt"},
+      {"check": "header is a strict JSON object with members only from `jwt_header_allowlist`; `typ` is absent", "reason": "header_invalid"},
+      {"check": "`alg` is ES256", "reason": "alg_not_allowed"},
+      {"check": "`kid` names a key in the pinned issuer JWKS", "reason": "unknown_kid"},
+      {"check": "the selected key is the `public_jwk` shape", "reason": "key_policy"},
+      {"check": "the signature verifies", "reason": "bad_signature"},
+      {"check": "payload is a strict JSON object", "reason": "payload_invalid"},
+      {"check": "every claim is in `claim_allowlist`", "reason": "claim_not_allowed"},
+      {"check": "every required claim is present", "reason": "claim_missing"},
+      {"check": "`iss` binding", "reason": "iss_mismatch"},
+      {"check": "`aud` binding", "reason": "aud_mismatch"},
+      {"check": "`sub` matches `sub_regex`", "reason": "sub_malformed"},
+      {"check": "`iat` and `exp` are integers", "reason": "time_malformed"},
+      {"check": "lifetime rule", "reason": "lifetime_exceeded"},
+      {"check": "`exp` is after now minus skew", "reason": "expired"},
+      {"check": "`iat` is not after now plus skew", "reason": "iat_in_future"},
+      {"check": "`nonce` binding", "reason": "nonce_mismatch"},
+      {"check": "`atum_installation_id` is a lowercase UUID", "reason": "installation_malformed"},
+      {"check": "`atum_link_state` is one of the three states", "reason": "link_state_invalid"},
+      {"check": "`atum_link_epoch` is an integer, 0 exactly for `never_linked`, 1 to 2147483647 otherwise", "reason": "link_epoch_invalid"},
+      {"check": "`atum_link_attempt` is present and well formed exactly for `never_linked`", "reason": "link_attempt_invalid"}
+    ],
+    "storage": "the relying party stores a unique login transaction and a token fingerprint; ID tokens, access tokens and attempts stay server-side and never reach a browser, a log or a telemetry event"
+  },
+
+  "access_token": {
+    "shape": {"ref": "opaque_access_token"},
+    "rules": [
+      "opaque, never a JWT; it contains no `.`",
+      "scope is exactly `openid`; the server-side resource is exclusively the link-completion URL with purpose `link.complete`",
+      "it carries completion authority only when the grant's ID token state is `never_linked`; a `linked` or `unlinked` sign-in receives an access token with no authority anywhere",
+      "it is bound to its grant and client by digest before release and is useless at the upstream provider, the app, the shell and every other endpoint",
+      "its digest is lowercase hex SHA-256 over its UTF-8 bytes, the convention of `apps/shell/src/lib/link-initiation.ts` and `apps/shell/src/lib/claims/index.ts`"
+    ]
+  },
+
+  "request_digests": {
+    "encoding": "UTF-8 text; each listed line is followed by one LF (0x0A), including the last; no CR, no byte order mark, no other whitespace; the digest is the lowercase hex SHA-256 of those bytes",
+    "link_complete": {
+      "lines": [
+        {"name": "domain", "value": "atum.id/1 link.complete"},
+        {"name": "method", "value": "POST"},
+        {"name": "url", "value": "the pinned link-completion URL, exactly as configured: <issuer>link/complete"},
+        {"name": "token_sha256", "value": "lowercase hex SHA-256 of the UTF-8 bytes of the bearer access token"},
+        {"name": "claim_id", "value": "the form `claim_id`, a lowercase UUID"},
+        {"name": "claim_token_sha256", "value": "lowercase hex SHA-256 of the UTF-8 bytes of the form `claim_token`"}
+      ]
+    },
+    "link_status": {
+      "lines": [
+        {"name": "domain", "value": "atum.id/1 link.status"},
+        {"name": "method", "value": "POST"},
+        {"name": "url", "value": "the pinned link-status URL, exactly as configured: <issuer>link/status"},
+        {"name": "claim_id", "value": "the form `claim_id`, a lowercase UUID"},
+        {"name": "link_attempt_sha256", "value": "lowercase hex SHA-256 of the UTF-8 bytes of the form `link_attempt`"}
+      ]
+    }
+  },
+
+  "link_complete": {
+    "method": "POST",
+    "path": "link/complete",
+    "transport_rules": [
+      "TLS, server to server only; no CORS response header on any method",
+      "`Authorization: Bearer <opaque access token>` exactly once",
+      "`Content-Type: application/x-www-form-urlencoded`, optionally with `charset=UTF-8`",
+      "no `Cookie` header, no `Origin` header, an empty query string",
+      "each form field exactly once; body at most `form_body_bytes_max` bytes"
+    ],
+    "form": {"type": "object", "required": {
+      "client_id": {"ref": "client_id"},
+      "client_assertion_type": {"const": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"},
+      "client_assertion": {"type": "string", "min": 1, "max": 4096},
+      "claim_id": {"ref": "uuid"},
+      "claim_token": {"ref": "b64u43"}
+    }, "additional": false},
+    "client_assertion": {"ref": "client_assertions.link_complete"},
+    "evaluation_order": [
+      {"step": "L1", "check": "method is POST", "status": 405, "error": "invalid_request"},
+      {"step": "L2", "check": "transport rules other than the bearer", "status": 400, "error": "invalid_request"},
+      {"step": "L3", "check": "the bearer is present once and matches `opaque_access_token`", "status": 401, "error": "invalid_token"},
+      {"step": "L4", "check": "client authentication is exactly `client_id`, `client_assertion_type` and `client_assertion`, with no `client_secret`", "status": 401, "error": "invalid_client"},
+      {"step": "L5", "check": "the form matches its schema", "status": 400, "error": "invalid_request"},
+      {"step": "L6", "check": "`client_assertions.verification_order` for kind `link_complete`, with the digest recomputed from this request", "status": 401, "error": "invalid_client"},
+      {"step": "L7", "check": "`atum_id_complete_link` commits or replays", "status": "per `sql.refusal_mapping`", "error": "per `sql.refusal_mapping`"}
+    ],
+    "receipt": {
+      "status": 200,
+      "headers": {"Content-Type": "application/json", "Cache-Control": "no-store"},
+      "body": {"type": "object", "required": {"claim_id": {"ref": "uuid"}, "installation_id": {"ref": "uuid"}, "link_epoch": {"ref": "linked_epoch"}}, "additional": false},
+      "rules": [
+        "one commit writes one receipt, one canonical redemption and one lifecycle outbox transition together; the receipt is unique on grant, token digest and claim and records the request digest",
+        "an exact retry with a new assertion, the same client, token, claim_id and claim_token, while the token is unexpired and the grant and client are current, returns the same receipt bytes and writes nothing",
+        "any other input against a committed grant, token or claim is `link_conflict`; an expired or revoked grant is `invalid_token`; a reused assertion is `invalid_client`",
+        "a receipt is never a session, never proof of delivery and never revives an expired bearer; only signed `atum.app-lifecycle/2` delivery at the receipt's epoch releases an app session"
+      ]
+    },
+    "errors": [
+      {"error": "invalid_request", "status": [400, 405], "retry": "no"},
+      {"error": "invalid_token", "status": [401], "retry": "restart the login", "headers": ["WWW-Authenticate"]},
+      {"error": "invalid_client", "status": [401], "retry": "with a new assertion only when the cause was transport"},
+      {"error": "link_denied", "status": [403], "retry": "no; keep the pending claim, read link status, then restart the login"},
+      {"error": "link_conflict", "status": [409], "retry": "no"},
+      {"error": "rate_limited", "status": [429], "retry": "after `Retry-After`", "headers": ["Retry-After"]},
+      {"error": "temporarily_unavailable", "status": [503], "retry": "after `Retry-After`, with a new assertion", "headers": ["Retry-After"]},
+      {"error": "server_error", "status": [500], "retry": "read link status first"}
+    ],
+    "error_body": {"type": "object", "required": {"error": {"enum": ["invalid_request", "invalid_token", "invalid_client", "link_denied", "link_conflict", "rate_limited", "temporarily_unavailable", "server_error"]}}, "additional": false},
+    "non_disclosure": "`link_denied` is one code for every authority refusal: wrong app, version, principal, grant or attempt, an unbound, expired, revoked, superseded or foreign claim, a superseded or native initiation, a stale epoch, withdrawn consent, an ineligible app; the response never says which, and never whether another account or claim exists"
+  },
+
+  "link_status": {
+    "method": "POST",
+    "path": "link/status",
+    "purpose": "read-only reconciliation of one retained pending claim when the completion response was lost; it changes nothing and carries no account field",
+    "transport_rules": ["as `link_complete`, without a bearer: no `Authorization` header"],
+    "form": {"type": "object", "required": {
+      "client_id": {"ref": "client_id"},
+      "client_assertion_type": {"const": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"},
+      "client_assertion": {"type": "string", "min": 1, "max": 4096},
+      "claim_id": {"ref": "uuid"},
+      "link_attempt": {"ref": "b64u43"}
+    }, "additional": false},
+    "client_assertion": {"ref": "client_assertions.link_status"},
+    "response": {
+      "status": 200,
+      "headers": {"Content-Type": "application/json", "Cache-Control": "no-store"},
+      "body": {"anyOf": [
+        {"type": "object", "required": {"claim_id": {"ref": "uuid"}, "status": {"const": "committed"}, "installation_id": {"ref": "uuid"}, "link_epoch": {"ref": "linked_epoch"}}, "additional": false},
+        {"type": "object", "required": {"claim_id": {"ref": "uuid"}, "status": {"enum": ["open", "fenced", "unknown"]}}, "additional": false}
+      ]}
+    },
+    "statuses": {
+      "committed": "a receipt exists for this client, claim and attempt; wait for signed delivery at `link_epoch`",
+      "open": "the grant is unexpired and unfenced and has not committed; it may still commit, so the claim stays pending",
+      "fenced": "under the platform lock the grant is expired or fenced and has no receipt; it can never commit; the app may replace the claim after it also confirms the claim is not redeemed",
+      "unknown": "no record matches this exact client, claim and attempt, or the state cannot be read; this never means not redeemed and the claim stays pending"
+    },
+    "errors": [
+      {"error": "invalid_request", "status": [400, 405]},
+      {"error": "invalid_client", "status": [401]},
+      {"error": "rate_limited", "status": [429], "headers": ["Retry-After"]},
+      {"error": "temporarily_unavailable", "status": [503], "headers": ["Retry-After"]},
+      {"error": "server_error", "status": [500]}
+    ]
+  },
+
+  "claims_web_extension": {
+    "base": "atum.claims/2, unchanged: POST /api/platform/identity/claims with the app credential and scope `identity.claim.create`",
+    "name": "atum.claims/2 web completion through Atum ID",
+    "create": {
+      "profile": "atum.claims/2",
+      "link_attempt": "the verified ID token's `atum_link_attempt`, sent server to server after the app recorded a CSRF-protected, authenticated choice for the exact pending new account and the verified Atum ID transaction",
+      "return_uri": "the app's exact approved return URI",
+      "external_account_ref_hash": "the app's keyed reference to the exact reserved local account",
+      "idempotency_key": "the durable key of this login attempt; a replay returns metadata and never a claim token",
+      "preflight": ["ATUM_MATRIX_DOMAIN_ENABLED", "ATUM_MATRIX_APP_LINKS_ENABLED", "ATUM_LINK_INITIATION_ENABLED", "the app credential, the approved version and no issuance pause"]
+    },
+    "differences_from_native": [
+      "the claim token never enters a browser: no `/link/claim#` navigation, no matrix-handoff, no loopback or associated-domain return and no return code",
+      "the claim is redeemed only by `POST <issuer>link/complete` with both credentials; attachment, return proof and confirmation happen inside one `atum_id_complete_link` transaction and are never observable in between",
+      "the initiation has the distinct origin `atum_id`, a null redirect, and the authenticated one-use access token digest as its return proof, allowed only for a principal with an Atum ID binding",
+      "the claim's stored attempt hash must equal the grant's attempt hash; a claim without an attempt, or with another attempt, is `link_denied`",
+      "the consent is the Atum ID decision recorded by `atum_id_authorize` for this grant plus the app's own recorded choice; neither is inferred from a callback or a status read"
+    ],
+    "preserved": [
+      "the native return check `matrix_claim_return_required`, the desktop and iOS redirect grammars and guarded confirmation stay in force for every other origin",
+      "an `atum_id` initiation is refused at native confirm entry; a native initiation is never consumed by `link/complete`; a live explicit native initiation is never superseded or cancelled by a login",
+      "there is no fallback to `atum.claims/1` and no v1 redemption of a claim created for this flow",
+      "lifecycle delivery is the unchanged `atum.app-lifecycle/2` `claim.redeemed` event; the first link has epoch 1"
+    ]
+  },
+
+  "sql": {
+    "schema": "atum_id",
+    "exposure": "private and unexposed: not in any PostgREST schema list; no grant to public, anon, authenticated or service_role",
+    "runtime_role": "atum_id_provider (NOLOGIN NOINHERIT), assumed at connection start by the dedicated login atum_id_login (LOGIN NOINHERIT) over verified TLS; session user and current role are asserted on connect and reconnect",
+    "function_rules": [
+      "`security definer`, `set search_path = ''`, qualified names, owned by a non-login role with the minimum underlying privileges; EXECUTE granted to `atum_id_provider` only",
+      "arguments are server-bound identifiers; no function accepts a browser-supplied principal, app, version, authority state or subject",
+      "every digest argument is 64 lowercase hex characters; raw tokens, codes, claim tokens and attempts are never arguments",
+      "client status, cohort, app version, active owner, deletion fence, consent version and epoch are re-read in the committing transaction",
+      "lock order: the canonical identity advisory lock for the app and principal, then the grant row, then the initiation row, then the claim row; waits are bounded by `sql_lock_wait_milliseconds_max`; no network call is made under a lock"
+    ],
+    "result_rules": [
+      "every function returns `jsonb` with an `outcome` member",
+      "a policy refusal is the committed result `{\"outcome\":\"refused\",\"reason\":<refusal code>}`, so rate counters, replay keys and revocations it recorded survive",
+      "exactly two exceptions exist and they write nothing: `atum_id_invalid_request` (SQLSTATE 22023) for a malformed argument, and `atum_id_busy` (SQLSTATE 40001) for lock contention, after which the caller retries the whole transaction with the same arguments",
+      "any other exception or a null result is `server_error` and is treated as an unknown outcome, never as a refusal"
+    ],
+    "refused": {"type": "object", "required": {"outcome": {"const": "refused"}, "reason": {"type": "string", "pattern": "[a-z_]{1,40}"}}, "additional": false},
+    "functions": [
+      {
+        "name": "atum_id_client_states",
+        "signature": "atum_id.atum_id_client_states() returns jsonb",
+        "arguments": [],
+        "volatility": "stable",
+        "returns": {"type": "object", "required": {"outcome": {"const": "ok"}, "clients": {"type": "array", "items": {"type": "object", "required": {
+          "client_id": {"ref": "client_id"}, "app_id": {"ref": "uuid"}, "status": {"ref": "client_status"}, "metadata_sha256": {"ref": "hex64"}
+        }, "additional": false}, "max": 64, "unique": true}}, "additional": false},
+        "refusals": [],
+        "notes": "nonsecret parity read; a client absent from the result, or with another digest, is refused locally as unknown"
+      },
+      {
+        "name": "atum_id_begin",
+        "signature": "atum_id.atum_id_begin(target_client_id text, target_interaction_id text, verified_issuer text, verified_sub text, ip_bucket text) returns jsonb",
+        "arguments": [
+          {"name": "target_client_id", "sql_type": "text", "nullable": false, "schema": {"ref": "client_id"}},
+          {"name": "target_interaction_id", "sql_type": "text", "nullable": false, "schema": {"ref": "interaction_uid"}},
+          {"name": "verified_issuer", "sql_type": "text", "nullable": false, "schema": {"ref": "https_issuer"}},
+          {"name": "verified_sub", "sql_type": "text", "nullable": false, "schema": {"type": "string", "min": 1, "max": 255}},
+          {"name": "ip_bucket", "sql_type": "text", "nullable": false, "schema": {"ref": "hex64"}}
+        ],
+        "volatility": "volatile",
+        "returns": {"type": "object", "required": {
+          "outcome": {"const": "consent_required"},
+          "account_label": {"type": "string", "min": 1, "max": 64},
+          "app": {"type": "object", "required": {"app_id": {"ref": "uuid"}, "app_version_id": {"ref": "uuid"}, "display_name": {"type": "string", "min": 1, "max": 80}}, "additional": false},
+          "link_state": {"ref": "link_state"},
+          "decisions_required": {"type": "array", "items": {"enum": ["account_terms", "app_connection"]}, "min": 1, "max": 2, "unique": true},
+          "versions": {"type": "object", "required": {"account_terms": {"type": "integer", "min": 1, "max": 999999}, "app_connection": {"type": "integer", "min": 1, "max": 999999}}, "additional": false}
+        }, "additional": false},
+        "refusals": ["client_denied", "cohort_denied", "identity_denied", "app_unavailable", "link_unavailable", "interaction_denied", "rate_limited"],
+        "notes": "resolves the exact upstream issuer and subject through the existing resolver; the cohort is checked against existing identities before any principal is created; `account_label` is an Atum handle or alias, never an email, phone or upstream name; `app_connection` is always required, `account_terms` only when the current version is unacknowledged"
+      },
+      {
+        "name": "atum_id_authorize",
+        "signature": "atum_id.atum_id_authorize(target_interaction_id text, decision text, versions jsonb, locale text, copy_digest text) returns jsonb",
+        "arguments": [
+          {"name": "target_interaction_id", "sql_type": "text", "nullable": false, "schema": {"ref": "interaction_uid"}},
+          {"name": "decision", "sql_type": "text", "nullable": false, "schema": {"enum": ["approve", "deny"]}},
+          {"name": "versions", "sql_type": "jsonb", "nullable": false, "schema": {"type": "object", "required": {"app_connection": {"type": "integer", "min": 1, "max": 999999}}, "optional": {"account_terms": {"type": "integer", "min": 1, "max": 999999}}, "additional": false}},
+          {"name": "locale", "sql_type": "text", "nullable": false, "schema": {"ref": "locale"}},
+          {"name": "copy_digest", "sql_type": "text", "nullable": false, "schema": {"ref": "hex64"}}
+        ],
+        "volatility": "volatile",
+        "returns": {"anyOf": [
+          {"type": "object", "required": {
+            "outcome": {"const": "approved"}, "grant_ref": {"ref": "uuid"}, "sub": {"ref": "pairwise_subject"}, "installation_id": {"ref": "uuid"},
+            "link_state": {"const": "never_linked"}, "link_epoch": {"const": 0}, "link_attempt": {"ref": "b64u43"}
+          }, "additional": false},
+          {"type": "object", "required": {
+            "outcome": {"const": "approved"}, "grant_ref": {"ref": "uuid"}, "sub": {"ref": "pairwise_subject"}, "installation_id": {"ref": "uuid"},
+            "link_state": {"enum": ["linked", "unlinked"]}, "link_epoch": {"ref": "linked_epoch"}
+          }, "additional": false},
+          {"type": "object", "required": {"outcome": {"const": "denied"}}, "additional": false}
+        ]},
+        "refusals": ["interaction_denied", "consent_stale", "client_denied", "cohort_denied", "identity_denied", "app_unavailable", "link_unavailable"],
+        "notes": "one decision per interaction; records locale, versions, copy digest, parties, time and transaction; reads or creates the allowed pair only on approve and never revives a revoked row; `grant_ref` is fresh for this interaction and the adapter joins it to the provider grant and code; `link_attempt` is returned once and only its hash is stored"
+      },
+      {
+        "name": "atum_id_bind_token",
+        "signature": "atum_id.atum_id_bind_token(target_grant_ref uuid, token_digest text, token_expires_at timestamptz) returns jsonb",
+        "arguments": [
+          {"name": "target_grant_ref", "sql_type": "uuid", "nullable": false, "schema": {"ref": "uuid"}},
+          {"name": "token_digest", "sql_type": "text", "nullable": false, "schema": {"ref": "hex64"}},
+          {"name": "token_expires_at", "sql_type": "timestamptz", "nullable": false, "schema": {"type": "string", "pattern": "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"}}
+        ],
+        "volatility": "volatile",
+        "returns": {"type": "object", "required": {"outcome": {"const": "bound"}, "completion_authority": {"type": "boolean"}}, "additional": false},
+        "refusals": ["grant_denied", "client_denied"],
+        "notes": "called once at code exchange before the token response is released; expiry is at most 300 seconds ahead; `completion_authority` is true exactly for a `never_linked` grant; a second call for one grant revokes the grant and its completion authority and answers `grant_denied`"
+      },
+      {
+        "name": "atum_id_complete_link",
+        "signature": "atum_id.atum_id_complete_link(target_client_id text, token_digest text, target_claim_id uuid, claim_token_digest text, assertion_jti text, request_digest text) returns jsonb",
+        "arguments": [
+          {"name": "target_client_id", "sql_type": "text", "nullable": false, "schema": {"ref": "client_id"}},
+          {"name": "token_digest", "sql_type": "text", "nullable": false, "schema": {"ref": "hex64"}},
+          {"name": "target_claim_id", "sql_type": "uuid", "nullable": false, "schema": {"ref": "uuid"}},
+          {"name": "claim_token_digest", "sql_type": "text", "nullable": false, "schema": {"ref": "hex64"}},
+          {"name": "assertion_jti", "sql_type": "text", "nullable": false, "schema": {"ref": "jti"}},
+          {"name": "request_digest", "sql_type": "text", "nullable": false, "schema": {"ref": "hex64"}}
+        ],
+        "volatility": "volatile",
+        "returns": {"type": "object", "required": {
+          "outcome": {"enum": ["committed", "replayed"]}, "claim_id": {"ref": "uuid"}, "installation_id": {"ref": "uuid"}, "link_epoch": {"ref": "linked_epoch"}
+        }, "additional": false},
+        "refusals": ["client_denied", "assertion_replayed", "token_denied", "link_denied", "link_conflict", "rate_limited"],
+        "notes": "records `(client, jti)` first; then, under the lock order, re-reads the grant, client, eligibility, principal, pair, consent, epoch, any live native initiation and the claim; issues, binds, attaches and consumes the `atum_id` initiation and calls the guarded canonical redemption in this one transaction; re-reads state, epoch and the exact outbox row and rolls back on any mismatch"
+      },
+      {
+        "name": "atum_id_claim_status",
+        "signature": "atum_id.atum_id_claim_status(target_client_id text, target_claim_id uuid, attempt_digest text) returns jsonb",
+        "arguments": [
+          {"name": "target_client_id", "sql_type": "text", "nullable": false, "schema": {"ref": "client_id"}},
+          {"name": "target_claim_id", "sql_type": "uuid", "nullable": false, "schema": {"ref": "uuid"}},
+          {"name": "attempt_digest", "sql_type": "text", "nullable": false, "schema": {"ref": "hex64"}}
+        ],
+        "volatility": "stable",
+        "returns": {"anyOf": [
+          {"type": "object", "required": {"outcome": {"const": "ok"}, "status": {"const": "committed"}, "claim_id": {"ref": "uuid"}, "installation_id": {"ref": "uuid"}, "link_epoch": {"ref": "linked_epoch"}}, "additional": false},
+          {"type": "object", "required": {"outcome": {"const": "ok"}, "status": {"enum": ["open", "fenced", "unknown"]}, "claim_id": {"ref": "uuid"}}, "additional": false}
+        ]},
+        "refusals": ["client_denied", "rate_limited"],
+        "notes": "read only; limited to the exact client, claim and attempt; `fenced` is reported only under the identity lock; a missing record is `unknown`"
+      },
+      {
+        "name": "atum_id_revoke_grant",
+        "signature": "atum_id.atum_id_revoke_grant(target_grant_ref uuid) returns jsonb",
+        "arguments": [{"name": "target_grant_ref", "sql_type": "uuid", "nullable": false, "schema": {"ref": "uuid"}}],
+        "volatility": "volatile",
+        "returns": {"type": "object", "required": {"outcome": {"const": "revoked"}}, "additional": false},
+        "refusals": [],
+        "notes": "Idempotently fence the grant and its completion authority under the canonical lock before deleting adapter state. Unknown, expired and already revoked references return the same outcome. Preserve committed receipts and outbox events. Enforce deadlines on every use even without a cleanup call."
+      }
+    ],
+    "refusal_mapping": [
+      {"reason": "client_denied", "meaning": "unknown, disabled or dark client, or a metadata digest mismatch", "authorization": "invalid_client, rendered 400", "token": [401, "invalid_client"], "link_complete": [401, "invalid_client"], "link_status": [401, "invalid_client"]},
+      {"reason": "cohort_denied", "meaning": "the verified identity is not on the client's allowlist; no principal was created", "authorization": "access_denied, redirect"},
+      {"reason": "identity_denied", "meaning": "not the pinned upstream issuer, or the principal is not an active human, or deletion has fenced it", "authorization": "access_denied, redirect"},
+      {"reason": "app_unavailable", "meaning": "app inactive, version not approved and conformant, or eligibility missing", "authorization": "access_denied, redirect"},
+      {"reason": "link_unavailable", "meaning": "revoked pair, inconsistent identity, unclaimed authority or several active links", "authorization": "access_denied, redirect"},
+      {"reason": "interaction_denied", "meaning": "unknown, expired or already decided interaction", "authorization": "interaction_expired, rendered 400"},
+      {"reason": "consent_stale", "meaning": "a version or copy digest is not current", "authorization": "consent_stale, rendered 409"},
+      {"reason": "grant_denied", "meaning": "unknown, expired, revoked or already bound grant", "token": [400, "invalid_grant"]},
+      {"reason": "assertion_replayed", "meaning": "the `(client, jti)` pair was already recorded", "link_complete": [401, "invalid_client"]},
+      {"reason": "token_denied", "meaning": "unknown, expired, revoked or foreign token digest, or a token without completion authority", "link_complete": [401, "invalid_token"]},
+      {"reason": "link_denied", "meaning": "see `link_complete.non_disclosure`", "link_complete": [403, "link_denied"]},
+      {"reason": "link_conflict", "meaning": "a receipt exists for this grant, token or claim with other inputs", "link_complete": [409, "link_conflict"]},
+      {"reason": "rate_limited", "meaning": "a client, principal or address bucket is exhausted", "authorization": "rate_limited, rendered 429", "token": [429, "rate_limited"], "link_complete": [429, "rate_limited"], "link_status": [429, "rate_limited"]},
+      {"reason": "atum_id_busy", "meaning": "exception 40001 after bounded retries", "authorization": "temporarily_unavailable, redirect", "token": [503, "temporarily_unavailable"], "link_complete": [503, "temporarily_unavailable"], "link_status": [503, "temporarily_unavailable"]},
+      {"reason": "atum_id_invalid_request", "meaning": "exception 22023; a service defect, since the service validates first", "authorization": "server_error, redirect", "token": [500, "server_error"], "link_complete": [500, "server_error"], "link_status": [500, "server_error"]}
+    ]
+  },
+
+  "state_matrix": [
+    {"state": "never_linked", "decided_by": "Atum ID link authority under lock, at authorization",
+      "authorization": "code", "id_token": {"atum_link_state": "never_linked", "atum_link_epoch": 0, "atum_link_attempt": "present"}, "completion_authority": true,
+      "rp_result": "offer existing-account sign-in or an explicit new-account choice; resume only the exact unpromoted reservation; any prior link, unlink, other installation or active binding blocks just-in-time creation",
+      "rp_session": "only after signed delivery confirms the link at epoch 1 or higher for the same local user"},
+    {"state": "linked", "decided_by": "Atum ID link authority under lock, at authorization",
+      "authorization": "code", "id_token": {"atum_link_state": "linked", "atum_link_epoch": "N", "atum_link_attempt": "absent"}, "completion_authority": false,
+      "rp_result": "require the matching subject, installation, active link, same user, greatest applied epoch N and last operation claim.redeemed; lower or absent evidence is `pending_delivery`; a higher local epoch or an unlink at N is `conflict`",
+      "rp_session": "only on that exact match, rechecked under lock at activation"},
+    {"state": "unlinked", "decided_by": "Atum ID link authority under lock, at authorization",
+      "authorization": "code", "id_token": {"atum_link_state": "unlinked", "atum_link_epoch": "N", "atum_link_attempt": "absent"}, "completion_authority": false,
+      "rp_result": "require independent app reauthentication and the explicit reconnect of the existing connection path; never a new account and never a reconnect from history alone",
+      "rp_session": "never from this token"},
+    {"state": "disabled", "decided_by": "server-owned client status, at every boundary",
+      "authorization": "rendered 400 invalid_client, no redirect, no upstream contact", "token": "401 invalid_client", "link_complete": "401 invalid_client", "completion_authority": false,
+      "rp_result": "no creation and no cookies; show the retryable-later message and the other sign-in methods; unspent codes, grants and completions are fenced",
+      "rp_session": "never"},
+    {"state": "dark", "decided_by": "server-owned client status, at every boundary",
+      "authorization": "rendered 400 invalid_client, no redirect, no upstream contact", "token": "401 invalid_client", "link_complete": "401 invalid_client", "completion_authority": false,
+      "rp_result": "the entry stays hidden and direct starts are refused server-side; no creation and no cookies",
+      "rp_session": "never"},
+    {"state": "cohort_denied", "decided_by": "atum_id_begin and atum_id_authorize, after identity verification",
+      "authorization": "redirect error=access_denied", "completion_authority": false,
+      "rp_result": "refusal without disclosing why; no principal, pair, grant, account or cookie was created; the other sign-in methods remain",
+      "rp_session": "never"},
+    {"state": "outage", "decided_by": "bounded timeouts at the service and at the relying party",
+      "authorization": "redirect error=temporarily_unavailable when the redirect is verified and the browser binding is intact; otherwise rendered 503", "token": "503 temporarily_unavailable with Retry-After", "link_complete": "503 temporarily_unavailable with Retry-After", "completion_authority": false,
+      "rp_result": "a retryable outage message and the other sign-in methods; a loading, unknown or database-error state never creates an account or a cookie; an unknown completion outcome keeps the claim pending",
+      "rp_session": "never"},
+    {"state": "pending_delivery", "decided_by": "the relying party, comparing the token or receipt with applied signed lifecycle events",
+      "authorization": "code", "completion_authority": false,
+      "rp_result": "a pending page with bounded retry and the other sign-in methods; a receipt, a shadow or a pending claim is not evidence; a delivery after the browser transaction expired records state only and needs a fresh login",
+      "rp_session": "never until the matching signed event is applied"},
+    {"state": "conflict", "decided_by": "the relying party under its installation lock, in both binding directions",
+      "authorization": "code", "completion_authority": false,
+      "rp_result": "refusal with no creation, no cookies and no disclosure of another account: a higher local epoch, an unlink at the token's epoch, a subject, installation or user bound elsewhere, or a different signed-in app account; identity conflicts are quarantined for operator handling",
+      "rp_session": "never"}
+  ],
+
+  "error_matrix": {
+    "authorization_render": {
+      "transport": "HTML page with header `Atum-Id-Error`; never a redirect",
+      "codes": {
+        "invalid_request": [400, 405], "invalid_client": [400], "invalid_redirect_uri": [400], "unsupported_response_type": [400],
+        "interaction_expired": [400], "csrf_failed": [403], "consent_stale": [409], "rate_limited": [429],
+        "temporarily_unavailable": [503], "server_error": [500]
+      }
+    },
+    "authorization_redirect": {
+      "transport": "303 to the verified registered redirect URI",
+      "codes": ["invalid_request", "invalid_scope", "request_not_supported", "request_uri_not_supported", "registration_not_supported", "access_denied", "temporarily_unavailable", "server_error"]
+    },
+    "token": {
+      "transport": "JSON `token_endpoint.error_body`, `Cache-Control: no-store`",
+      "codes": {"invalid_request": [400, 405], "unsupported_grant_type": [400], "invalid_client": [401], "invalid_grant": [400], "rate_limited": [429], "temporarily_unavailable": [503], "server_error": [500]}
+    },
+    "link_complete": {
+      "transport": "JSON `link_complete.error_body`, `Cache-Control: no-store`",
+      "codes": {"invalid_request": [400, 405], "invalid_token": [401], "invalid_client": [401], "link_denied": [403], "link_conflict": [409], "rate_limited": [429], "temporarily_unavailable": [503], "server_error": [500]}
+    },
+    "link_status": {
+      "transport": "JSON with the single member `error`, `Cache-Control: no-store`",
+      "codes": {"invalid_request": [400, 405], "invalid_client": [401], "rate_limited": [429], "temporarily_unavailable": [503], "server_error": [500]}
+    },
+    "forbidden_endpoint": {"transport": "any body without token, registration or account data", "codes": {"not_found": [404]}},
+    "native_sql": {
+      "transport": "exception raised by the existing native functions and triggers of migrations 0137 and 0258; the number is the SQLSTATE, not an HTTP status",
+      "codes": {"matrix_return_denied": [42501], "link_initiation_invalid_request": [22023]}
+    },
+    "rp_callback": {
+      "transport": "303 to a fixed local destination, or 405",
+      "reasons": ["method_not_get", "not_navigation", "duplicate_parameter", "missing_state", "binding_missing", "state_unknown", "binding_mismatch", "state_spent", "state_expired", "unknown_parameter", "mixed_code_and_error", "missing_iss", "iss_mismatch", "authorization_error", "invalid_code"]
+    }
+  },
+
+  "vector_coverage": {
+    "file": "vectors.json",
+    "required_ids": [
+      "N-A1", "N-A2", "N-A3", "N-A4", "N-A5", "N-A6", "N-A7", "N-A8",
+      "N-T1", "N-T2", "N-T3", "N-T4", "N-T5", "N-T6", "N-T7",
+      "N-E1", "N-E2",
+      "N-C1", "N-C2", "N-C3", "N-C4", "N-C5",
+      "N-K1", "N-K2",
+      "N-U1", "N-U2", "N-U3", "N-U4", "N-U5", "N-U6",
+      "N-L1", "N-L2", "N-L3", "N-L4", "N-L5",
+      "N-O1"
+    ],
+    "kinds": ["request_digest", "client_metadata_digest", "id_token", "client_assertion", "authorization_request", "rp_callback", "discovery", "token_response", "scenario"],
+    "rules": [
+      "every negative vector names one fault, one expected HTTP status, one error code and whether a redirect is allowed",
+      "a negative test first asserts its positive control, then the exact response, zero unauthorized writes and no cookie or secret leakage",
+      "a crash, a timeout or a missing test route is never a passing rejection",
+      "every key and value in the vector file is synthetic and labelled TEST_ONLY_SYNTHETIC; none may be configured in any deployed environment"
+    ]
+  },
+
+  "g1": {
+    "meaning": "P0-G1 of the master plan: a migration-free private proof with the real pinned provider, one synthetic static client, a second isolated synthetic registration and a fixture resolver",
+    "amendment": "Immutable after G1. Amend in a new version directory.",
+    "proof": {
+      "provider_package": "oidc-provider",
+      "provider_version": "9.16.4",
+      "provider_commit": "be81102ca5279d2e15750fc13ef9479cf49dec51",
+      "assembled_app_git_tree": "fe8baa62ab58aa1ac60e3c1932a78dbf75a78aae",
+      "run_id": "g1-20261231T025458Z-fe8baa62ab58",
+      "passed_at": "2026-12-31T02:54:58Z",
+      "pre_freeze_manifest_sha256": "b71e814f36713318ecd56e62cbd859167de04cf818e1d9c679af0b9f231d1ca4",
+      "node": "24.21.0",
+      "openid_client": "6.8.8",
+      "chrome": "159.0.8154.113",
+      "g1": {
+        "groups": 5,
+        "mas_exchanges": 14,
+        "revocation_requests": 15
+      },
+      "conformance": {
+        "passed": 41,
+        "failed": 0,
+        "skipped": 0
+      },
+      "browser": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "vectors": 315
+    },
+    "open_items": [],
+    "resolutions": [
+      {"id":"G1-01","resolution":"oidc-provider 9.16.4 serves /authorize, /token and /jwks. Discovery is limited to the pinned fields. Every forbidden method and path in the probe matrix returned 404."},
+      {"id":"G1-02","resolution":"ID token headers contain alg and kid only. The signer omits at_hash, auth_time, azp, sid and jti. The response contains access_token, expires_in, id_token, scope=openid and token_type=Bearer only."},
+      {"id":"G1-03","resolution":"All 67 authorization vectors matched. A1–A7 render locally without cookies, including duplicate keys and unsupported response modes. B1–B7 redirect only to the verified URI. App prompts are refused."},
+      {"id":"G1-04","resolution":"Chrome 159 accepted both signed interaction and resume pairs for two tabs, then retained only the session pair. All names, the per-UID suffix and the .sig companions are pinned in browser.cookies."},
+      {"id":"G1-05","resolution":"openid-client 6.8.8 PrivateKeyJwt defaults to the bare issuer without typ. Use its public modifyAssertion hook to set the scalar aud to the exact token URL before signing. This exchange succeeded."},
+      {"id":"G1-06","resolution":"Interaction UID, authorization code and opaque access token each contain exactly 43 unpadded base64url characters."},
+      {"id":"G1-07","resolution":"Seven fixed functions are required. The adapter calls atum_id_revoke_grant before deleting grant state on destruction or reuse. Authority checks enforce expiry independently of cleanup."},
+      {"id":"G1-08","resolution":"WS-P4 fixes MAS client 01MGATVM7D4N2P9Q6R8S3V5W7X and the single upstream callback. Reserve moon-web for the first production RP. No production RP was registered or enabled at G1."},
+      {"id":"G1-09","resolution":"Chrome 159 followed both decision and switch redirects. Consent alone uses same-origin referrers and form-action restricted to self, the registered RP origin and configured MAS origin. Callback, error and token responses use no-referrer."},
+      {"id":"G1-10","resolution":"Authentication, unsupported grant and PKCE refusals precede consumption. Corrected requests with fresh assertions succeeded. Successful exchange consumes the code. Subsequent valid reuse revokes the grant and completion authority."},
+      {"id":"G1-11","resolution":"Only the exact scalar https://id.atumplatform.com/token is accepted in production. Fixture issuers substitute their own origin. Bare issuer, arrays and either link audience are invalid for token authentication."}
+    ]
+  }
+}

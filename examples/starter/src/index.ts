@@ -1,4 +1,13 @@
 export {
+  createStarterAtumIdRoutes,
+  InMemoryAtumIdTransactionStore,
+  type CreateStarterAtumIdRoutesOptions,
+  type StarterAtumIdPendingClaim,
+  type StarterAtumIdPendingChoice,
+  type StarterAtumIdRoutes,
+  type StarterAtumIdTransactionStore,
+} from "./atum-id-routes.js";
+export {
   createStarterActions,
   STARTER_CAPABILITIES,
   type StarterActionsConfig,

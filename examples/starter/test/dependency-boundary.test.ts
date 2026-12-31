@@ -20,7 +20,7 @@ async function sourceIn(directory: string): Promise<string> {
 }
 
 describe("starter dependency boundary", () => {
-  it("is a private example that depends only on the two SDK packages", async () => {
+  it("is a private example that depends only on the three SDK packages", async () => {
     const root = fileURLToPath(new URL("..", import.meta.url));
     const metadata = JSON.parse(
       await readFile(`${root}/package.json`, "utf8"),
@@ -30,6 +30,7 @@ describe("starter dependency boundary", () => {
       private: true,
       dependencies: {
         "@anka-ventures/expert-atum": "^0.5.0",
+        "@anka-ventures/expert-atum-id": "^0.1.0",
         "@anka-ventures/expert-runtime": "^0.3.0",
       },
     });
@@ -38,6 +39,7 @@ describe("starter dependency boundary", () => {
     expect(metadata.optionalDependencies).toBeUndefined();
     expect(Object.keys(metadata.dependencies ?? {}).sort()).toEqual([
       "@anka-ventures/expert-atum",
+      "@anka-ventures/expert-atum-id",
       "@anka-ventures/expert-runtime",
     ]);
   });
@@ -49,6 +51,7 @@ describe("starter dependency boundary", () => {
       .map((match) => match[1]);
     expect([...new Set(imports)].sort()).toEqual([
       "@anka-ventures/expert-atum",
+      "@anka-ventures/expert-atum-id",
       "@anka-ventures/expert-atum/bot-api",
       "@anka-ventures/expert-runtime",
       "@anka-ventures/expert-runtime/actions",
