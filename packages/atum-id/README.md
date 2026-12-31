@@ -48,8 +48,11 @@ const result = await atumId.handleCallback({
   consumeTransaction: (state, binding) => store.consume(state, binding),
 });
 
-// 5. For `never_linked` accounts, create a bound `atum.claims/2` claim server-side and complete
-if (result.claims.atum_link_state === "never_linked") {
+// 5. Keep the verified result server-side and offer existing sign-in or account creation.
+// In a separate authenticated POST, consume the browser-bound, CSRF-protected
+// choice once and record it against this exact pending account and link attempt.
+if (result.claims.atum_link_state === "never_linked" && confirmedNewAccount) {
+  // Create the bound atum.claims/2 claim only after confirmation.
   const receipt = await atumId.completeLink({
     accessToken: result.accessToken,
     claimId,

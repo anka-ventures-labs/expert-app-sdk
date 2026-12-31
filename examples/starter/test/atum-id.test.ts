@@ -10,6 +10,7 @@ import {
 import {
   createStarterAtumIdRoutes,
   InMemoryAtumIdTransactionStore,
+  type StarterAtumIdPendingChoice,
 } from "../src/atum-id-routes.js";
 
 const ISSUER = "https://id.atum.example/";
@@ -26,13 +27,15 @@ const AUTH_CODE = "aGuteNtCH99s0r25_TSS0f3N6eOS7xbRm9Q6hMxBYYQ";
 const NOW_SEC = 1_798_761_600;
 
 describe("starter Log in with Atum server routes", () => {
-  it("completes POST start -> GET callback -> completeLink for a never_linked user and refuses bad Origin", async () => {
+  it.each(["sign_in", "create_account"])("requires a separate one-time POST after %s for a never_linked user", async (intent) => {
     const opKey = await generateClientKeyPair({ kid: "op-starter-1" });
     const rpKey = await generateClientKeyPair({ kid: "rp-starter-1" });
     const opPriv = await importJWK(opKey.privateJwk, "ES256");
 
     let capturedNonce = "";
     let completedEpoch = 0;
+    let claimsCreated = 0;
+    const choices = new Map<string, StarterAtumIdPendingChoice>();
 
     const routes = createStarterAtumIdRoutes({
       appOrigin: APP_ORIGIN,
@@ -80,7 +83,15 @@ describe("starter Log in with Atum server routes", () => {
         },
       },
       onLinkedSignIn: async () => ({ redirectPath: "/" }),
+      savePendingChoice: async (choice) => { choices.set(choice.csrf, choice); },
+      consumePendingChoice: async (csrf, binding) => {
+        const choice = choices.get(csrf);
+        if (!choice || choice.browserBindingId !== binding) return null;
+        choices.delete(csrf);
+        return choice;
+      },
       createBoundClaimForNewAccount: async ({ claims }) => {
+        claimsCreated++;
         expect(claims.atum_link_attempt).toBe(LINK_ATTEMPT);
         return { claimId: CLAIM_ID, claimToken: CLAIM_TOKEN };
       },
@@ -105,7 +116,7 @@ describe("starter Log in with Atum server routes", () => {
       new Request(`${APP_ORIGIN}/auth/atum/start`, {
         method: "POST",
         headers: { origin: APP_ORIGIN, "content-type": "application/x-www-form-urlencoded" },
-        body: "intent=create_account&destination=home",
+        body: `intent=${intent}&destination=home`,
       }),
     );
     expect(startRes.status).toBe(303);
@@ -134,7 +145,31 @@ describe("starter Log in with Atum server routes", () => {
       ),
     );
     expect(callbackRes.status).toBe(303);
-    expect(callbackRes.headers.get("location")).toBe("/login/pending");
+    expect(callbackRes.headers.get("location")).toBe("/login/choose");
+    expect(callbackRes.headers.has("set-cookie")).toBe(false);
+    expect(claimsCreated).toBe(0);
+    expect(completedEpoch).toBe(0);
+    const [csrf] = choices.keys();
+    expect(csrf).toMatch(/^[A-Za-z0-9_-]{43}$/u);
+    const confirm = (origin: string, cookie: string, token = csrf) =>
+      routes.confirmNewAccountPost(new Request(`${APP_ORIGIN}/auth/atum/confirm`, {
+        method: "POST",
+        headers: { origin, cookie },
+        body: `decision=create_account&csrf=${token}`,
+      }));
+    for (const denied of [
+      await confirm("https://evil.example", cookiePair),
+      await confirm(APP_ORIGIN, `${ATUM_ID_RP_BINDING_COOKIE}=other`),
+      await confirm(APP_ORIGIN, cookiePair, "x".repeat(43)),
+    ]) {
+      expect(denied.headers.get("location")).toBe("/login?error=atum_id_failed");
+    }
+    expect(claimsCreated).toBe(0);
+    const confirmed = await confirm(APP_ORIGIN, cookiePair);
+    expect(confirmed.headers.get("location")).toBe("/login/pending");
+    expect(confirmed.headers.has("set-cookie")).toBe(false);
+    expect((await confirm(APP_ORIGIN, cookiePair)).headers.get("location")).toBe("/login?error=atum_id_failed");
+    expect(claimsCreated).toBe(1);
     expect(completedEpoch).toBe(1);
 
     // Replaying the same callback state fails closed to error destination

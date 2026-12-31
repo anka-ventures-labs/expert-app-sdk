@@ -109,8 +109,12 @@ production needs a durable confirmation store.
 **Log in with Atum** (`atum.id/1`) `POST /auth/atum/start` and
 `GET /auth/atum/callback` routes using `@anka-ventures/expert-atum-id`, including
 exact `Origin` checks, `__Host-atum-id-rp` browser binding, atomic transaction
-consumption, ES256 `private_key_jwt` code exchange, and authenticated
-`/link/complete` for `never_linked` accounts. See [test/atum-id.test.ts](test/atum-id.test.ts)
+consumption and ES256 `private_key_jwt` code exchange. For `never_linked` accounts,
+save the pending choice server-side, then render existing sign-in and an explicit
+new-account option. Submit only the one-time `csrf` and `decision=create_account`
+to `POST /auth/atum/confirm`. Bind the choice to the browser and app session,
+consume it atomically, and record the choice for the exact account before
+creating the claim. See [test/atum-id.test.ts](test/atum-id.test.ts)
 and [Log in with Atum](../../docs/log-in-with-atum.md).
 
 ## Next.js route wrappers

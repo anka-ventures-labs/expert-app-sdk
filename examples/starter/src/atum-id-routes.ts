@@ -58,6 +58,16 @@ export interface StarterAtumIdPendingClaim {
   readonly claimToken: string;
 }
 
+/** Server-only. Only the one-time CSRF value belongs in the confirmation form. */
+export interface StarterAtumIdPendingChoice {
+  readonly browserBindingId: string;
+  readonly csrf: string;
+  readonly expiresAt: number;
+  readonly claims: Extract<AtumIdVerifiedClaims, { atum_link_state: "never_linked" }>;
+  readonly tokenFingerprint: string;
+  readonly accessToken: string;
+}
+
 export interface CreateStarterAtumIdRoutesOptions {
   /** Exact HTTPS origin of your web app (e.g. `https://your-app.example`). */
   readonly appOrigin: string;
@@ -76,8 +86,16 @@ export interface CreateStarterAtumIdRoutesOptions {
     readonly claims: Extract<AtumIdVerifiedClaims, { atum_link_state: "linked" }>;
     readonly tokenFingerprint: string;
   }) => Promise<{ readonly redirectPath: string; readonly setCookie?: string }>;
+  /** Keep the verified transaction server-side and offer existing sign-in or new account. */
+  readonly savePendingChoice: (choice: StarterAtumIdPendingChoice) => Promise<void>;
+  /** Atomically match both values and consume this unexpired choice once. */
+  readonly consumePendingChoice: (
+    csrf: string, browserBindingId: string,
+  ) => Promise<StarterAtumIdPendingChoice | null>;
   /**
-   * Application-owned handler for `never_linked` accounts: reserves a local account,
+   * Recheck the app session and conflicts, record the authenticated choice for the
+   * exact reservation and verified attempt, then create a bound claim. This handler
+   * runs only on the explicit confirmation POST. It reserves a local account,
    * creates a server-to-server `atum.claims/2` claim bound to `claims.atum_link_attempt`,
    * and returns `{ claimId, claimToken }` so the route can call `completeLink`.
    *
@@ -85,6 +103,7 @@ export interface CreateStarterAtumIdRoutesOptions {
    * `atum.app-lifecycle/2` `claim.redeemed` webhook at `receipt.linkEpoch`.
    */
   readonly createBoundClaimForNewAccount: (input: {
+    readonly request: Request;
     readonly claims: Extract<AtumIdVerifiedClaims, { atum_link_state: "never_linked" }>;
     readonly tokenFingerprint: string;
   }) => Promise<StarterAtumIdPendingClaim>;
@@ -103,6 +122,7 @@ export interface StarterAtumIdRoutes {
   readonly client: AtumIdClient;
   readonly startPost: (request: Request) => Promise<Response>;
   readonly callbackGet: (request: Request) => Promise<Response>;
+  readonly confirmNewAccountPost: (request: Request) => Promise<Response>;
 }
 
 function readHostBindingCookie(request: Request): {
@@ -139,12 +159,14 @@ function cleanRedirect(location: string, setCookie?: string): Response {
  * Framework-free `Request`/`Response` server routes illustrating Log in with Atum:
  * - `POST /auth/atum/start`: exact Origin check, `__Host-atum-id-rp` browser handle, server transaction
  * - `GET /auth/atum/callback`: atomic transaction spend, RFC 9207 `iss` check, ES256 `private_key_jwt` exchange,
- *   and authenticated `completeLink` for `never_linked` accounts
+ *   and a pending choice for `never_linked` accounts
+ * - `POST /auth/atum/confirm`: explicit new-account choice and authenticated `completeLink`
  */
 export function createStarterAtumIdRoutes(
   options: CreateStarterAtumIdRoutesOptions,
 ): StarterAtumIdRoutes {
   const client = createAtumIdClient(options.clientConfig);
+  const now = options.clientConfig.now ?? Date.now;
   const destinations: Readonly<Record<string, string>> = options.destinations ?? {
     home: "/",
     login: "/login",
@@ -165,10 +187,13 @@ export function createStarterAtumIdRoutes(
     }
 
     const form = new URLSearchParams(await request.text());
-    const rawIntent = form.get("intent") ?? "sign_in";
-    const intent = rawIntent === "create_account" ? "create_account" : "sign_in";
+    const intent = form.get("intent");
     const rawDest = form.get("destination") ?? "home";
-    const destination = rawDest in destinations ? rawDest : "home";
+    if ((intent !== "sign_in" && intent !== "create_account") ||
+        form.size !== (form.has("destination") ? 2 : 1) ||
+        !Object.hasOwn(destinations, rawDest)) {
+      return cleanRedirect(destinations.error ?? "/login?error=atum_id_failed");
+    }
 
     const existing = readHostBindingCookie(request);
     if (existing.duplicate) {
@@ -178,7 +203,7 @@ export function createStarterAtumIdRoutes(
 
     const { authorizationUrl, transaction } = await client.beginAuthorization({
       intent,
-      destination,
+      destination: rawDest,
       browserBindingId,
     });
     await options.transactions.put(transaction);
@@ -195,12 +220,18 @@ export function createStarterAtumIdRoutes(
     }
     const cookie = readHostBindingCookie(request);
     try {
+      let transactionExpiry = 0;
       const result = await client.handleCallback({
         request,
         browserBindingId: cookie.value,
         duplicateBrowserBindingCookie: cookie.duplicate,
-        consumeTransaction: (state, binding) => options.transactions.consumeAtomic(state, binding),
+        consumeTransaction: async (state, binding) => {
+          const consumed = await options.transactions.consumeAtomic(state, binding);
+          if (consumed.status === "ok") transactionExpiry = consumed.transaction.expiresAt;
+          return consumed;
+        },
       });
+      if (transactionExpiry <= now()) return cleanRedirect(destinations.error ?? "/login?error=atum_id_failed");
 
       if (result.claims.atum_link_state === "linked") {
         const outcome = await options.onLinkedSignIn({
@@ -217,21 +248,17 @@ export function createStarterAtumIdRoutes(
         return cleanRedirect(outcome.redirectPath);
       }
 
-      // never_linked: create bound atum.claims/2 claim server-side and call POST /link/complete
-      const pending = await options.createBoundClaimForNewAccount({
+      // A verified callback (even with create_account intent) is not app consent.
+      if (!cookie.value) return cleanRedirect(destinations.error ?? "/login?error=atum_id_failed");
+      await options.savePendingChoice({
+        browserBindingId: cookie.value,
+        csrf: randomBytes(32).toString("base64url"),
+        expiresAt: Math.min(transactionExpiry, result.claims.exp * 1_000, now() + result.expiresIn * 1_000),
         claims: result.claims,
         tokenFingerprint: result.tokenFingerprint,
-      });
-      const receipt = await client.completeLink({
         accessToken: result.accessToken,
-        claimId: pending.claimId,
-        claimToken: pending.claimToken,
       });
-      const outcome = await options.onLinkCompleted({
-        claims: result.claims,
-        receipt,
-      });
-      return cleanRedirect(outcome.redirectPath);
+      return cleanRedirect(destinations.choice ?? "/login/choose");
     } catch (error) {
       if (error instanceof AtumIdError && error.status === 405) {
         return new Response(null, { status: 405, headers: { allow: "GET" } });
@@ -240,5 +267,42 @@ export function createStarterAtumIdRoutes(
     }
   };
 
-  return Object.freeze({ client, startPost, callbackGet });
+  const confirmNewAccountPost = async (request: Request): Promise<Response> => {
+    if (request.method !== "POST") {
+      return new Response(null, { status: 405, headers: { allow: "POST" } });
+    }
+    const cookie = readHostBindingCookie(request);
+    const refuse = () => cleanRedirect(destinations.error ?? "/login?error=atum_id_failed");
+    if (request.headers.get("origin") !== options.appOrigin || !cookie.value || cookie.duplicate) {
+      return refuse();
+    }
+    try {
+      const form = new URLSearchParams(await request.text());
+      const csrf = form.get("csrf");
+      if (form.size !== 2 || form.get("decision") !== "create_account" ||
+          !csrf || !/^[A-Za-z0-9_-]{43}$/u.test(csrf)) return refuse();
+      const choice = await options.consumePendingChoice(csrf, cookie.value);
+      if (!choice || choice.csrf !== csrf || choice.browserBindingId !== cookie.value ||
+          choice.expiresAt <= now()) return refuse();
+      const pending = await options.createBoundClaimForNewAccount({
+        request,
+        claims: choice.claims,
+        tokenFingerprint: choice.tokenFingerprint,
+      });
+      const receipt = await client.completeLink({
+        accessToken: choice.accessToken,
+        claimId: pending.claimId,
+        claimToken: pending.claimToken,
+      });
+      const outcome = await options.onLinkCompleted({
+        claims: choice.claims,
+        receipt,
+      });
+      return cleanRedirect(outcome.redirectPath);
+    } catch {
+      return refuse();
+    }
+  };
+
+  return Object.freeze({ client, startPost, callbackGet, confirmNewAccountPost });
 }

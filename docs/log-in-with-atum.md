@@ -193,4 +193,6 @@ Keep Atum ID sessions revocable on `link.unlinked` (and enforce an absolute sess
 
 ## Complete server route example
 
-See [`examples/starter/src/atum-id-routes.ts`](../examples/starter/src/atum-id-routes.ts) and [`examples/starter/test/atum-id.test.ts`](../examples/starter/test/atum-id.test.ts) for a runnable, framework-free `Request`/`Response` example covering start, callback, link completion, status reconciliation, and lifecycle verification.
+The [starter routes](../examples/starter/src/atum-id-routes.ts) and [route tests](../examples/starter/test/atum-id.test.ts) cover start, callback, confirmation and link completion. Both start intents lead to a choice for a never-linked identity. Store the pending choice server-side, bound to the browser and app session. Render only its one-time CSRF value in the confirmation form. On the same-origin confirmation POST, consume the choice atomically and record the authenticated decision for the exact reservation before creating the claim. The host owns the choice page, durable storage, status reconciliation and signed lifecycle processing.
+
+The SDK compares the decoded callback issuer exactly, including any leading byte-order mark. It rejects byte-order marks in signed JSON, noncanonical compact encodings and missing digest evidence for link assertions. Dynamic JWKS refreshes share one in-flight request, with a 60-second minimum retry interval. After a failed refresh the client measures key age again and refuses keys older than 900 seconds.

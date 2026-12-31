@@ -15,7 +15,9 @@ import {
   AUTH_CODE_PATTERN,
   B64U43_PATTERN,
   B64U_PATTERN,
+  HEX64_PATTERN,
   JTI_PATTERN,
+  NONCE_PATTERN,
   OPAQUE_ACCESS_TOKEN_PATTERN,
   PAIRWISE_SUBJECT_PATTERN,
   STATE_PATTERN,
@@ -47,7 +49,8 @@ const ASSERTION_ALLOWLISTS = {
   link_status: new Set(["iss", "sub", "aud", "iat", "exp", "jti", "atum_request_digest"]),
 } as const;
 
-const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
+// Preserve a leading BOM so the strict JSON parser can reject it.
+const utf8Decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 function isPositiveSafeInt(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0;
@@ -75,6 +78,7 @@ function splitCompactJwt(jwt: string, maxBytes: number): [string, string, string
 function decodeStrictJwtJsonObject(segment: string): Record<string, unknown> | null {
   try {
     const bytes = Buffer.from(segment, "base64url");
+    if (bytes.toString("base64url") !== segment) return null;
     const text = utf8Decoder.decode(bytes);
     return parseStrictJsonObject(text);
   } catch {
@@ -96,6 +100,10 @@ async function verifyEs256CompactJws(jwt: string, jwk: AtumIdPublicJwk): Promise
   }
 }
 
+function isEs256Signature(segment: string): boolean {
+  return segment.length === 86 && Buffer.from(segment, "base64url").toString("base64url") === segment;
+}
+
 /**
  * Strict `application/x-www-form-urlencoded` parser matching `spec/atum-id/v1`.
  * Returns `null` on malformed percent-encoding, empty segments, or invalid UTF-8.
@@ -110,17 +118,9 @@ export function parseStrictFormUrlEncoded(raw: string): [string, string][] | nul
     const rawVal = part.slice(cut + 1);
     const decoded: string[] = [];
     for (const segment of [rawKey, rawVal]) {
-      if (/%(?![0-9A-Fa-f]{2})/u.test(segment)) return null;
       try {
-        const latin1 = segment
-          .replace(/\+/gu, " ")
-          .replace(/%([0-9A-Fa-f]{2})|([^%]+)/gu, (_, hex: string | undefined, plain: string | undefined) => {
-            if (hex !== undefined) return String.fromCharCode(parseInt(hex, 16));
-            return [...Buffer.from(plain ?? "", "utf8")]
-              .map((byte) => String.fromCharCode(byte))
-              .join("");
-          });
-        decoded.push(utf8Decoder.decode(Buffer.from(latin1, "latin1")));
+        // Decode once without dropping a leading U+FEFF from issuer, state or code.
+        decoded.push(decodeURIComponent(segment.replace(/\+/gu, " ")));
       } catch {
         return null;
       }
@@ -183,7 +183,7 @@ export async function verifyIdToken(
   }
 
   // Raw signature length must be 64 bytes (86 unpadded base64url chars) for ES256 JWS
-  if (Buffer.from(parts[2], "base64url").length !== 64) {
+  if (!isEs256Signature(parts[2])) {
     return { ok: false, reason: "bad_signature" };
   }
   const sigOk = await verifyEs256CompactJws(jwt, selectedKey);
@@ -225,7 +225,7 @@ export async function verifyIdToken(
   if (claims.iat > context.nowSeconds + skew) {
     return { ok: false, reason: "iat_in_future" };
   }
-  if (claims.nonce !== context.nonce) {
+  if (typeof claims.nonce !== "string" || !NONCE_PATTERN.test(claims.nonce) || claims.nonce !== context.nonce) {
     return { ok: false, reason: "nonce_mismatch" };
   }
   if (
@@ -369,7 +369,7 @@ export async function validateClientAssertion(
     return { ok: false, reason: "unknown_kid" };
   }
 
-  if (Buffer.from(parts[2], "base64url").length !== 64) {
+  if (!isEs256Signature(parts[2])) {
     return { ok: false, reason: "bad_signature" };
   }
   const sigOk = await verifyEs256CompactJws(jwt, candidates[0]);
@@ -428,7 +428,9 @@ export async function validateClientAssertion(
   }
   if (
     context.kind !== "token" &&
-    claims.atum_request_digest !== context.expectedDigest
+    (typeof context.expectedDigest !== "string" ||
+      !HEX64_PATTERN.test(context.expectedDigest) ||
+      claims.atum_request_digest !== context.expectedDigest)
   ) {
     return { ok: false, reason: "digest_mismatch" };
   }
@@ -519,7 +521,8 @@ export function validateCallbackRequest(
   if (context.transaction === "expired") return reject("state_expired", false);
 
   // C7: Transaction is now atomically spent. Every refusal from here reports stateSpent: true.
-  if (names.some((name) => !CALLBACK_ALLOWED_PARAMS_SET.has(name))) {
+  if (names.some((name) => !CALLBACK_ALLOWED_PARAMS_SET.has(name)) ||
+      (hasOwn(query, "error_description") && !hasOwn(query, "error"))) {
     return reject("unknown_parameter", true);
   }
   const hasCode = hasOwn(query, "code");

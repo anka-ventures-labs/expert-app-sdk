@@ -1,5 +1,5 @@
 import { generateKeyPairSync, randomBytes, sign as cryptoSign } from "node:crypto";
-import { importJWK, SignJWT } from "jose";
+import { CompactSign, importJWK, SignJWT } from "jose";
 import { calculatePKCECodeChallenge } from "openid-client";
 import { describe, expect, it } from "vitest";
 
@@ -12,6 +12,7 @@ import {
   createAtumIdClient,
   generateClientKeyPair,
   validateClientAssertion,
+  verifyIdToken,
   type AtumIdAuthorizationTransaction,
   type AtumIdPrivateJwk,
   type AtumIdPublicJwk,
@@ -137,6 +138,31 @@ describe("createAtumIdClient configuration validation", () => {
 });
 
 describe("beginAuthorization, handleCallback, completeLink, checkClaimStatus", () => {
+  it("rejects a signed BOM-prefixed payload and a null link digest even with absent request evidence", async () => {
+    const key = await generateClientKeyPair();
+    const signer = await importJWK(key.privateJwk, "ES256");
+    const nonce = randomBytes(32).toString("base64url");
+    const payload = JSON.stringify({
+      iss: ISSUER, aud: CLIENT_ID, sub: PAIRWISE_SUB, iat: FIXED_NOW_SEC,
+      exp: FIXED_NOW_SEC + 300, nonce, atum_installation_id: INSTALLATION_ID,
+      atum_link_state: "linked", atum_link_epoch: 1,
+    });
+    const signed = await new CompactSign(Buffer.from("\uFEFF" + payload))
+      .setProtectedHeader({ alg: "ES256", kid: key.kid }).sign(signer);
+    expect(await verifyIdToken(signed, {
+      issuer: ISSUER, clientId: CLIENT_ID, nonce, nowSeconds: FIXED_NOW_SEC, jwks: [key.publicJwk],
+    })).toEqual({ ok: false, reason: "payload_invalid" });
+    const audience = `${ISSUER}link/status`;
+    const assertion = await signOpIdToken(key.privateJwk, {
+      iss: CLIENT_ID, sub: CLIENT_ID, aud: audience, iat: FIXED_NOW_SEC,
+      exp: FIXED_NOW_SEC + 60, jti: nonce, atum_request_digest: null,
+    }, { typ: "atum-id-link-status+jwt" });
+    expect(await validateClientAssertion(assertion, {
+      kind: "link_status", audience, clientId: CLIENT_ID, nowSeconds: FIXED_NOW_SEC,
+      clientKeys: [key.publicJwk], seenJti: [], expectedDigest: null,
+    })).toEqual({ ok: false, reason: "digest_mismatch" });
+  });
+
   it("runs a full never_linked sign-in, strict G1-11 token exchange, link completion, and status check", async () => {
     const opKey = await generateClientKeyPair({ kid: "op-2027-01" });
     const rpKey = await generateClientKeyPair({ kid: "demo-web-2027-01" });
@@ -382,6 +408,14 @@ describe("beginAuthorization, handleCallback, completeLink, checkClaimStatus", (
     });
 
     // Error callback with WRONG iss -> rejected with iss_mismatch before authorization_error!
+    for (const response of [`code=${AUTH_CODE}`, "error=access_denied"]) {
+      const { transaction } = await client.beginAuthorization();
+      await expect(client.handleCallback({
+        callbackUrl: `${REDIRECT_URI}?${response}&state=${transaction.state}&iss=%EF%BB%BF${encodeURIComponent(ISSUER)}`,
+        transaction,
+      })).rejects.toMatchObject({ reason: "iss_mismatch", stateSpent: true });
+    }
+    expect(tokenCalls).toBe(0);
     const started1 = await client.beginAuthorization();
     await expect(
       client.handleCallback({
@@ -515,6 +549,7 @@ describe("beginAuthorization, handleCallback, completeLink, checkClaimStatus", (
     let nowSec = FIXED_NOW_SEC;
     let activeKeys: AtumIdPublicJwk[] = [opKey1.publicJwk];
     let jwksFails = false;
+    let jwksCalls = 0;
     let currentSigningKey = opKey1.privateJwk;
     let currentNonce = "";
 
@@ -528,7 +563,11 @@ describe("beginAuthorization, handleCallback, completeLink, checkClaimStatus", (
       fetch: async (input) => {
         const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
         if (url === `${ISSUER}jwks`) {
-          if (jwksFails) return new Response(null, { status: 503 });
+          jwksCalls++;
+          if (jwksFails) {
+            nowSec += 2;
+            return new Response(null, { status: 503 });
+          }
           return Response.json({ keys: activeKeys });
         }
         const idToken = await signOpIdToken(currentSigningKey, {
@@ -573,8 +612,8 @@ describe("beginAuthorization, handleCallback, completeLink, checkClaimStatus", (
     });
     expect(r2.claims.sub).toBe(PAIRWISE_SUB);
 
-    // Advance past 900s stale fail-closed window with failing JWKS endpoint -> fails closed!
-    nowSec += 901;
+    // Refresh begins before the deadline but fails after the keys are already stale.
+    nowSec += 899;
     jwksFails = true;
     const s3 = await client.beginAuthorization();
     currentNonce = s3.transaction.nonce;
@@ -588,6 +627,13 @@ describe("beginAuthorization, handleCallback, completeLink, checkClaimStatus", (
       status: 503,
       retryable: true,
     });
+    const s4 = await client.beginAuthorization();
+    currentNonce = s4.transaction.nonce;
+    await expect(client.handleCallback({
+      callbackUrl: `${REDIRECT_URI}?code=${AUTH_CODE}&state=${s4.transaction.state}&iss=${encodeURIComponent(ISSUER)}`,
+      transaction: s4.transaction,
+    })).rejects.toMatchObject({ code: "jwks_stale" });
+    expect(jwksCalls).toBe(3);
   });
 
   it("maps link/complete and link/status error responses cleanly including Retry-After", async () => {

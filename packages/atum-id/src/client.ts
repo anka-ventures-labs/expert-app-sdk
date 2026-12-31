@@ -293,7 +293,25 @@ export function createAtumIdClient(config: AtumIdClientConfig): AtumIdClient {
   // Bounded-TTL OP JWKS cache (only used when fetchOpJwks: true and no static opJwks)
   let cachedJwks: AtumIdJwks | null = pinnedOpJwks;
   let cachedJwksFetchedAtSec = pinnedOpJwks ? Number.POSITIVE_INFINITY : 0;
-  let lastRefreshAttemptSec = 0;
+  let lastRefreshAttemptSec = -Infinity;
+  let refreshInFlight: Promise<void> | undefined;
+
+  async function refreshOpJwks(): Promise<void> {
+    try {
+      const res = await fetchImpl(endpoints.jwksUri, {
+        method: "GET",
+        headers: { accept: "application/json" },
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) return;
+      cachedJwks = validateOpJwks(parseStrictJsonObject(await res.text()));
+      cachedJwksFetchedAtSec = nowSeconds();
+    } catch {
+      // The caller checks the last successful fetch after the request settles.
+    }
+  }
 
   async function resolveOpJwks(forceRefreshForUnknownKid = false): Promise<AtumIdJwks> {
     if (pinnedOpJwks) return pinnedOpJwks;
@@ -304,36 +322,18 @@ export function createAtumIdClient(config: AtumIdClientConfig): AtumIdClient {
       currentSec - cachedJwksFetchedAtSec < ATUM_ID_PARAMETERS.jwksCacheSecondsMax;
 
     const canRefresh =
-      currentSec - lastRefreshAttemptSec >= ATUM_ID_PARAMETERS.jwksRefreshIntervalSecondsMin ||
-      lastRefreshAttemptSec === 0;
+      currentSec - lastRefreshAttemptSec >= ATUM_ID_PARAMETERS.jwksRefreshIntervalSecondsMin;
 
-    if (!isFresh || (forceRefreshForUnknownKid && canRefresh)) {
+    // One refresh per interval, including outages and concurrent unknown kids.
+    if (!refreshInFlight && canRefresh && (!isFresh || forceRefreshForUnknownKid)) {
       lastRefreshAttemptSec = currentSec;
-      try {
-        const res = await fetchImpl(endpoints.jwksUri, {
-          method: "GET",
-          headers: { accept: "application/json" },
-          cache: "no-store",
-          redirect: "error",
-          signal: AbortSignal.timeout(timeoutMs),
-        });
-        if (res.ok) {
-          const text = await res.text();
-          const parsed = parseStrictJsonObject(text);
-          if (parsed) {
-            cachedJwks = validateOpJwks(parsed);
-            cachedJwksFetchedAtSec = currentSec;
-            return cachedJwks;
-          }
-        }
-      } catch {
-        // Fall through to bounded stale check
-      }
+      refreshInFlight = refreshOpJwks().finally(() => { refreshInFlight = undefined; });
     }
+    if (refreshInFlight) await refreshInFlight;
 
     if (
       cachedJwks !== null &&
-      currentSec - cachedJwksFetchedAtSec <= ATUM_ID_PARAMETERS.jwksStaleFailClosedSeconds
+      nowSeconds() - cachedJwksFetchedAtSec <= ATUM_ID_PARAMETERS.jwksStaleFailClosedSeconds
     ) {
       return cachedJwks;
     }
