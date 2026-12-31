@@ -1,0 +1,77 @@
+{
+  "name": "@anka-ventures/expert-atum-id",
+  "version": "0.1.0",
+  "description": "Server-only Log in with Atum (atum.id/1) OIDC relying party adapter",
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "homepage": "https://github.com/anka-ventures-labs/expert-app-sdk/tree/main/packages/atum-id#readme",
+  "bugs": {
+    "url": "https://github.com/anka-ventures-labs/expert-app-sdk/issues"
+  },
+  "keywords": [
+    "expert-app",
+    "typescript",
+    "atum",
+    "atum-id",
+    "oidc",
+    "private-key-jwt"
+  ],
+  "type": "module",
+  "sideEffects": [
+    "./dist/browser-guard.js"
+  ],
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/anka-ventures-labs/expert-app-sdk.git",
+    "directory": "packages/atum-id"
+  },
+  "exports": {
+    ".": {
+      "browser": "./dist/browser-guard.js",
+      "node": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./lifecycle": {
+      "browser": "./dist/browser-guard.js",
+      "node": {
+        "types": "./dist/lifecycle.d.ts",
+        "import": "./dist/lifecycle.js"
+      },
+      "types": "./dist/lifecycle.d.ts",
+      "import": "./dist/lifecycle.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run test",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "jose": "6.3.1",
+    "openid-client": "6.8.8"
+  },
+  "peerDependencies": {
+    "@anka-ventures/expert-atum": "^0.5.0"
+  },
+  "peerDependenciesMeta": {
+    "@anka-ventures/expert-atum": {
+      "optional": true
+    }
+  }
+}

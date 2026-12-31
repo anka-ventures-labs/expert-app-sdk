@@ -146,6 +146,7 @@ try {
 
   const runtime = pack("packages/runtime");
   const adapter = pack("packages/atum");
+  const atumId = pack("packages/atum-id");
   const consent = pack("packages/consent");
   const memory = pack("packages/memory");
   const commerce = pack("packages/commerce");
@@ -272,6 +273,7 @@ try {
     dependencies: {
       "@anka-ventures/expert-runtime": `file:${runtime.path}`,
       "@anka-ventures/expert-atum": `file:${adapter.path}`,
+      "@anka-ventures/expert-atum-id": `file:${atumId.path}`,
       "@anka-ventures/expert-consent": `file:${consent.path}`,
       "@anka-ventures/expert-memory": `file:${memory.path}`,
       "@anka-ventures/expert-commerce": `file:${commerce.path}`,
@@ -343,7 +345,7 @@ try {
   await checkBrowserBundle(reactOnly, ["@anka-ventures/expert-react"]);
   run("node", [
     "--input-type=module", "-e",
-    `const [wh, launch, lc, cl, ph, payos, con] = await Promise.all([
+    `const [wh, launch, lc, cl, ph, payos, con, aid, aidLc] = await Promise.all([
       import("@anka-ventures/expert-atum/bot-webhook"),
       import("@anka-ventures/expert-atum/launch"),
       import("@anka-ventures/expert-atum/lifecycle"),
@@ -351,6 +353,8 @@ try {
       import("@anka-ventures/expert-atum/panel-html"),
       import("@anka-ventures/expert-commerce/payos"),
       import("@anka-ventures/expert-console"),
+      import("@anka-ventures/expert-atum-id"),
+      import("@anka-ventures/expert-atum-id/lifecycle"),
     ]);
     if (
       typeof wh.createAtumTextWebhook !== "function" ||
@@ -360,7 +364,10 @@ try {
       typeof cl.issueAccountClaim !== "function" ||
       typeof ph.buildPanelCsp !== "function" ||
       typeof payos.verifyPayosWebhookSignature !== "function" ||
-      typeof con.computePnlReport !== "function"
+      typeof con.computePnlReport !== "function" ||
+      typeof aid.createAtumIdClient !== "function" ||
+      typeof aid.generateClientKeyPair !== "function" ||
+      aidLc.createAtumLifecycleHandler !== lc.createAtumLifecycleHandler
     ) process.exit(1);`,
   ], full);
   const installedZod = JSON.parse(
@@ -377,7 +384,7 @@ try {
     mkdirSync(releaseDirectory);
     const artifacts = {
       runtime, commerce, console: consolePkg, workflows, react, consent, memory,
-      atum: adapter, "atum-devkit": devkit,
+      atum: adapter, "atum-id": atumId, "atum-devkit": devkit,
     };
     const checksums = releasePackages.map((workspace) => artifacts[workspace])
       .map(({ path, sha256 }) => {
@@ -391,6 +398,7 @@ try {
   process.stdout.write(`${JSON.stringify({
     runtime: { sha256: runtime.sha256, files: runtime.files.length },
     adapter: { sha256: adapter.sha256, files: adapter.files.length },
+    atumId: { sha256: atumId.sha256, files: atumId.files.length },
     consent: { sha256: consent.sha256, files: consent.files.length },
     memory: { sha256: memory.sha256, files: memory.files.length },
     commerce: { sha256: commerce.sha256, files: commerce.files.length },

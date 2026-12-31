@@ -103,6 +103,16 @@ model's call to the write. Read
 [App capabilities and actions](../../docs/app-capabilities.md) before you copy it:
 production needs a durable confirmation store.
 
+## Log in with Atum routes
+
+[atum-id-routes.ts](src/atum-id-routes.ts) shows optional server-only
+**Log in with Atum** (`atum.id/1`) `POST /auth/atum/start` and
+`GET /auth/atum/callback` routes using `@anka-ventures/expert-atum-id`, including
+exact `Origin` checks, `__Host-atum-id-rp` browser binding, atomic transaction
+consumption, ES256 `private_key_jwt` code exchange, and authenticated
+`/link/complete` for `never_linked` accounts. See [test/atum-id.test.ts](test/atum-id.test.ts)
+and [Log in with Atum](../../docs/log-in-with-atum.md).
+
 ## Next.js route wrappers
 
 Create the configured application once in a server-only module. A Next host can
